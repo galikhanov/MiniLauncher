@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
@@ -64,6 +65,15 @@ class MainActivity : AppCompatActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    // No onBack: BACK keeps its default, launcher-style do-nothing behaviour
+    private val menu = MenuSelection(
+        entries = listOf(
+            MenuEntry("Launch RetroArch") { onLaunchClicked() },
+            MenuEntry("Grant Overlay Permission") { requestOverlayPermission() },
+            MenuEntry("Check Status") { showStatus() },
+        )
+    )
+
     // RetroArch's data dir as the system knows it (e.g. /data/user/0/<pkg>),
     // instead of assuming the primary-user path. Null if not installed.
     private fun retroarchCorePath(): String? =
@@ -86,12 +96,17 @@ class MainActivity : AppCompatActivity() {
         }
         setContent {
             MainMenu(
-                onLaunch = { onLaunchClicked() },
-                onOverlayPermission = { requestOverlayPermission() },
-                onCheckStatus = { showStatus() },
+                entries = menu.entries,
+                selectedIndex = menu.selectedIndex,
+                onEntryClick = menu::activate,
             )
         }
     }
+
+    // Intercept before the view tree so Compose focus search never competes
+    // with our own selection highlight
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        menu.onKeyEvent(event) || super.dispatchKeyEvent(event)
 
     // Status is debug info - kept off the MinUI-style screen, shown on demand
     private fun showStatus() {

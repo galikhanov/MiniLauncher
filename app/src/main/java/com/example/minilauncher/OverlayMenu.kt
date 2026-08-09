@@ -40,10 +40,9 @@ private val PillShape = RoundedCornerShape(percent = 50)
 
 @Composable
 fun OverlayMenu(
-    onResume: () -> Unit,
-    onSaveState: () -> Unit,
-    onLoadState: () -> Unit,
-    onCloseGame: () -> Unit,
+    entries: List<MenuEntry>,
+    selectedIndex: Int,
+    onEntryClick: (Int) -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -60,11 +59,13 @@ fun OverlayMenu(
                     .background(Color.Black, PillShape)
                     .padding(horizontal = 14.dp, vertical = 3.dp),
             )
-            // Highlight is cosmetic for now - selection handling isn't implemented yet
-            MenuItem("Resume", selected = true, onClick = onResume)
-            MenuItem("Save State (slot 1)", onClick = onSaveState)
-            MenuItem("Load State (slot 1)", onClick = onLoadState)
-            MenuItem("Close Game", onClick = onCloseGame)
+            entries.forEachIndexed { index, entry ->
+                MenuItem(
+                    entry.label,
+                    selected = index == selectedIndex,
+                    onClick = { onEntryClick(index) },
+                )
+            }
         }
         HintBar("B" to "BACK", "A" to "OKAY", modifier = Modifier.align(Alignment.BottomEnd))
     }
@@ -84,7 +85,7 @@ fun MenuItem(label: String, selected: Boolean = false, onClick: () -> Unit) {
     )
 }
 
-// Decorative for now - button presses aren't handled yet
+// Legend only - the presses themselves are handled by MenuSelection
 @Composable
 fun HintBar(vararg hints: Pair<String, String>, modifier: Modifier = Modifier) {
     Row(
@@ -136,5 +137,14 @@ fun OverlayText(
 @Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF8B9A6D)
 @Composable
 private fun OverlayMenuPreview() {
-    OverlayMenu(onResume = {}, onSaveState = {}, onLoadState = {}, onCloseGame = {})
+    OverlayMenu(
+        entries = listOf(
+            MenuEntry("Resume") {},
+            MenuEntry("Save State (slot 1)") {},
+            MenuEntry("Load State (slot 1)") {},
+            MenuEntry("Close Game") {},
+        ),
+        selectedIndex = 0,
+        onEntryClick = {},
+    )
 }

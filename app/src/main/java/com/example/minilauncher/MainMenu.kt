@@ -18,9 +18,9 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun MainMenu(
-    onLaunch: () -> Unit,
-    onOverlayPermission: () -> Unit,
-    onCheckStatus: () -> Unit,
+    entries: List<MenuEntry>,
+    selectedIndex: Int,
+    onEntryClick: (Int) -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -37,10 +37,13 @@ fun MainMenu(
                     .padding(bottom = 12.dp)
                     .padding(horizontal = 14.dp, vertical = 3.dp),
             )
-            // Highlight is cosmetic for now - selection handling isn't implemented yet
-            MenuItem("Launch RetroArch", selected = true, onClick = onLaunch)
-            MenuItem("Grant Overlay Permission", onClick = onOverlayPermission)
-            MenuItem("Check Status", onClick = onCheckStatus)
+            entries.forEachIndexed { index, entry ->
+                MenuItem(
+                    entry.label,
+                    selected = index == selectedIndex,
+                    onClick = { onEntryClick(index) },
+                )
+            }
         }
         HintBar("A" to "OPEN", modifier = Modifier.align(Alignment.BottomEnd))
     }
@@ -49,5 +52,13 @@ fun MainMenu(
 @Preview(widthDp = 640, heightDp = 480)
 @Composable
 private fun MainMenuPreview() {
-    MainMenu(onLaunch = {}, onOverlayPermission = {}, onCheckStatus = {})
+    MainMenu(
+        entries = listOf(
+            MenuEntry("Launch RetroArch") {},
+            MenuEntry("Grant Overlay Permission") {},
+            MenuEntry("Check Status") {},
+        ),
+        selectedIndex = 0,
+        onEntryClick = {},
+    )
 }

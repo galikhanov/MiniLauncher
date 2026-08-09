@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Handler
@@ -12,8 +13,10 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -47,6 +50,19 @@ class GameOverlayService : Service() {
     private var params: WindowManager.LayoutParams? = null
     private var isShowing = false
     private var httpServer: AiServiceHttpServer? = null
+
+    // Slot commands work while the overlay holds focus - they execute at
+    // parse time in RetroArch's network poll, unlike the argument-less hotkey
+    // commands, which are dropped in this state (doc §6.4)
+    private val menu = MenuSelection(
+        entries = listOf(
+            MenuEntry("Resume") { hide() },
+            MenuEntry("Save State (slot 1)") { NciClient.send("SAVE_STATE_SLOT 1") },
+            MenuEntry("Load State (slot 1)") { NciClient.send("LOAD_STATE_SLOT 1") },
+            MenuEntry("Close Game") { closeGame() },
+        ),
+        onBack = { hide() },
+    )
 
     override fun onCreate() {
         super.onCreate()
@@ -103,6 +119,7 @@ class GameOverlayService : Service() {
         }
         ensureOverlayView()
         isShowing = true
+        menu.reset() // reopen on Resume, MinUI-style
         overlayView?.visibility = View.VISIBLE
         // Make focusable so D-pad/keys go to overlay and RetroArch loses focus
         params?.let { p ->
@@ -156,25 +173,34 @@ class GameOverlayService : Service() {
         val owner = OverlayLifecycleOwner().apply { start() }
         overlayLifecycleOwner = owner
 
-        val view = ComposeView(this).apply {
-            // Window focusability is flipped in show()/hide(); the view itself
-            // must also accept focus for D-pad/keys to land on it
-            isFocusable = true
-            isFocusableInTouchMode = true
-            setViewTreeLifecycleOwner(owner)
-            setViewTreeSavedStateRegistryOwner(owner)
+        val composeView = ComposeView(this).apply {
             setContent {
-                // Slot commands work while the overlay holds focus - they
-                // execute at parse time in RetroArch's network poll, unlike
-                // the argument-less hotkey commands, which are dropped in this
-                // state (doc §6.4)
                 OverlayMenu(
-                    onResume = { hide() },
-                    onSaveState = { NciClient.send("SAVE_STATE_SLOT 1") },
-                    onLoadState = { NciClient.send("LOAD_STATE_SLOT 1") },
-                    onCloseGame = { closeGame() },
+                    entries = menu.entries,
+                    selectedIndex = menu.selectedIndex,
+                    onEntryClick = menu::activate,
                 )
             }
+        }
+
+        // Window focusability is flipped in show()/hide(); the root view must
+        // also accept focus for D-pad/keys to be delivered to the window. Keys
+        // are intercepted in the root's dispatchKeyEvent, so they reach the
+        // menu no matter what holds focus inside the tree.
+        val view = KeyInterceptingFrameLayout(this) { menu.onKeyEvent(it) }.apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            // Owners must sit on the window's ROOT view: Compose resolves the
+            // window recomposer's lifecycle from the root, not the ComposeView
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            addView(
+                composeView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                )
+            )
         }
 
         params = WindowManager.LayoutParams(
@@ -218,6 +244,16 @@ class GameOverlayService : Service() {
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
     }
+}
+
+// Root of the overlay window: every key the window receives passes through
+// dispatchKeyEvent here first, before any child (or Compose focus) sees it
+private class KeyInterceptingFrameLayout(
+    context: Context,
+    private val onKey: (KeyEvent) -> Boolean,
+) : FrameLayout(context) {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        onKey(event) || super.dispatchKeyEvent(event)
 }
 
 // Minimal owners for the overlay window's view tree: Compose requires a
