@@ -14,9 +14,14 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 
 /*
  * Foreground service holding the in-game overlay menu and the AI-service
@@ -38,6 +43,7 @@ class GameOverlayService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
+    private var overlayLifecycleOwner: OverlayLifecycleOwner? = null
     private var params: WindowManager.LayoutParams? = null
     private var isShowing = false
     private var httpServer: AiServiceHttpServer? = null
@@ -61,6 +67,8 @@ class GameOverlayService : Service() {
         httpServer?.stop()
         httpServer = null
         hide()
+        overlayLifecycleOwner?.destroy()
+        overlayLifecycleOwner = null
         instance = null
         super.onDestroy()
     }
@@ -142,57 +150,32 @@ class GameOverlayService : Service() {
         if (overlayView != null) return
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        val ctx = this
-        val container = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(0x88000000.toInt())
+        // A ComposeView hosted outside an Activity needs the view-tree owners
+        // an Activity's decor view would normally provide - without them its
+        // recomposer never starts
+        val owner = OverlayLifecycleOwner().apply { start() }
+        overlayLifecycleOwner = owner
+
+        val view = ComposeView(this).apply {
+            // Window focusability is flipped in show()/hide(); the view itself
+            // must also accept focus for D-pad/keys to land on it
             isFocusable = true
             isFocusableInTouchMode = true
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent {
+                // Slot commands work while the overlay holds focus - they
+                // execute at parse time in RetroArch's network poll, unlike
+                // the argument-less hotkey commands, which are dropped in this
+                // state (doc §6.4)
+                OverlayMenu(
+                    onResume = { hide() },
+                    onSaveState = { NciClient.send("SAVE_STATE_SLOT 1") },
+                    onLoadState = { NciClient.send("LOAD_STATE_SLOT 1") },
+                    onCloseGame = { closeGame() },
+                )
+            }
         }
-
-        val title = TextView(ctx).apply {
-            text = "MiniLauncher Overlay (Option A)"
-            setTextColor(0xFFFFFFFF.toInt())
-            textSize = 18f
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 32)
-        }
-
-        val btnResume = Button(ctx).apply {
-            text = "Resume"
-            setOnClickListener { hide() }
-        }
-        val btnClose = Button(ctx).apply {
-            text = "Close Game"
-            setOnClickListener { closeGame() }
-        }
-
-        // Slot commands work while the overlay holds focus - they execute at
-        // parse time in RetroArch's network poll, unlike the argument-less
-        // hotkey commands, which are dropped in this state (doc §6.4)
-        val btnSave = Button(ctx).apply {
-            text = "Save State (slot 1)"
-            setOnClickListener { NciClient.send("SAVE_STATE_SLOT 1") }
-        }
-        val btnLoad = Button(ctx).apply {
-            text = "Load State (slot 1)"
-            setOnClickListener { NciClient.send("LOAD_STATE_SLOT 1") }
-        }
-
-        val inner = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(48, 48, 48, 48)
-            setBackgroundColor(0xFF222222.toInt())
-        }
-        inner.addView(title)
-        inner.addView(btnResume)
-        inner.addView(btnSave)
-        inner.addView(btnLoad)
-        inner.addView(btnClose)
-
-        container.addView(inner)
 
         params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -206,12 +189,12 @@ class GameOverlayService : Service() {
             gravity = Gravity.TOP or Gravity.START
         }
 
-        overlayView = container
-        overlayView?.visibility = View.GONE
+        overlayView = view
+        view.visibility = View.GONE
 
         if (Settings.canDrawOverlays(this)) {
             try {
-                windowManager?.addView(overlayView, params)
+                windowManager?.addView(view, params)
             } catch (e: Exception) {
                 Log.e(TAG, "addView failed", e)
             }
@@ -234,5 +217,27 @@ class GameOverlayService : Service() {
             .setContentText("AI Service hotkey opens the menu in RetroArch")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
+    }
+}
+
+// Minimal owners for the overlay window's view tree: Compose requires a
+// lifecycle and a saved-state registry, which a Service does not provide
+private class OverlayLifecycleOwner : SavedStateRegistryOwner {
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateRegistryController = SavedStateRegistryController.create(this)
+
+    override val lifecycle: Lifecycle
+        get() = lifecycleRegistry
+    override val savedStateRegistry: SavedStateRegistry
+        get() = savedStateRegistryController.savedStateRegistry
+
+    fun start() {
+        savedStateRegistryController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    }
+
+    fun destroy() {
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
     }
 }

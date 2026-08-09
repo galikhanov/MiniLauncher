@@ -4,12 +4,15 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import java.io.File
 
 class MainActivity : AppCompatActivity() {
@@ -59,7 +62,7 @@ class MainActivity : AppCompatActivity() {
         put("input_menu_toggle_gamepad_combo", "10") // L2 + R2
     }
 
-    private lateinit var statusText: TextView
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     // RetroArch's data dir as the system knows it (e.g. /data/user/0/<pkg>),
     // instead of assuming the primary-user path. Null if not installed.
@@ -74,55 +77,33 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 64, 32, 32)
+        // Fullscreen like a launcher: draw behind the system bars and hide
+        // them; a swipe from the edge reveals them transiently
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-
-        val title = TextView(this).apply {
-            text = "MiniLauncher Prototype (Option A: AI Service)"
-            textSize = 20f
+        setContent {
+            MainMenu(
+                onLaunch = { onLaunchClicked() },
+                onOverlayPermission = { requestOverlayPermission() },
+                onCheckStatus = { showStatus() },
+            )
         }
-        statusText = TextView(this).apply {
-            text = ""
-            setPadding(0, 16, 0, 16)
-        }
-
-        val btnLaunch = Button(this).apply {
-            text = "Launch RetroArch"
-            setOnClickListener { onLaunchClicked() }
-        }
-        val btnOverlayPerm = Button(this).apply {
-            text = "Grant Overlay Permission"
-            setOnClickListener { requestOverlayPermission() }
-        }
-        val btnCheck = Button(this).apply {
-            text = "Check Status"
-            setOnClickListener { updateStatus() }
-        }
-
-        layout.addView(title)
-        layout.addView(statusText)
-        layout.addView(btnLaunch)
-        layout.addView(btnOverlayPerm)
-        layout.addView(btnCheck)
-
-        setContentView(layout)
-        updateStatus()
     }
 
-    override fun onResume() {
-        super.onResume()
-        updateStatus()
+    // Status is debug info - kept off the MinUI-style screen, shown on demand
+    private fun showStatus() {
+        Toast.makeText(this, buildStatusText(), Toast.LENGTH_LONG).show()
     }
 
-    private fun updateStatus() {
+    private fun buildStatusText(): String {
         val overlayOk = Settings.canDrawOverlays(this)
         val configExists = File(CONFIG_PATH).exists()
         val romExists = File(ROM_PATH).exists()
 
-        statusText.text = buildString {
+        return buildString {
             appendLine("Overlay permission: ${if (overlayOk) "OK" else "MISSING"}")
             appendLine("Config: $CONFIG_PATH -> ${if (configExists) "exists" else "MISSING (will create)"}")
             appendLine("ROM: $ROM_PATH -> ${if (romExists) "exists" else "MISSING - edit MainActivity.kt"}")
@@ -153,7 +134,7 @@ class MainActivity : AppCompatActivity() {
         startForegroundService(overlayIntent)
 
         // Small delay to let service create window, then launch RetroArch
-        statusText.postDelayed({ launchRetroarch() }, 300)
+        mainHandler.postDelayed({ launchRetroarch() }, 300)
     }
 
     private fun ensureConfig() {
