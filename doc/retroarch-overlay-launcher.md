@@ -1,0 +1,386 @@
+# Android RetroArch Overlay Launcher — Architecture Notes
+
+A MinUI-style simple in-game menu for Android, layered on top of stock RetroArch.
+RetroArch does the emulation and stays hidden; a custom overlay handles save/load and
+other in-game actions.
+
+**Status: implemented and verified** as the MiniLauncher PoC on a Retroid handheld
+(Android 14) against Play Store RetroArch 1.22.2 (`com.retroarch.aarch64`). Findings marked
+*verified* below were confirmed on-device and against the RetroArch source. An earlier
+alternative trigger design (accessibility service) was built, tested, and rejected — kept
+for reference in §9.
+
+---
+
+## 1. Goal
+
+- Browse and launch ROMs from a custom launcher.
+- Press one physical button mid-game → simple overlay menu appears (save, load, quit…).
+- Never expose RetroArch's own UI or require hotkey combinations.
+
+Reference point: MinUI custom firmware. Note that MinUI is not a RetroArch skin — it is its
+own libretro frontend. This design approximates its behaviour while keeping RetroArch's
+core coverage and per-core configuration.
+
+---
+
+## 2. Architecture overview
+
+One APK, three loosely coupled pieces:
+
+| Component | Role | Permission needed |
+|---|---|---|
+| `MainActivity` | Generates the RetroArch config, fires the launch intent (later: ROM browser) | storage (see §8 caveat) |
+| `GameOverlayService` | Foreground service holding the menu window; owns the trigger server | `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE*`, `POST_NOTIFICATIONS` |
+| `AiServiceHttpServer` + `NciClient` | Trigger in (HTTP POST from RetroArch), commands out (UDP to RetroArch) | `INTERNET` |
+
+Two channels connect us to RetroArch, both loopback-only:
+
+- **Trigger (in):** RetroArch's AI Service hotkey POSTs to our HTTP server on
+  `127.0.0.1:53716` (§5).
+- **Commands (out):** RetroArch's **Network Control Interface (NCI)** — plain UDP text
+  packets to `127.0.0.1:53715` (§7).
+
+Both ports are non-default on purpose (RetroArch defaults: NCI 55355, AI service URL port
+4404) so a stock RetroArch instance that wasn't launched by MiniLauncher is never triggered
+or commanded accidentally. The constants live in `GameOverlayService.AI_SERVICE_PORT` and
+`NciClient.PORT`; the generated config derives from them, so code and config can't drift.
+
+> **There is no RetroArch plugin API.** No scripting layer, no extension hooks. A libretro
+> core cannot help either — hotkeys are consumed by the frontend before input reaches the
+> core. The AI Service hook in §5 is a side door, not an official extension point — pin and
+> re-verify the RetroArch version when updating it.
+
+---
+
+## 3. How it works — the verified loop
+
+1. **Launch.** `MainActivity.ensureConfig()` force-writes the required keys (§8) into our
+   own config file, starts `GameOverlayService` (which brings up the overlay window,
+   hidden, and the HTTP server), then fires the launch intent at RetroArch (§4).
+2. **Open menu.** The user presses the bound gamepad button → RetroArch's AI service grabs
+   a frame and POSTs it to our server → the server replies `200 {}` and signals the
+   service → the overlay becomes visible and focusable → RetroArch loses window focus →
+   its Android platform code (`android_input.c`, `APP_CMD_LOST_FOCUS`) sets
+   `RUNLOOP_FLAG_PAUSED | RUNLOOP_FLAG_IDLE`. **The focus grab is the one and only pause
+   mechanism** (*verified*, §6.3).
+3. **Menu actions.** Buttons send NCI commands that RetroArch processes even while idle:
+   `SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, `QUIT` (*verified*, §7).
+4. **Close.** Hiding the overlay is the entire close path: RetroArch regains focus,
+   `APP_CMD_GAINED_FOCUS` clears `PAUSED | IDLE`, the game resumes. **No resume command is
+   sent** — any toggle-style command would race the focus transition (§6.3).
+
+---
+
+## 4. Launching content
+
+Intent target:
+
+```
+com.retroarch.aarch64/com.retroarch.browser.retroactivity.RetroActivityFuture
+```
+
+String extras: `ROM`, `LIBRETRO`, `CONFIGFILE` (plus optional `IME`, `DATADIR`, `SDCARD`,
+`EXTERNAL`). As implemented in `MainActivity.launchRetroarch()`:
+
+```kotlin
+Intent(Intent.ACTION_MAIN).apply {
+    component = ComponentName(RETROARCH_PKG,
+        "com.retroarch.browser.retroactivity.RetroActivityFuture")
+    putExtra("ROM", ROM_PATH)
+    putExtra("LIBRETRO", corePath)      // resolved dynamically, see below
+    putExtra("CONFIGFILE", CONFIG_PATH) // our generated config, see §8
+    addCategory(Intent.CATEGORY_LAUNCHER)
+    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+}
+```
+
+**Core path resolution.** `LIBRETRO` must be an **absolute path** to the core `.so` (since
+the 2025-01-17 nightly; a bare filename no longer resolves). Cores live in RetroArch's
+private storage, whose location must not be hardcoded:
+
+- The base dir comes from `packageManager.getApplicationInfo(pkg, 0).dataDir` — correct
+  even on secondary user profiles where `/data/user/0/` would be wrong. Requires a
+  `<queries><package …/></queries>` entry in the manifest (Android 11+ package
+  visibility); the explicit-intent launch itself is exempt.
+- `<dataDir>/cores/` is RetroArch's default `libretro_directory` — a convention, not a
+  guarantee (a user can relocate it in their own RetroArch config; rare).
+- The dir is `drwx------` to RetroArch's uid (*verified*): the launcher can neither check
+  a core's existence nor enumerate installed cores. Per-system core selection needs its
+  own table of known core filenames; a wrong entry surfaces only as RetroArch failing to
+  load. The `getApplicationInfo` lookup doubles as the "is RetroArch installed" check.
+
+**Relaunch gotcha:** relaunching while RetroArch is already running has historically been
+unreliable (the old session persisted). Recent `RetroActivityFuture` exits cleanly when
+ROM/core differ — but a still-running RetroArch keeps its already-loaded config, so config
+changes need a full restart (`am force-stop` during development).
+
+---
+
+## 5. Trigger — the AI Service hook
+
+RetroArch has exactly one hotkey that makes an **outbound HTTP call to a URL you control**:
+the AI Service (a game-translation feature). Pressing it grabs the current frame and POSTs
+it as JSON to the configured endpoint. We run a small HTTP server inside the app
+(`AiServiceHttpServer`, bound to `127.0.0.1` only) and that POST is the menu trigger.
+
+**Response handling** (*verified*): the server ignores the request body and query params
+(RetroArch appends `?source_lang=…&output=…` — keep the trailing slash on the URL), replies
+`200` with body `{}` *before* signalling the overlay so RetroArch's HTTP task never waits
+on UI work. Inside RetroArch, `{}` takes the "Invalid JSON body" path — logged, dropped,
+nothing displayed. Exactly the display-nothing behaviour we want.
+
+**Single-shot by construction** (*verified*): continuation ("auto-translate" mode) is
+controlled by the *response*, not config — it only happens if the response contains
+`"auto": "auto"` (`task_translation.c`). Our `{}` can never start a loop.
+
+**No pause coupling.** `ai_service_pause` stays at its default `false`: the AI call must
+not touch the pause flag — pausing belongs to the overlay's focus grab alone (§6.3). This
+also makes the failure mode benign: if the trigger server is ever down, the button simply
+does nothing instead of stranding a paused game.
+
+**Hotkey bind.** The joypad bind (`input_ai_service_btn`, or `input_ai_service_axis` for
+an analog trigger) is separate from the keyboard one (`input_ai_service`). Find a button's
+id by binding AI Service in RetroArch's own UI against its default config and reading the
+value back from its cfg. On the target device, button `4` (Back) is bound; because the
+hotkey goes through RetroArch's own input system, **analog triggers and stick clicks work
+too** — the decisive advantage over the accessibility approach (§9).
+
+**What this bought us:** no accessibility permission, no Android 13 restricted-settings
+flow, no system-wide key interception; a free frame grab in the POST (unused so far —
+available for a menu background); and the trigger is config, not code.
+
+---
+
+## 6. Overlay window and focus
+
+### 6.1 Why an overlay window (and why the permission)
+
+When the POST arrives, the app is backgrounded (a service with no visible UI) and wants to
+put UI on screen immediately. Android 10+ blocks backgrounded apps from launching
+*activities* (background-activity-launch restrictions), and the main practical exemption is
+holding `SYSTEM_ALERT_WINDOW` — so the permission is required on either route. The overlay
+window is the better vehicle: `WindowManager.addView()` with `TYPE_APPLICATION_OVERLAY`
+isn't an activity launch at all, and RetroArch's activity stays `RESUMED` with a live
+surface the whole time — no lifecycle churn, no surface teardown, no task-stack side
+effects, and the game stays visible behind a translucent menu.
+
+### 6.2 Focus mechanics
+
+You never "take" focus from RetroArch. The overlay flips off `FLAG_NOT_FOCUSABLE` and
+Android's window manager recomputes which window is topmost-and-focusable; RetroArch
+receives `onWindowFocusChanged(false)`. Closing reverses it: set `FLAG_NOT_FOCUSABLE`,
+hide the view, and Android returns focus to the next focusable window — you cannot hand
+focus *to* an app, only relinquish it.
+
+Implementation notes (as built in `GameOverlayService`):
+
+- **The view is added up front** — attached non-focusable and `GONE` for the whole game
+  session; open/close only flips flags and visibility. Adding a window costs a
+  measure/layout pass better paid at launch.
+- **HTTP callbacks arrive off the main thread** — hop to the main handler before touching
+  the window.
+- **Touch mode:** Android suppresses focus indicators in touch mode, so the first D-pad
+  press may only exit touch mode. The explicit `requestFocus()` on show handles it.
+
+### 6.3 Android focus/pause findings (verified against 1.22.2 source)
+
+These drove the final design; all confirmed on-device.
+
+1. **Focus clobbers the pause flag directly.** `android_input.c` `APP_CMD_LOST_FOCUS` sets
+   `RUNLOOP_FLAG_PAUSED | RUNLOOP_FLAG_IDLE`; `APP_CMD_GAINED_FOCUS` clears both.
+   Unconditionally — `pause_nonactive` is not consulted and `runloop_pause_checks()` is
+   not called. On Android, window focus *is* the pause system.
+2. **Close = hide the overlay, send nothing.** A toggle command (`AI_SERVICE`,
+   `PAUSE_TOGGLE`) sent at close races the focus transition: landing after the focus
+   regain it re-pauses — and for `AI_SERVICE` also fires a spurious POST. Observed as
+   alternating stuck-paused/clean-resume behaviour before the design settled.
+3. **Never mix the command-driven pause with the focus pause.** With
+   `ai_service_pause = "true"`, opens run `runloop_pause_checks()` (showing the graphical
+   "Paused" widget) but focus-driven closes skip it — the widget sticks on screen forever.
+   With the pause-free AI call this whole class of problem disappears.
+4. **The idle gate drops some NCI commands while the overlay is visible** — see §7 for
+   which; it shapes which command forms the menu buttons may use.
+
+Residual watch items (nothing observed so far on the target device): focus changes
+restoring system bars over RetroArch's immersive fullscreen (would resize the surface —
+GL reconfiguration glitch), and audio dropouts on focus loss.
+
+---
+
+## 7. Commanding RetroArch — NCI
+
+UDP text packets to `127.0.0.1:53715` (our port; RetroArch default 55355). One-way in the
+app (`NciClient` fires and forgets); some commands send a UDP reply which we currently
+discard.
+
+### 7.1 What works while the overlay is visible (verified)
+
+While the overlay holds focus, RetroArch is `IDLE` and its `runloop_check_state` returns
+before the hotkey checks — injected network-command bits are polled and **discarded, not
+queued**. But the gate is narrower than it first looks:
+
+| Command form | While overlay visible | Why |
+|---|---|---|
+| `QUIT` | **works** | quit-key check sits *before* the idle early-out |
+| Argument-taking commands — `SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, `GET_STATUS`, `SET_SHADER <path>`, `SHOW_MSG <text>`, `CLOSE_CONTENT`, `LOAD_CORE <path>`… | **work** | executed directly at parse time in the network poll, bypassing the hotkey system |
+| Hotkey-injected commands — `PAUSE_TOGGLE`, `AI_SERVICE`, argument-less `SAVE_STATE`/`LOAD_STATE`, `RESET`, `SCREENSHOT`, `FAST_FORWARD`, `MUTE`… | **dropped** | checked behind the idle gate |
+
+**Menu buttons therefore use `QUIT` and the argument/slot forms** — no hide-first-and-wait
+tricks. Note: older references claim there is no `SAVE_STATE_SLOT`; it exists in current
+RetroArch and pairs with `LOAD_STATE_SLOT`. Nothing reports the current slot back — track
+it in the overlay. `SET_SHADER` takes a file path, so enumerate `.glslp` presets and show
+a real list rather than blind cycling.
+
+The dropped commands aren't useless — they work whenever RetroArch has focus (i.e. sent
+while the game is being played) — they just can't back overlay menu buttons.
+
+### 7.2 Not commandable
+
+Screen scaling, aspect ratio, integer scaling, video filters, input remapping, and core
+options have no NCI command. `GET_CONFIG_PARAM` is read-only and limited to a fixed
+whitelist (`video_fullscreen`, directory paths, netplay nickname).
+
+**Workaround 1 — config override + relaunch.** Write an override file, `CLOSE_CONTENT`,
+re-fire the launch intent. Costs a reload; suits set-and-forget settings.
+
+**Workaround 2 — puppet the menu.** `MENU_TOGGLE` plus `MENU_UP/DOWN/…/A/B` drives
+RetroArch's own menu remotely behind a full-screen overlay. Brittle: cursor position
+persists between opens, entries shift between versions and cores, and a desync silently
+changes something random. Use for at most one or two verified sequences, if ever.
+
+**Recommended split:** the in-game overlay handles save/load, quit, and later shaders,
+disks, fast-forward. Scaling, filters, and core options go in the launcher's per-game
+settings screen, applied by writing config before launch. (MinUI doesn't allow mid-game
+aspect ratio changes either.)
+
+---
+
+## 8. Config file strategy
+
+RetroArch's own config lives in `Android/data/com.retroarch.aarch64/files/` — unwritable
+(and unreadable) from other apps on Android 11+. Instead, the launch intent's `CONFIGFILE`
+points at a file we own in shared storage:
+
+```
+<shared-storage>/MiniLauncher/retroarch.cfg     # e.g. /storage/emulated/0/MiniLauncher/…
+```
+
+The root comes from `Environment.getExternalStorageDirectory()` (correct across user
+profiles), not a hardcoded `/storage/emulated/0`. The user's own RetroArch config stays
+untouched — launching RetroArch normally leaves none of this machinery active.
+
+`MainActivity.ensureConfig()` force-writes these keys on every launch (replace-or-append;
+it never removes other keys):
+
+| Key | Value | Why |
+|---|---|---|
+| `network_cmd_enable` | `true` | NCI on |
+| `network_cmd_port` | `NciClient.PORT` (53715) | non-default port, §2 |
+| `config_save_on_exit` | `false` | **required** — otherwise RetroArch rewrites the file on exit and clobbers our keys |
+| `confirm_quit` | `false` | `QUIT` acts on first press (key renamed from `quit_press_twice`; migration code in `configuration.c`) |
+| `ai_service_enable` | `true` | trigger on |
+| `ai_service_url` | `http://localhost:53716/` | our HTTP server; trailing slash matters |
+| `ai_service_mode` | `0` | image mode; default is 1 (speech), which happens to behave the same for `{}` responses but would turn the next press into "stop audio" if a response ever started audio |
+| `input_ai_service` | `nul` | keyboard bind explicitly unbound |
+| `input_ai_service_btn` | `4` | the menu button (Back on the target device) |
+| `input_menu_toggle_gamepad_combo` | `10` (L2+R2) | **debug only** — escape hatch into RetroArch's real menu; remove for release |
+
+Reference for all available keys: the annotated example config —
+<https://github.com/libretro/RetroArch/blob/master/retroarch.cfg>
+
+**Storage permission caveat (verified on-device):** direct `File` writes to shared storage
+are supposed to require All Files Access (`MANAGE_EXTERNAL_STORAGE`) on stock Android 11+.
+The PoC runs without any storage grant because handheld OEM firmware (Retroid, Android 14)
+doesn't enforce scoped storage at the FUSE layer — a uid-level write probe to
+`/storage/emulated/0` succeeds with no permission. Don't rely on this off-device: request
+All Files Access when the ROM browser lands (it needs arbitrary-path ROM reads anyway;
+sideloading means no store-policy friction). The launcher's own `Android/data` dir is *not*
+an alternative — RetroArch cannot read other apps' `Android/data`, even with its own All
+Files Access.
+
+---
+
+## 9. Rejected alternative — accessibility-service trigger ("Option B")
+
+The first PoC intercepted the menu button with an `AccessibilityService`
+(`canRequestFilterKeyEvents` + `flagRequestFilterKeyEvents`): `onKeyEvent` returning `true`
+consumes the event system-wide, so the service tracked the foreground package and only
+acted while RetroArch was in front. The code exists in the git stash
+`"Option B PoC: accessibility-service trigger (L2 intercept)"`.
+
+Technically sound — stable API since API 18, what Key Mapper and Button Mapper have used
+for years — but rejected because:
+
+- **Analog triggers are invisible to it.** Accessibility services receive `KeyEvent` only,
+  never `MotionEvent`; on many handhelds L2/R2 (and some stick clicks) are analog axes.
+  The very first test button (L2) hit this wall. The AI Service hotkey goes through
+  RetroArch's own input system, where analog binds work.
+- **Permission UX.** A scary system-wide permission, the Android 13 restricted-settings
+  flow for sideloaded APKs, and some OEMs silently revoke accessibility services in
+  battery-optimisation sweeps.
+- **Retroid firmware bug.** On Retroid's official Android builds, apps requesting
+  accessibility permission can fail to appear in the Settings → Accessibility page at all —
+  the app prompts, the page opens, and there is nothing to toggle. Observed on the Retroid
+  Classic; [reported on the Pocket 4 Pro](https://www.reddit.com/r/retroid/comments/1ahpl1j/not_a_review_but_my_experiences_after_one_week/)
+  (point 1 of that post). The only workaround is adb:
+  `settings put secure enabled_accessibility_services <pkg>/<service>` — a non-starter for
+  an install flow on the very devices this launcher targets.
+- **Blast radius.** A bug in the foreground-package gating eats the button for every app
+  on the device. The chosen design's failure mode is "menu doesn't open".
+- **More moving parts.** Manual pause commands (with the §6.3 race pitfalls), separate
+  screenshot fetch for a menu background, and — if the focusable overlay had failed — a
+  hand-rolled input-forwarding variant (non-focusable overlay + key forwarding over a
+  local binder) as the fallback.
+
+If the AI Service side door ever disappears upstream, this remains the fallback trigger —
+with a *digital* button (long-press Start, or the guide button) instead of L2.
+
+---
+
+## 10. Fallbacks if this design ever stalls
+
+**Config-only.** RetroArch's Kiosk Mode (Settings → User Interface) hides most
+configuration, and Menu Item Visibility hides individual Quick Menu entries. Combined with
+`savestate_auto_save` + `savestate_auto_load` and Menu Toggle bound to the menu button,
+that gives a stripped Quick Menu plus resume-where-you-left-off.
+
+**Fork RetroArch.** GPLv3 with a working Gradle Android build. Adding a hotkey that fires
+an Android broadcast intent is small — one new enum in the hotkey list, one JNI call in the
+Android input path. The cost isn't the code, it's rebasing on upstream forever and
+distributing your own APK. Reasonable for a shipped product (handheld vendors do exactly
+this), overkill for a personal launcher.
+
+**Own frontend.** LibretroDroid is a C++ libretro frontend published as a Gradle
+dependency; Lemuroid is the open-source app built on it, and Emulair is a fork that
+redesigned exactly this pause-menu layer. Call `retro_serialize`/`retro_unserialize`
+directly, own the whole input pipeline, zero special permissions. Cost: core coverage and
+RetroArch's long tail of shaders, overrides, and obscure cores.
+
+---
+
+## 11. Original open questions — all answered
+
+| Question | Answer |
+|---|---|
+| Does the Android build accept a display-nothing AI response? | Yes — `{}` hits the "Invalid JSON body" path: logged, dropped, nothing drawn (§5) |
+| …and does the game stay paused? | Moot — the design pauses via focus, not via the AI call (§6.3) |
+| Is the AI Service path compiled into the Play Store build? | Yes (verified, 1.22.2) |
+| Does focus change disturb immersive mode on the device? | Not observed; kept as a watch item (§6.3) |
+| Usable menu button — analog possible? | Yes — button 4 (Back) via `input_ai_service_btn`; analog would use `input_ai_service_axis` (§5) |
+| Is NCI honoured reliably, including while the overlay is up? | Yes, with the idle-gate rules of §7.1 |
+| Is relaunch-with-new-content reliable? | Works on the installed build; config changes still need a RetroArch restart (§4) |
+
+---
+
+## 12. Next steps
+
+- Set the save-state folder explicitly:
+  `savestate_directory = "/storage/emulated/0/RetroArch/states"` (or a MiniLauncher-owned
+  folder), so states live in a known, launcher-visible location.
+- Multi-slot save/load UI in the overlay (track the current slot in the app — nothing
+  reports it back, §7.1).
+- Overlay gamepad-navigation polish (focus rings, D-pad traversal on real hardware).
+- ROM browser + per-system core table + All Files Access request (§8 caveat).
+- Per-game config generation (the §7.2 "recommended split").
+- Remove the `input_menu_toggle_gamepad_combo` debug binding for release (§8).
