@@ -43,8 +43,9 @@ generated-config keys, restart it: `adb shell am force-stop com.retroarch.aarch6
 One APK, three loosely coupled pieces (doc §2):
 
 - **[MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt)** —
-  launcher home screen; generates the RetroArch config file and fires the launch intent at
-  `RetroActivityFuture`. Holds the prototype's hardcoded `ROM_PATH` / `CORE_FILE` constants
+  launcher home screen plus the GBA game list (scanned from the hardcoded `ROMS_DIR`
+  folder); generates the RetroArch config file and fires the launch intent at
+  `RetroActivityFuture`. Holds the prototype's hardcoded `ROMS_DIR` / `CORE_FILE` constants
   and the `requiredConfig` map of keys force-written on every launch.
 - **[GameOverlayService.kt](app/src/main/java/com/example/minilauncher/GameOverlayService.kt)** —
   foreground service owning the overlay window (`TYPE_APPLICATION_OVERLAY`, added hidden at
@@ -54,11 +55,22 @@ One APK, three loosely coupled pieces (doc §2):
   (trigger in) + **[NciClient.kt](app/src/main/java/com/example/minilauncher/NciClient.kt)**
   (commands out) — the two loopback channels to RetroArch.
 
-UI: [MainMenu.kt](app/src/main/java/com/example/minilauncher/MainMenu.kt) and
-[OverlayMenu.kt](app/src/main/java/com/example/minilauncher/OverlayMenu.kt) are MinUI-style
-Compose screens sharing [MenuSelection.kt](app/src/main/java/com/example/minilauncher/MenuSelection.kt),
-a D-pad-driven selection model — hosts feed raw window KeyEvents into it before the view
-tree sees them.
+UI: [MainMenu.kt](app/src/main/java/com/example/minilauncher/MainMenu.kt) (launcher screen
+scaffold) and [OverlayMenu.kt](app/src/main/java/com/example/minilauncher/OverlayMenu.kt)
+(in-game menu) are MinUI-style Compose screens sharing
+[MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt) — the scrolling body,
+plus `MenuEntry`. Navigation is Compose's stock focus traversal, not a custom selection
+model: rows are focusable, the focused row is the highlighted one, and gamepad buttons
+arrive via Android's fallback keymap (BUTTON_A → DPAD_CENTER → `clickable`, BUTTON_B →
+BACK). BACK is consumed by a `BackHandler` in MainActivity; the overlay window has no
+activity back-dispatch, so GameOverlayService intercepts B/BACK itself and lets every
+other key flow to the focus system.
+
+Focus consequences worth knowing before "fixing" them: a window gaining focus auto-focuses
+the first row (launcher at start, overlay on open — the latter reproduces MinUI's "reopen
+on Resume"), but moving to a sub-screen *within* a focused window leaves nothing focused,
+so the first D-pad press only establishes focus. The first press after entering touch mode
+is likewise swallowed. No wrap-around at list ends. All accepted as stock behaviour.
 
 ### The loop that makes it work (doc §3)
 
@@ -87,6 +99,9 @@ tree sees them.
   touched. `config_save_on_exit = false` is required or RetroArch clobbers our keys on
   exit (doc §8).
 - The HTTP server binds loopback only; keep it that way.
+- The overlay window's root view must stay **non-focusable**. It fills the window, so if it
+  takes the view focus a D-pad focus search finds no candidate below it and focus never
+  enters the menu — the overlay renders but ignores the D-pad (doc §6.2).
 - The AI Service hook is a side door, not an API — when bumping the supported RetroArch
   version, re-verify the findings in doc §5–§7.
 - `input_menu_toggle_gamepad_combo` in the generated config is a debug escape hatch into

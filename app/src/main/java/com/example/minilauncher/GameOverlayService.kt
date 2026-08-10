@@ -54,14 +54,11 @@ class GameOverlayService : Service() {
     // Slot commands work while the overlay holds focus - they execute at
     // parse time in RetroArch's network poll, unlike the argument-less hotkey
     // commands, which are dropped in this state (doc §6.4)
-    private val menu = MenuSelection(
-        entries = listOf(
-            MenuEntry("Resume") { hide() },
-            MenuEntry("Save State (slot 1)") { NciClient.send("SAVE_STATE_SLOT 1") },
-            MenuEntry("Load State (slot 1)") { NciClient.send("LOAD_STATE_SLOT 1") },
-            MenuEntry("Close Game") { closeGame() },
-        ),
-        onBack = { hide() },
+    private val entries = listOf(
+        MenuEntry("Resume") { hide() },
+        MenuEntry("Save State (slot 1)") { NciClient.send("SAVE_STATE_SLOT 1") },
+        MenuEntry("Load State (slot 1)") { NciClient.send("LOAD_STATE_SLOT 1") },
+        MenuEntry("Close Game") { closeGame() },
     )
 
     override fun onCreate() {
@@ -119,7 +116,6 @@ class GameOverlayService : Service() {
         }
         ensureOverlayView()
         isShowing = true
-        menu.reset() // reopen on Resume, MinUI-style
         overlayView?.visibility = View.VISIBLE
         // Make focusable so D-pad/keys go to overlay and RetroArch loses focus
         params?.let { p ->
@@ -130,7 +126,8 @@ class GameOverlayService : Service() {
                 Log.e(TAG, "updateViewLayout show failed", e)
             }
         }
-        overlayView?.requestFocus()
+        // No requestFocus() here: nothing is focused until the first D-pad
+        // press, same as the launcher screens (MenuList.kt)
         Log.d(TAG, "overlay shown (focusable)")
     }
 
@@ -175,21 +172,30 @@ class GameOverlayService : Service() {
 
         val composeView = ComposeView(this).apply {
             setContent {
-                OverlayMenu(
-                    entries = menu.entries,
-                    selectedIndex = menu.selectedIndex,
-                    onEntryClick = menu::activate,
-                )
+                OverlayMenu(entries = entries)
             }
         }
 
-        // Window focusability is flipped in show()/hide(); the root view must
-        // also accept focus for D-pad/keys to be delivered to the window. Keys
-        // are intercepted in the root's dispatchKeyEvent, so they reach the
-        // menu no matter what holds focus inside the tree.
-        val view = KeyInterceptingFrameLayout(this) { menu.onKeyEvent(it) }.apply {
-            isFocusable = true
-            isFocusableInTouchMode = true
+        // Window focusability is flipped in show()/hide(). Only B/BACK is
+        // intercepted here (a service window has no activity back-dispatch,
+        // so BackHandler cannot be used); everything else flows down to the
+        // ComposeView, where focus navigation drives the menu (MenuList.kt).
+        //
+        // The root must stay NON-focusable: a focusable root fills the window
+        // and would hold the view focus itself, and a D-pad focus search from
+        // it finds no candidate below (the ComposeView occupies the same
+        // rect), so focus could never reach the menu rows.
+        val view = KeyInterceptingFrameLayout(this) { event ->
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) hide()
+                    true // consume the UP too, so no one sees half a press
+                }
+                else -> false
+            }
+        }.apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
             // Owners must sit on the window's ROOT view: Compose resolves the
             // window recomposer's lifecycle from the root, not the ComposeView
             setViewTreeLifecycleOwner(owner)

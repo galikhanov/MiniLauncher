@@ -7,10 +7,14 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.view.KeyEvent
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -31,11 +35,15 @@ class MainActivity : AppCompatActivity() {
             get() = "${android.os.Environment.getExternalStorageDirectory()}/MiniLauncher/retroarch.cfg"
 
         // HARDCODED paths for prototype - edit to match device
-        // ROM path - change to an existing ROM on your device
-        const val ROM_PATH = "/storage/emulated/0/ROMs/gba/Castlevania - Aria of Sorrow (USA).zip"
+        // Folder scanned for the GBA game list (configurable later)
+        const val ROMS_DIR = "/storage/emulated/0/ROMs/gba"
         // Core filename; resolved against RetroArch's cores dir at launch time
         // (LIBRETRO must be an absolute path since the 2025-01-17 nightly)
         const val CORE_FILE = "mgba_libretro_android.so"
+
+        // Files listed as games; anything else in the folder (saves, box art,
+        // stray files) is skipped
+        val ROM_EXTENSIONS = setOf("gba", "zip", "7z")
 
         // Gamepad bind for the AI Service hotkey (RetroArch joypad button id).
         // 4 = Back button on this device, verified via RetroArch's own bind UI.
@@ -65,14 +73,27 @@ class MainActivity : AppCompatActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // No onBack: BACK keeps its default, launcher-style do-nothing behaviour
-    private val menu = MenuSelection(
+    // One level of the launcher menu. Navigation is just swapping the current
+    // screen; row highlight, scrolling and activation are Compose's own focus
+    // behaviour (see MenuList.kt).
+    private class Screen(
+        val title: String,
+        val entries: List<MenuEntry>,
+        val hints: List<Pair<String, String>>,
+        val emptyText: String = "Empty",
+    )
+
+    private val homeScreen = Screen(
+        title = "MiniLauncher",
         entries = listOf(
-            MenuEntry("Launch RetroArch") { onLaunchClicked() },
+            MenuEntry("GBA") { openGameList() },
             MenuEntry("Grant Overlay Permission") { requestOverlayPermission() },
             MenuEntry("Check Status") { showStatus() },
-        )
+        ),
+        hints = listOf("A" to "OPEN"),
     )
+
+    private var screen by mutableStateOf(homeScreen)
 
     // RetroArch's data dir as the system knows it (e.g. /data/user/0/<pkg>),
     // instead of assuming the primary-user path. Null if not installed.
@@ -95,18 +116,43 @@ class MainActivity : AppCompatActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         setContent {
-            MainMenu(
-                entries = menu.entries,
-                selectedIndex = menu.selectedIndex,
-                onEntryClick = menu::activate,
-            )
+            val current = screen
+            // B/BACK (BUTTON_B arrives as BACK via the system fallback keymap)
+            // leaves any sub-screen; on home it just consumes the press, so
+            // the launcher activity never finishes itself
+            BackHandler { screen = homeScreen }
+            // key(): each screen gets its own scroll and focus state instead
+            // of inheriting the previous screen's
+            key(current) {
+                LauncherScreen(
+                    title = current.title,
+                    entries = current.entries,
+                    hints = current.hints,
+                    emptyText = current.emptyText,
+                )
+            }
         }
     }
 
-    // Intercept before the view tree so Compose focus search never competes
-    // with our own selection highlight
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        menu.onKeyEvent(event) || super.dispatchKeyEvent(event)
+    // Rescans on every open, so newly copied ROMs appear without an app
+    // restart. Reading shared storage permission-free is the same lenient-
+    // firmware behaviour the config write relies on (doc §8).
+    private fun listGames(): List<File> =
+        File(ROMS_DIR).listFiles()
+            .orEmpty()
+            .filter { it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in ROM_EXTENSIONS }
+            .sortedBy { it.name.lowercase() }
+
+    private fun openGameList() {
+        screen = Screen(
+            title = "GBA",
+            entries = listGames().map { rom ->
+                MenuEntry(rom.nameWithoutExtension) { launchGame(rom.absolutePath) }
+            },
+            hints = listOf("B" to "BACK", "A" to "PLAY"),
+            emptyText = if (File(ROMS_DIR).isDirectory) "No games found" else "Folder not found: $ROMS_DIR",
+        )
+    }
 
     // Status is debug info - kept off the MinUI-style screen, shown on demand
     private fun showStatus() {
@@ -116,12 +162,11 @@ class MainActivity : AppCompatActivity() {
     private fun buildStatusText(): String {
         val overlayOk = Settings.canDrawOverlays(this)
         val configExists = File(CONFIG_PATH).exists()
-        val romExists = File(ROM_PATH).exists()
 
         return buildString {
             appendLine("Overlay permission: ${if (overlayOk) "OK" else "MISSING"}")
             appendLine("Config: $CONFIG_PATH -> ${if (configExists) "exists" else "MISSING (will create)"}")
-            appendLine("ROM: $ROM_PATH -> ${if (romExists) "exists" else "MISSING - edit MainActivity.kt"}")
+            appendLine("ROMs: $ROMS_DIR -> ${if (File(ROMS_DIR).isDirectory) "${listGames().size} games" else "MISSING"}")
             // Core lives in RetroArch's private storage - unreadable from other
             // apps, so existence can't be checked here; RetroArch validates it
             val corePath = retroarchCorePath()
@@ -134,7 +179,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun onLaunchClicked() {
+    private fun launchGame(romPath: String) {
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Grant overlay permission first", Toast.LENGTH_LONG).show()
             requestOverlayPermission()
@@ -149,7 +194,7 @@ class MainActivity : AppCompatActivity() {
         startForegroundService(overlayIntent)
 
         // Small delay to let service create window, then launch RetroArch
-        mainHandler.postDelayed({ launchRetroarch() }, 300)
+        mainHandler.postDelayed({ launchRetroarch(romPath) }, 300)
     }
 
     private fun ensureConfig() {
@@ -168,10 +213,10 @@ class MainActivity : AppCompatActivity() {
         file.writeText(text)
     }
 
-    private fun launchRetroarch() {
-        val romFile = File(ROM_PATH)
+    private fun launchRetroarch(romPath: String) {
+        val romFile = File(romPath)
         if (!romFile.exists()) {
-            Toast.makeText(this, "ROM not found: $ROM_PATH\nEdit MainActivity.kt", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "ROM not found: $romPath", Toast.LENGTH_LONG).show()
             return
         }
         val corePath = retroarchCorePath()
@@ -185,7 +230,7 @@ class MainActivity : AppCompatActivity() {
                 RETROARCH_PKG,
                 "com.retroarch.browser.retroactivity.RetroActivityFuture"
             )
-            putExtra("ROM", ROM_PATH)
+            putExtra("ROM", romPath)
             putExtra("LIBRETRO", corePath)
             putExtra("CONFIGFILE", CONFIG_PATH)
             putExtra("IME", "com.android.inputmethod.latin/.LatinIME")

@@ -13,52 +13,82 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
 /*
- * MinUI-style launcher home screen: black background, title top-left, menu
- * below it, A hint bottom-right. Built from the same pieces as OverlayMenu.
+ * MinUI-style launcher screen: black background, title top-left, menu below
+ * it, button hints bottom-right. Title and hint bar stay fixed; the MenuList
+ * between them scrolls (see MenuList.kt for the focus-driven navigation
+ * model). Used for every level of the launcher menu (home, per-console game
+ * list).
  */
 @Composable
-fun MainMenu(
+fun LauncherScreen(
+    title: String,
     entries: List<MenuEntry>,
-    selectedIndex: Int,
-    onEntryClick: (Int) -> Unit,
+    hints: List<Pair<String, String>>,
+    emptyText: String = "Empty",
 ) {
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
             .padding(20.dp)
     ) {
-        Column(modifier = Modifier.align(Alignment.TopStart)) {
-            // Same padding as the pill rows below so the texts left-align
-            OverlayText(
-                "MiniLauncher",
-                color = Color.White,
-                modifier = Modifier
-                    .padding(bottom = 12.dp)
-                    .padding(horizontal = 14.dp, vertical = 3.dp),
-            )
-            entries.forEachIndexed { index, entry ->
-                MenuItem(
-                    entry.label,
-                    selected = index == selectedIndex,
-                    onClick = { onEntryClick(index) },
+        // Same padding as the pill rows below so the texts left-align
+        OverlayText(
+            title,
+            color = Color.White,
+            modifier = Modifier
+                .padding(bottom = 12.dp)
+                .padding(horizontal = 14.dp, vertical = 3.dp),
+        )
+        if (entries.isEmpty()) {
+            Box(modifier = Modifier.weight(1f)) {
+                OverlayText(
+                    emptyText,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp),
                 )
             }
+        } else {
+            MenuList(
+                entries = entries,
+                modifier = Modifier.weight(1f),
+            )
         }
-        HintBar("A" to "OPEN", modifier = Modifier.align(Alignment.BottomEnd))
+        HintBar(
+            *hints.toTypedArray(),
+            modifier = Modifier
+                .align(Alignment.End)
+                .padding(top = 12.dp),
+        )
     }
 }
 
 @Preview(widthDp = 640, heightDp = 480)
 @Composable
-private fun MainMenuPreview() {
-    MainMenu(
+private fun HomeScreenPreview() {
+    LauncherScreen(
+        title = "MiniLauncher",
         entries = listOf(
-            MenuEntry("Launch RetroArch") {},
+            MenuEntry("GBA") {},
             MenuEntry("Grant Overlay Permission") {},
             MenuEntry("Check Status") {},
         ),
-        selectedIndex = 0,
-        onEntryClick = {},
+        hints = listOf("A" to "OPEN"),
+    )
+}
+
+@Preview(widthDp = 640, heightDp = 480)
+@Composable
+private fun GameListPreview() {
+    LauncherScreen(
+        title = "GBA",
+        entries = (1..20).map {
+            val label = if (it == 9)
+                "Game With a Very Long Name That Cannot Possibly Fit on One Line (USA) (En,Fr,De)"
+            else
+                "Game Title $it"
+            MenuEntry(label) {}
+        },
+        hints = listOf("B" to "BACK", "A" to "PLAY"),
     )
 }

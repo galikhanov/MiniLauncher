@@ -87,7 +87,7 @@ String extras: `ROM`, `LIBRETRO`, `CONFIGFILE` (plus optional `IME`, `DATADIR`, 
 Intent(Intent.ACTION_MAIN).apply {
     component = ComponentName(RETROARCH_PKG,
         "com.retroarch.browser.retroactivity.RetroActivityFuture")
-    putExtra("ROM", ROM_PATH)
+    putExtra("ROM", romPath)
     putExtra("LIBRETRO", corePath)      // resolved dynamically, see below
     putExtra("CONFIGFILE", CONFIG_PATH) // our generated config, see §8
     addCategory(Intent.CATEGORY_LAUNCHER)
@@ -180,8 +180,16 @@ Implementation notes (as built in `GameOverlayService`):
   measure/layout pass better paid at launch.
 - **HTTP callbacks arrive off the main thread** — hop to the main handler before touching
   the window.
+- **The root view must stay non-focusable.** Menu navigation is Compose focus traversal
+  (`MenuList.kt`), and a focusable root would hold the view focus itself; since it fills
+  the window and the `ComposeView` occupies the same rect, a D-pad focus search from it
+  finds no candidate "below" and focus can never reach the menu rows — the overlay renders
+  but ignores the D-pad. No `requestFocus()` on show either: when the window gains focus
+  Android assigns default focus into the Compose content, which lands on the first row
+  (*Resume*), reproducing the old "reopen on Resume" behaviour for free.
 - **Touch mode:** Android suppresses focus indicators in touch mode, so the first D-pad
-  press may only exit touch mode. The explicit `requestFocus()` on show handles it.
+  press after the window enters touch mode only exits it; the highlight stays put for that
+  press. Same on the launcher screens — accepted, not worked around.
 
 ### 6.3 Android focus/pause findings (verified against 1.22.2 source)
 
