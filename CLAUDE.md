@@ -43,10 +43,16 @@ generated-config keys, restart it: `adb shell am force-stop com.retroarch.aarch6
 One APK, three loosely coupled pieces (doc §2):
 
 - **[MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt)** —
-  launcher home screen plus the GBA game list (scanned from the hardcoded `ROMS_DIR`
-  folder); generates the RetroArch config file and fires the launch intent at
-  `RetroActivityFuture`. Holds the prototype's hardcoded `ROMS_DIR` / `CORE_FILE` constants
-  and the `requiredConfig` map of keys force-written on every launch.
+  launcher home screen, the GBA game list (scanned from the hardcoded `ROMS_DIR` folder)
+  and the options screen; generates the RetroArch config file and fires the launch intent
+  at `RetroActivityFuture`. Holds the prototype's hardcoded `ROMS_DIR` / `CORE_FILE`
+  constants and the `requiredConfig` map of keys force-written on every launch. Screens are
+  a `Screen` sealed interface swapped in one `mutableStateOf`.
+- **[Options.kt](app/src/main/java/com/example/minilauncher/Options.kt)** — global options,
+  each one Compose state *and* a SharedPreferences entry. The RetroArch package to launch
+  lives here (`RETROARCH_BUILDS`: `com.retroarch` / `com.retroarch.ra32` /
+  `com.retroarch.aarch64`, shown as Universal/AArch32/AArch64 and kept in sync with the
+  manifest's `<queries>`), so it is no longer a constant.
 - **[GameOverlayService.kt](app/src/main/java/com/example/minilauncher/GameOverlayService.kt)** —
   foreground service owning the overlay window (`TYPE_APPLICATION_OVERLAY`, added hidden at
   launch) and the trigger HTTP server. Open/close only flips window focusability and
@@ -59,12 +65,22 @@ UI: [MainMenu.kt](app/src/main/java/com/example/minilauncher/MainMenu.kt) (launc
 scaffold) and [OverlayMenu.kt](app/src/main/java/com/example/minilauncher/OverlayMenu.kt)
 (in-game menu) are MinUI-style Compose screens sharing
 [MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt) — the scrolling body,
-plus `MenuEntry`. Navigation is Compose's stock focus traversal, not a custom selection
-model: rows are focusable, the focused row is the highlighted one, and gamepad buttons
-arrive via Android's fallback keymap (BUTTON_A → DPAD_CENTER → `clickable`, BUTTON_B →
-BACK). BACK is consumed by a `BackHandler` in MainActivity; the overlay window has no
-activity back-dispatch, so GameOverlayService intercepts B/BACK itself and lets every
-other key flow to the focus system.
+plus `MenuEntry`. OverlayMenu.kt also owns the shared text style (`OverlayText`) and the
+`HintBar`, where a one-letter button gets a circle and a named one (SELECT) a pill.
+[OptionsMenu.kt](app/src/main/java/com/example/minilauncher/OptionsMenu.kt) is the odd one
+out: a label/value table centred on the screen, no hint bar, and a help line for the
+focused option along the bottom. Navigation is Compose's stock focus traversal, not a
+custom selection model: rows are focusable, the focused row is the highlighted one, and
+gamepad buttons arrive via Android's fallback keymap (BUTTON_A → DPAD_CENTER →
+`clickable`, BUTTON_B → BACK). BACK is consumed by a `BackHandler` in MainActivity; the
+overlay window has no activity back-dispatch, so GameOverlayService intercepts B/BACK
+itself and lets every other key flow to the focus system.
+
+Two keys sit outside that model. SELECT has no fallback mapping and can be pressed with
+nothing focused, so `MainActivity.dispatchKeyEvent` takes it directly (opens the options
+screen from home; consumed everywhere else). D-pad left/right on an option row are
+consumed by the row itself to step through the option's values — otherwise the focus
+search would wander sideways out of the row.
 
 Focus consequences worth knowing before "fixing" them: a window gaining focus auto-focuses
 the first row (launcher at start, overlay on open — the latter reproduces MinUI's "reopen

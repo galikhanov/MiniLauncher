@@ -80,12 +80,19 @@ Intent target:
 com.retroarch.aarch64/com.retroarch.browser.retroactivity.RetroActivityFuture
 ```
 
+The package half of that component is the RetroArch launcher option (Options.kt), one of
+the three builds libretro ships: `com.retroarch` (universal), `com.retroarch.ra32`
+(32-bit), `com.retroarch.aarch64` (64-bit — the Play Store's "RetroArch Plus" listing, and
+the build this design was verified against). Anything offered there must also be listed in
+the manifest's `<queries>` block, or the core-path lookup below reports RetroArch as not
+installed.
+
 String extras: `ROM`, `LIBRETRO`, `CONFIGFILE` (plus optional `IME`, `DATADIR`, `SDCARD`,
 `EXTERNAL`). As implemented in `MainActivity.launchRetroarch()`:
 
 ```kotlin
 Intent(Intent.ACTION_MAIN).apply {
-    component = ComponentName(RETROARCH_PKG,
+    component = ComponentName(options.retroarchPkg,
         "com.retroarch.browser.retroactivity.RetroActivityFuture")
     putExtra("ROM", romPath)
     putExtra("LIBRETRO", corePath)      // resolved dynamically, see below

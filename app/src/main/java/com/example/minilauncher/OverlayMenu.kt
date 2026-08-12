@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -94,15 +95,21 @@ fun HintBar(vararg hints: Pair<String, String>, modifier: Modifier = Modifier) {
     }
 }
 
+// A face button (A, B) is a circle around its single letter; a named button
+// (SELECT) would burst that circle, so it gets a pill with the word set much
+// smaller instead.
 @Composable
-private fun HintKey(letter: String) {
+private fun HintKey(label: String) {
+    val named = label.length > 1
     Box(
         modifier = Modifier
-            .size(30.dp)
-            .background(Color.White, CircleShape),
+            .height(30.dp)
+            .then(if (named) Modifier else Modifier.width(30.dp))
+            .background(Color.White, if (named) PillShape else CircleShape)
+            .padding(horizontal = if (named) 8.dp else 0.dp),
         contentAlignment = Alignment.Center,
     ) {
-        OverlayText(letter, color = Color.Black, fontSize = 22.sp)
+        OverlayText(label, color = Color.Black, fontSize = if (named) 13.sp else 22.sp)
     }
 }
 
@@ -113,6 +120,8 @@ fun OverlayText(
     modifier: Modifier = Modifier,
     fontSize: TextUnit = OverlayFontSize,
     singleLine: Boolean = false,
+    textAlign: TextAlign? = null,
+    minLines: Int = 1,
 ) {
     // MinUI-style truncation: a name that doesn't fit is clipped to one line
     // and fades out at the end (no wrap, no ellipsis). The mask is applied
@@ -125,7 +134,9 @@ fun OverlayText(
             color = color,
             fontSize = fontSize,
             fontFamily = OverlayFont,
+            textAlign = textAlign ?: TextAlign.Unspecified,
         ),
+        minLines = minLines,
         maxLines = if (singleLine) 1 else Int.MAX_VALUE,
         // softWrap off so the clipped line runs to the edge (into the fade)
         // instead of ending early at the last word boundary that would fit

@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -23,8 +24,6 @@ import java.io.File
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        const val RETROARCH_PKG = "com.retroarch.aarch64"
-
         // Config we generate, in our own shared-storage folder: writable by us,
         // readable by RetroArch (our Android/data would be unreadable to it).
         // Root derived, not hardcoded - it differs per Android user profile.
@@ -73,34 +72,42 @@ class MainActivity : AppCompatActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    // Global options (Options.kt), reached with SELECT from the home screen
+    private val options by lazy { LauncherOptions(this) }
+
     // One level of the launcher menu. Navigation is just swapping the current
     // screen; row highlight, scrolling and activation are Compose's own focus
     // behaviour (see MenuList.kt).
-    private class Screen(
-        val title: String,
-        val entries: List<MenuEntry>,
-        val hints: List<Pair<String, String>>,
-        val emptyText: String = "Empty",
-    )
+    private sealed interface Screen {
+        class Menu(
+            val title: String,
+            val entries: List<MenuEntry>,
+            val hints: List<Pair<String, String>>,
+            val emptyText: String = "Empty",
+        ) : Screen
 
-    private val homeScreen = Screen(
+        /** The global options screen; its rows are built in optionEntries(). */
+        object Options : Screen
+    }
+
+    private val homeScreen = Screen.Menu(
         title = "MiniLauncher",
         entries = listOf(
             MenuEntry("GBA") { openGameList() },
             MenuEntry("Grant Overlay Permission") { requestOverlayPermission() },
             MenuEntry("Check Status") { showStatus() },
         ),
-        hints = listOf("A" to "OPEN"),
+        hints = listOf("SELECT" to "OPTIONS", "A" to "OPEN"),
     )
 
-    private var screen by mutableStateOf(homeScreen)
+    private var screen by mutableStateOf<Screen>(homeScreen)
 
     // RetroArch's data dir as the system knows it (e.g. /data/user/0/<pkg>),
     // instead of assuming the primary-user path. Null if not installed.
     private fun retroarchCorePath(): String? =
         try {
             @Suppress("DEPRECATION")
-            val dataDir = packageManager.getApplicationInfo(RETROARCH_PKG, 0).dataDir
+            val dataDir = packageManager.getApplicationInfo(options.retroarchPkg, 0).dataDir
             "$dataDir/cores/$CORE_FILE"
         } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
             null
@@ -124,15 +131,49 @@ class MainActivity : AppCompatActivity() {
             // key(): each screen gets its own scroll and focus state instead
             // of inheriting the previous screen's
             key(current) {
-                LauncherScreen(
-                    title = current.title,
-                    entries = current.entries,
-                    hints = current.hints,
-                    emptyText = current.emptyText,
-                )
+                when (current) {
+                    is Screen.Menu -> LauncherScreen(
+                        title = current.title,
+                        entries = current.entries,
+                        hints = current.hints,
+                        emptyText = current.emptyText,
+                    )
+                    // Rebuilt on every recomposition so a changed option value
+                    // shows up; the Screen object itself stays the same, so
+                    // key() above keeps the row focus across the change
+                    Screen.Options -> OptionsScreen(title = "Options", options = optionEntries())
+                }
             }
         }
     }
+
+    // SELECT opens the options screen. It arrives here rather than through the
+    // focus system: unlike A/B it has no fallback keymapping, and nothing is
+    // necessarily focused when it is pressed. Consumed either way - the
+    // launcher gives SELECT no other meaning.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && screen === homeScreen) {
+                screen = Screen.Options
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun optionEntries(): List<OptionEntry> = listOf(
+        OptionEntry(
+            label = "RetroArch",
+            description = "RetroArch build that games are launched into.",
+            value = options.retroarchAbi,
+            onCycle = { delta -> options.cycleRetroarchPkg(delta) },
+        ),
+        OptionEntry(
+            label = "Add Console",
+            description = "Register another console: ROM folder, core and file extensions. " +
+                "Not implemented yet.",
+        ),
+    )
 
     // Rescans on every open, so newly copied ROMs appear without an app
     // restart. Reading shared storage permission-free is the same lenient-
@@ -144,7 +185,7 @@ class MainActivity : AppCompatActivity() {
             .sortedBy { it.name.lowercase() }
 
     private fun openGameList() {
-        screen = Screen(
+        screen = Screen.Menu(
             title = "GBA",
             entries = listGames().map { rom ->
                 MenuEntry(rom.nameWithoutExtension) { launchGame(rom.absolutePath) }
@@ -173,7 +214,7 @@ class MainActivity : AppCompatActivity() {
             if (corePath != null)
                 appendLine("Core: $corePath (not verifiable from this app)")
             else
-                appendLine("Core: RETROARCH NOT INSTALLED ($RETROARCH_PKG)")
+                appendLine("Core: RETROARCH NOT INSTALLED (${options.retroarchPkg})")
             appendLine()
             appendLine("Trigger: AI Service hotkey, gamepad button $AI_TRIGGER_PAD_BTN (Back).")
         }
@@ -221,13 +262,13 @@ class MainActivity : AppCompatActivity() {
         }
         val corePath = retroarchCorePath()
         if (corePath == null) {
-            Toast.makeText(this, "RetroArch ($RETROARCH_PKG) is not installed", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "RetroArch (${options.retroarchPkg}) is not installed", Toast.LENGTH_LONG).show()
             return
         }
 
         val intent = Intent(Intent.ACTION_MAIN).apply {
             component = ComponentName(
-                RETROARCH_PKG,
+                options.retroarchPkg,
                 "com.retroarch.browser.retroactivity.RetroActivityFuture"
             )
             putExtra("ROM", romPath)

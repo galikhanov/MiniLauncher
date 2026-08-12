@@ -9,8 +9,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Android 11+ package visibility: needed for getApplicationInfo() on
-         RetroArch to resolve its data dir (explicit-intent launch is exempt) -->
+         RetroArch to resolve its data dir (explicit-intent launch is exempt).
+         Keep in sync with LauncherOptions.RETROARCH_BUILDS -->
     <queries>
+        <package android:name="com.retroarch" />
+        <package android:name="com.retroarch.ra32" />
         <package android:name="com.retroarch.aarch64" />
     </queries>
 
