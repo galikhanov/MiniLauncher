@@ -1,0 +1,187 @@
+package com.example.minilauncher
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/*
+ * Nothing here paints a screen background: the launcher gets black from the
+ * activity's android:windowBackground (res/values/themes.xml) and the overlay
+ * gets its scrim from the service's root view (GameOverlayService).
+ */
+
+private val MenuFont = FontFamily(Font(R.font.mplus_rounded1c_extrabold))
+
+private val BaseFontSize = 26.sp
+
+object MenuTextSize {
+    val Menu = BaseFontSize
+    val Caption = BaseFontSize * 0.7f
+
+    // Sizes for a button hint's badge: one letter (A, B) or a whole word (SELECT)
+    val KeyLetter = BaseFontSize * 0.85f
+    val KeyWord = BaseFontSize * 0.5f
+}
+
+object MenuDimens {
+    /** Every pill insets its text by this much - it is what makes titles line up with rows. */
+    val PillInsetH = 14.dp
+    val PillInsetV = 3.dp
+    val PillInsets = PaddingValues(horizontal = PillInsetH, vertical = PillInsetV)
+
+    // The hint bar is a pill too, but its start inset is halved: the round
+    // badge that follows already carries about that much padding of its own.
+    val HintKeyGap = PillInsetH / 2
+    val HintGroupGap = HintKeyGap * 2
+    val HintKeyWordInset = PillInsetH / 2
+    val HintBarInsets = PaddingValues(
+        start = HintKeyGap,
+        top = PillInsetV,
+        end = PillInsetH,
+        bottom = PillInsetV,
+    )
+
+    val ScreenPadding = 20.dp
+    val SectionGap = 12.dp
+    val RowGap = 4.dp
+
+    /**
+     * Height of a button hint's badge, sized to the text beside it. Taken from
+     * the font rather than fixed in dp so it holds up at a system font scale
+     * other than 1; 1.15 approximates this font's line box.
+     */
+    val HintKeySize: Dp
+        @Composable get() = with(LocalDensity.current) { MenuTextSize.Menu.toDp() * 1.15f }
+}
+
+object MenuColors {
+    val Content = Color.White
+    val ContentInverted = Color.Black
+
+    val PillFocused = Color.White
+    val PillIdle = Color.Transparent
+
+    /** The title pill and the hint bar: invisible on black, legible over a game. */
+    val PillSolid = Color.Black
+
+    /** Dims the game behind the in-game overlay. */
+    val Scrim = Color(0xB3000000)
+}
+
+val PillShape = RoundedCornerShape(percent = 50)
+
+fun Modifier.pill(background: Color): Modifier = this
+    .clip(PillShape)
+    .background(background)
+    .padding(MenuDimens.PillInsets)
+
+fun Modifier.menuRowFocus(onFocused: (Boolean) -> Unit): Modifier = this
+    .padding(top = MenuDimens.RowGap)
+    .onFocusChanged { onFocused(it.isFocused) }
+
+/**
+ * Makes a row focusable for the D-pad focus search and activatable on
+ * DPAD_CENTER/ENTER as well as touch. indication = null: the default ripple
+ * draws a gray focus state layer over the pill; the inverted pill IS our focus
+ * indication.
+ */
+@Composable
+fun Modifier.menuClickable(onClick: () -> Unit): Modifier = this.clickable(
+    interactionSource = remember { MutableInteractionSource() },
+    indication = null,
+    onClick = onClick,
+)
+
+@Composable
+fun PillLabel(text: String, focused: Boolean, modifier: Modifier = Modifier) {
+    MenuText(
+        text,
+        color = if (focused) MenuColors.ContentInverted else MenuColors.Content,
+        modifier = modifier.pill(if (focused) MenuColors.PillFocused else MenuColors.PillIdle),
+        singleLine = true,
+    )
+}
+
+private val BaseTextStyle = TextStyle(fontFamily = MenuFont)
+
+@Composable
+fun MenuText(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = MenuTextSize.Menu,
+    singleLine: Boolean = false,
+    textAlign: TextAlign? = null,
+    minLines: Int = 1,
+) {
+    // MinUI-style truncation: a name that doesn't fit is clipped to one line
+    // and fades out at the end (no wrap, no ellipsis). The mask is applied
+    // only once layout has reported the text really overflows.
+    var clipped by remember(text) { mutableStateOf(false) }
+    val style = remember(color, fontSize, textAlign) {
+        BaseTextStyle.copy(
+            color = color,
+            fontSize = fontSize,
+            textAlign = textAlign ?: TextAlign.Unspecified,
+        )
+    }
+    BasicText(
+        text = text,
+        modifier = if (singleLine) modifier.fadeClippedEnd(clipped) else modifier,
+        style = style,
+        minLines = minLines,
+        maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+        // softWrap off so the clipped line runs to the edge (into the fade)
+        // instead of ending early at the last word boundary that would fit
+        softWrap = !singleLine,
+        onTextLayout = { if (singleLine) clipped = it.hasVisualOverflow },
+    )
+}
+
+// DstIn keeps the text's pixels where the mask is opaque and erases them
+// where it is transparent; Offscreen compositing scopes the mask to this
+// node's own drawing, so the pill background behind the text stays solid.
+// The font size doubles as the fade's width - it spans about one glyph.
+private fun Modifier.fadeClippedEnd(clipped: Boolean): Modifier =
+    if (!clipped) this
+    else this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to Color.Black,
+                    1f to Color.Transparent,
+                    startX = size.width - MenuTextSize.Menu.toPx(),
+                    endX = size.width,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }

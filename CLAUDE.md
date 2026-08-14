@@ -61,20 +61,40 @@ One APK, three loosely coupled pieces (doc §2):
   (trigger in) + **[NciClient.kt](app/src/main/java/com/example/minilauncher/NciClient.kt)**
   (commands out) — the two loopback channels to RetroArch.
 
-UI: [MainMenu.kt](app/src/main/java/com/example/minilauncher/MainMenu.kt) (launcher screen
-scaffold) and [OverlayMenu.kt](app/src/main/java/com/example/minilauncher/OverlayMenu.kt)
-(in-game menu) are MinUI-style Compose screens sharing
-[MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt) — the scrolling body,
-plus `MenuEntry`. OverlayMenu.kt also owns the shared text style (`OverlayText`) and the
-`HintBar`, where a one-letter button gets a circle and a named one (SELECT) a pill.
+UI: [MenuScreen.kt](app/src/main/java/com/example/minilauncher/MenuScreen.kt) holds the
+MinUI-style screen shape — `MenuScaffold` (title, body, footer) and, built on it,
+`MenuScreen`, which serves *every* list screen: launcher home, game list and the in-game
+overlay alike. It also owns the `HintBar`, where a one-letter button gets a circle and a
+named one (SELECT) a pill. The scrolling body and `MenuEntry` live in
+[MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt).
 [OptionsMenu.kt](app/src/main/java/com/example/minilauncher/OptionsMenu.kt) is the odd one
-out: a label/value table centred on the screen, no hint bar, and a help line for the
-focused option along the bottom. Navigation is Compose's stock focus traversal, not a
-custom selection model: rows are focusable, the focused row is the highlighted one, and
-gamepad buttons arrive via Android's fallback keymap (BUTTON_A → DPAD_CENTER →
-`clickable`, BUTTON_B → BACK). BACK is consumed by a `BackHandler` in MainActivity; the
-overlay window has no activity back-dispatch, so GameOverlayService intercepts B/BACK
-itself and lets every other key flow to the focus system.
+out: it reuses `MenuScaffold` but fills it with a label/value table centred on the screen
+and a help line for the focused option instead of a hint bar.
+
+[MenuStyle.kt](app/src/main/java/com/example/minilauncher/MenuStyle.kt) is the design
+system — there is no MaterialTheme in this app (no `compose-material*` dependency at all),
+so it is plain objects: `MenuTextSize` (a scale derived from one base font size),
+`MenuDimens`, `MenuColors`, and the primitives `MenuText`, `PillLabel`, `Modifier.pill`,
+`Modifier.menuRowFocus`, `Modifier.menuClickable`. `MenuDimens.PillInsets` is applied in
+exactly one place (`Modifier.pill`) and is what makes titles left-align with the rows
+below them — do not inline it back. Sizes that genuinely depend on each other are written
+as relations (the hint bar reuses the pill's insets; badge and clip-fade widths derive from
+the font, so they track a non-default system font scale); `ScreenPadding`, `SectionGap` and
+`RowGap` are deliberately *not* derived — they only look like multiples of the others.
+
+No composable paints a screen background. The launcher gets black from the activity's
+`android:windowBackground` (res/values/themes.xml) and the overlay gets its scrim from the
+root view in `GameOverlayService.ensureOverlayView()` — it must stay on that root, because
+that is the view `show()`/`hide()` toggle, and on the ComposeView the dim would linger over
+the running game. The title pill is drawn unconditionally: invisible against the launcher's
+black, legible against a game.
+
+Navigation is Compose's stock focus traversal, not a custom selection model: rows are
+focusable, the focused row is the highlighted one, and gamepad buttons arrive via
+Android's fallback keymap (BUTTON_A → DPAD_CENTER → `clickable`, BUTTON_B → BACK). BACK is
+consumed by a `BackHandler` in MainActivity; the overlay window has no activity
+back-dispatch, so GameOverlayService intercepts B/BACK itself and lets every other key
+flow to the focus system.
 
 Two keys sit outside that model. SELECT has no fallback mapping and can be pressed with
 nothing focused, so `MainActivity.dispatchKeyEvent` takes it directly (opens the options

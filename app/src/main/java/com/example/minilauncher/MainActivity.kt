@@ -83,7 +83,7 @@ class MainActivity : AppCompatActivity() {
             val title: String,
             val entries: List<MenuEntry>,
             val hints: List<Pair<String, String>>,
-            val emptyText: String = "Empty",
+            val emptyText: String,
         ) : Screen
 
         /** The global options screen; its rows are built in optionEntries(). */
@@ -98,6 +98,7 @@ class MainActivity : AppCompatActivity() {
             MenuEntry("Check Status") { showStatus() },
         ),
         hints = listOf("SELECT" to "OPTIONS", "A" to "OPEN"),
+        emptyText = "No consoles configured",
     )
 
     private var screen by mutableStateOf<Screen>(homeScreen)
@@ -132,7 +133,7 @@ class MainActivity : AppCompatActivity() {
             // of inheriting the previous screen's
             key(current) {
                 when (current) {
-                    is Screen.Menu -> LauncherScreen(
+                    is Screen.Menu -> MenuScreen(
                         title = current.title,
                         entries = current.entries,
                         hints = current.hints,

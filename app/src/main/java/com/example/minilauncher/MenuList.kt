@@ -5,12 +5,8 @@ package com.example.minilauncher
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -20,12 +16,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.dp
 
 /*
  * The scrolling menu body shared by every MinUI-style screen (launcher home,
@@ -87,28 +79,14 @@ fun MenuList(
     }
 }
 
-// A menu row: focus is the selection, so the focused row wears the inverted
-// pill. clickable() makes the row focusable for D-pad focus search and
-// activates on DPAD_CENTER/ENTER as well as touch.
 @Composable
 private fun MenuRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
-    OverlayText(
+    PillLabel(
         label,
-        color = if (focused) Color.Black else Color.White,
+        focused = focused,
         modifier = modifier
-            .padding(top = 4.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .clip(PillShape)
-            .background(if (focused) Color.White else Color.Transparent)
-            // indication = null: the default ripple draws a gray focus state
-            // layer over the pill; the inverted pill IS our focus indication
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 14.dp, vertical = 3.dp),
-        singleLine = true,
+            .menuRowFocus { focused = it }
+            .menuClickable(onClick),
     )
 }

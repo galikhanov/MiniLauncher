@@ -17,6 +17,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
@@ -172,7 +173,11 @@ class GameOverlayService : Service() {
 
         val composeView = ComposeView(this).apply {
             setContent {
-                OverlayMenu(entries = entries)
+                MenuScreen(
+                    title = "MiniLauncher Overlay (Option A)",
+                    entries = entries,
+                    hints = listOf("B" to "BACK", "A" to "OKAY"),
+                )
             }
         }
 
@@ -196,6 +201,10 @@ class GameOverlayService : Service() {
         }.apply {
             isFocusable = false
             isFocusableInTouchMode = false
+            // The dim over the game must stay on this root: show()/hide()
+            // toggle THIS view's visibility, so the dim disappears with the
+            // menu. Anywhere below, it would linger over the running game.
+            setBackgroundColor(MenuColors.Scrim.toArgb())
             // Owners must sit on the window's ROOT view: Compose resolves the
             // window recomposer's lifecycle from the root, not the ComposeView
             setViewTreeLifecycleOwner(owner)
