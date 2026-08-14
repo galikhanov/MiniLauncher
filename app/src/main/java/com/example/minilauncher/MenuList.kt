@@ -15,9 +15,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 
 /*
  * The scrolling menu body shared by every MinUI-style screen (launcher home,
@@ -27,9 +29,9 @@ import androidx.compose.ui.unit.Constraints
  * D-pad moves focus, the focused row is the highlighted one, and LazyColumn
  * brings the focused row into view (composing rows beyond the viewport as
  * needed). Gamepad buttons arrive via Android's fallback keymap: an unhandled
- * BUTTON_A is re-dispatched as DPAD_CENTER (activating the focused row's
- * clickable); BUTTON_B becomes BACK, handled by the host (BackHandler in
- * MainActivity, key interception in GameOverlayService).
+ * BUTTON_A is re-dispatched as DPAD_CENTER, which the row takes on the key down
+ * (MenuStyle.menuClickable); BUTTON_B becomes BACK, handled by the host (key
+ * interception in MainActivity and in GameOverlayService).
  *
  * Nothing is focused until the first D-pad press - deliberately: no
  * preselected row, and no state to restore after window focus loss.
@@ -39,6 +41,38 @@ import androidx.compose.ui.unit.Constraints
 data class MenuEntry(val label: String, val onSelect: () -> Unit)
 
 private enum class MenuListSlot { Probe, List }
+
+/**
+ * Cached height of one menu row, for the viewport rounding in [MenuList]. The
+ * height only depends on the width, the density and the font scale, but the
+ * measure block below reruns on every scroll step and every focus move.
+ *
+ * Plain fields rather than snapshot state: this is written from inside a
+ * measure block, where a snapshot write would invalidate the layout that
+ * produced it.
+ */
+class MenuRowHeight {
+    private var width = -1
+    private var density = 0f
+    private var fontScale = 0f
+    private var height = 0
+
+    fun get(width: Int, density: Density, measure: () -> Int): Int {
+        if (width != this.width ||
+            density.density != this.density ||
+            density.fontScale != this.fontScale
+        ) {
+            height = measure()
+            this.width = width
+            this.density = density.density
+            this.fontScale = density.fontScale
+        }
+        return height
+    }
+}
+
+/** Provided outside MainActivity's key(current), so a screen swap reuses the measurement. */
+val LocalMenuRowHeight = staticCompositionLocalOf { MenuRowHeight() }
 
 // Instant bring-into-view: a D-pad step lands like MinUI instead of running
 // the default spring animation (which also lags behind key repeats and starts
@@ -56,11 +90,16 @@ fun MenuList(
     entries: List<MenuEntry>,
     modifier: Modifier = Modifier,
 ) {
+    val rowHeights = LocalMenuRowHeight.current
     SubcomposeLayout(modifier) { constraints ->
-        val rowHeight = subcompose(MenuListSlot.Probe) { MenuRow("Ag", onClick = {}) }
-            .first()
-            .measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity))
-            .height
+        val rowHeight = rowHeights.get(constraints.maxWidth, this) {
+            subcompose(MenuListSlot.Probe) { MenuRow("Ag", onClick = {}) }
+                .first()
+                .measure(
+                    constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)
+                )
+                .height
+        }
         val listHeight =
             if (rowHeight > 0) constraints.maxHeight - constraints.maxHeight % rowHeight
             else constraints.maxHeight

@@ -65,7 +65,8 @@ UI: [MenuScreen.kt](app/src/main/java/com/example/minilauncher/MenuScreen.kt) ho
 MinUI-style screen shape — `MenuScaffold` (title, body, footer) and, built on it,
 `MenuScreen`, which serves *every* list screen: launcher home, game list and the in-game
 overlay alike. It also owns the `HintBar`, where a one-letter button gets a circle and a
-named one (SELECT) a pill. The scrolling body and `MenuEntry` live in
+named one (SELECT) a pill. The scrolling body, `MenuEntry` and the shared row-height cache
+(`MenuRowHeight` / `LocalMenuRowHeight`) live in
 [MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt).
 [OptionsMenu.kt](app/src/main/java/com/example/minilauncher/OptionsMenu.kt) is the odd one
 out: it reuses `MenuScaffold` but fills it with a label/value table centred on the screen
@@ -91,16 +92,43 @@ black, legible against a game.
 
 Navigation is Compose's stock focus traversal, not a custom selection model: rows are
 focusable, the focused row is the highlighted one, and gamepad buttons arrive via
-Android's fallback keymap (BUTTON_A → DPAD_CENTER → `clickable`, BUTTON_B → BACK). BACK is
-consumed by a `BackHandler` in MainActivity; the overlay window has no activity
-back-dispatch, so GameOverlayService intercepts B/BACK itself and lets every other key
-flow to the focus system.
+Android's fallback keymap (BUTTON_A → DPAD_CENTER, BUTTON_B → BACK). The overlay window
+has no activity back-dispatch, so GameOverlayService intercepts B/BACK on its root view
+and lets every other key flow to the focus system.
 
-Two keys sit outside that model. SELECT has no fallback mapping and can be pressed with
-nothing focused, so `MainActivity.dispatchKeyEvent` takes it directly (opens the options
-screen from home; consumed everywhere else). D-pad left/right on an option row are
-consumed by the row itself to step through the option's values — otherwise the focus
-search would wander sideways out of the row.
+Four keys sit outside that model. **A and B are there for latency** — every stock Android
+path for them fires on the button *release*, which on a handheld means sitting out the
+whole ~100ms hold before anything starts. SELECT and D-pad left/right are there for
+dispatch reasons instead:
+
+- **A** activates the focused row from an `onPreviewKeyEvent` in `Modifier.menuClickable`,
+  on the key *down*. `Modifier.clickable` is still in the chain for touch, but it runs
+  `onClick` from its **KeyUp** handler. It must be `onPreviewKeyEvent`, not `onKeyEvent`:
+  preview handlers all run before any `onKeyEvent`, whereas key dispatch starts at the
+  *last* key-input node in the row's chain — `clickable`'s — and bubbles outwards, so a
+  plain `onKeyEvent` would lose to it.
+- **B** leaves a sub-screen from `MainActivity.dispatchKeyEvent`, also on the down, because
+  the back dispatch `BackHandler` listens on runs on the release. That works because
+  `dispatchKeyEvent` sees the key before ViewRootImpl hands it to the back dispatcher, and
+  because BUTTON_B is caught before the fallback keymap can turn it into BACK — so only one
+  of the two keycodes arrives per press. `BackHandler` stays for the *gesture* back, which
+  never becomes a key event: it is what keeps an edge swipe landing on home instead of
+  finishing the launcher. The overlay has always done this, in `KeyInterceptingFrameLayout`.
+- **SELECT** has no fallback mapping and can be pressed with nothing focused, so
+  `MainActivity.dispatchKeyEvent` takes it directly (opens the options screen from home;
+  consumed everywhere else).
+- **D-pad left/right** on an option row are consumed by the row itself to step through the
+  option's values — otherwise the focus search would wander sideways out of the row. That
+  one is a plain `onKeyEvent`, which is safe only because `clickable` passes left/right
+  through (it activates on centre/enter/space alone).
+
+Two rendering details exist purely to keep a screen swap down to one frame; verify with
+`dumpsys gfxinfo <pkg> framestats` before changing either. `MenuText`'s clip flag is written
+from `onTextLayout` and read *only* in the layer and draw blocks, never in composition —
+reading it in composition made the game list take 3 frames instead of 1. And `MenuList`'s
+probe-row height is cached in a `MenuRowHeight` provided through `LocalMenuRowHeight`
+**above** MainActivity's `key(current)`, so a screen swap reuses it rather than re-measuring
+on the frame that swap makes most expensive.
 
 Focus consequences worth knowing before "fixing" them: a window gaining focus auto-focuses
 the first row (launcher at start, overlay on open — the latter reproduces MinUI's "reopen
@@ -142,3 +170,38 @@ is likewise swallowed. No wrap-around at list ends. All accepted as stock behavi
   version, re-verify the findings in doc §5–§7.
 - `input_menu_toggle_gamepad_combo` in the generated config is a debug escape hatch into
   RetroArch's real menu; it must be removed for release.
+
+## Code comments
+
+Comment only what would be **misread** without it. If a reader reaches the right conclusion
+from the code alone, say nothing — the running commentary costs more than the occasional
+re-read.
+
+Worth a comment:
+
+- A line that looks redundant or removable but is load-bearing: `MenuDimens.PillInsets`
+  applied in exactly one place, the `onPreviewKeyEvent` sitting next to a `clickable`.
+- A constraint an obvious "cleanup" would violate: the overlay root staying non-focusable,
+  `clipped` never being read during composition, `MenuRowHeight` holding plain fields
+  instead of snapshot state.
+- A choice made *against* the obvious alternative — name the alternative and why it lost
+  ("Preview rather than onKeyEvent: …", "Plain fields rather than snapshot state: …").
+- A fact that lives outside this repo: RetroArch behaviour, an Android dispatch order, a
+  device quirk. Cite the design doc by section (`doc §6.3`) where it is written up.
+
+Not worth a comment: what the code already says, type information, or a walkthrough of an
+obvious block.
+
+Two rules that matter more than the rest:
+
+- **Write for someone who never saw the previous version.** No "used to", no "now", no
+  "changed to", no before/after numbers. A comment that only parses as a diff is stale the
+  day after it lands.
+- **Keep the long rationale out of the code.** Measurements, alternatives explored and
+  design history belong in this file or in
+  [doc/retroarch-overlay-launcher.md](doc/retroarch-overlay-launcher.md). The comment at the
+  call site is the short form whose only job is to stop a wrong edit.
+
+File-header blocks are the deliberate exception: each UI file opens with a short `/* … */`
+saying what the file owns and how it sits against its neighbours. Keep that habit — it is
+what makes the per-line comments able to stay this sparse.

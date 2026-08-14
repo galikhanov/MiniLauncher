@@ -110,9 +110,7 @@ private fun OptionRow(option: OptionEntry, onFocused: () -> Unit, modifier: Modi
                 if (it) onFocused()
             }
             .fillMaxWidth()
-            // Above the clickable: key events are dispatched down the focused
-            // node's chain. Left/right are consumed so the focus search does
-            // not wander sideways out of the row.
+            // Consumed so the focus search does not wander sideways out of the row
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown || option.value == null) {
                     return@onKeyEvent false

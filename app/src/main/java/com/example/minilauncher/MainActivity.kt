@@ -12,9 +12,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -125,39 +127,48 @@ class MainActivity : AppCompatActivity() {
         }
         setContent {
             val current = screen
-            // B/BACK (BUTTON_B arrives as BACK via the system fallback keymap)
-            // leaves any sub-screen; on home it just consumes the press, so
-            // the launcher activity never finishes itself
+            // Reached by the gesture back only, which never becomes a key event
+            // (dispatchKeyEvent takes those): it keeps an edge swipe landing on
+            // home rather than finishing the launcher activity.
             BackHandler { screen = homeScreen }
-            // key(): each screen gets its own scroll and focus state instead
-            // of inheriting the previous screen's
-            key(current) {
-                when (current) {
-                    is Screen.Menu -> MenuScreen(
-                        title = current.title,
-                        entries = current.entries,
-                        hints = current.hints,
-                        emptyText = current.emptyText,
-                    )
-                    // Rebuilt on every recomposition so a changed option value
-                    // shows up; the Screen object itself stays the same, so
-                    // key() above keeps the row focus across the change
-                    Screen.Options -> OptionsScreen(title = "Options", options = optionEntries())
+            // Outside key(): the measurement has to survive a screen swap
+            CompositionLocalProvider(LocalMenuRowHeight provides remember { MenuRowHeight() }) {
+                // key(): each screen gets its own scroll and focus state instead
+                // of inheriting the previous screen's
+                key(current) {
+                    when (current) {
+                        is Screen.Menu -> MenuScreen(
+                            title = current.title,
+                            entries = current.entries,
+                            hints = current.hints,
+                            emptyText = current.emptyText,
+                        )
+                        // Rebuilt on every recomposition so a changed option value
+                        // shows up; the Screen object itself stays the same, so
+                        // key() above keeps the row focus across the change
+                        Screen.Options -> OptionsScreen(title = "Options", options = optionEntries())
+                    }
                 }
             }
         }
     }
 
-    // SELECT opens the options screen. It arrives here rather than through the
-    // focus system: unlike A/B it has no fallback keymapping, and nothing is
-    // necessarily focused when it is pressed. Consumed either way - the
-    // launcher gives SELECT no other meaning.
+    // SELECT has no fallback keymapping and can be pressed with nothing focused,
+    // so the focus system never sees it. B is taken here because the back
+    // dispatch BackHandler listens on runs on the release; this runs before
+    // ViewRootImpl routes BACK to that dispatcher, and catches BUTTON_B before
+    // the fallback keymap turns it into BACK.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && screen === homeScreen) {
-                screen = Screen.Options
+        val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_SELECT -> {
+                if (pressed && screen === homeScreen) screen = Screen.Options
+                return true // the launcher gives SELECT no other meaning
             }
-            return true
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
+                if (pressed) screen = homeScreen
+                return true // on home this only consumes, so the activity never finishes
+            }
         }
         return super.dispatchKeyEvent(event)
     }

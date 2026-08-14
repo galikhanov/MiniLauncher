@@ -17,6 +17,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
@@ -173,11 +175,15 @@ class GameOverlayService : Service() {
 
         val composeView = ComposeView(this).apply {
             setContent {
-                MenuScreen(
-                    title = "MiniLauncher Overlay (Option A)",
-                    entries = entries,
-                    hints = listOf("B" to "BACK", "A" to "OKAY"),
-                )
+                CompositionLocalProvider(
+                    LocalMenuRowHeight provides remember { MenuRowHeight() }
+                ) {
+                    MenuScreen(
+                        title = "MiniLauncher Overlay (Option A)",
+                        entries = entries,
+                        hints = listOf("B" to "BACK", "A" to "OKAY"),
+                    )
+                }
             }
         }
 

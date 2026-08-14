@@ -8,10 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -21,6 +20,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -113,11 +118,24 @@ fun Modifier.menuRowFocus(onFocused: (Boolean) -> Unit): Modifier = this
  * indication.
  */
 @Composable
-fun Modifier.menuClickable(onClick: () -> Unit): Modifier = this.clickable(
-    interactionSource = remember { MutableInteractionSource() },
-    indication = null,
-    onClick = onClick,
-)
+fun Modifier.menuClickable(onClick: () -> Unit): Modifier = this
+    // clickable activates on the key UP, which costs the length of the hold.
+    // Preview rather than onKeyEvent: dispatch starts at the last key-input node
+    // in the chain (clickable's) and bubbles outwards, but every preview handler
+    // runs before all of those. clickable is left below to handle touch.
+    .onPreviewKeyEvent { event ->
+        if (!event.isMenuActivate) return@onPreviewKeyEvent false
+        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onClick()
+        true // the UP and any repeats too, so no one sees half a press
+    }
+    .clickable(
+        interactionSource = remember { MutableInteractionSource() },
+        indication = null,
+        onClick = onClick,
+    )
+
+private val KeyEvent.isMenuActivate: Boolean
+    get() = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
 
 @Composable
 fun PillLabel(text: String, focused: Boolean, modifier: Modifier = Modifier) {
@@ -144,7 +162,11 @@ fun MenuText(
     // MinUI-style truncation: a name that doesn't fit is clipped to one line
     // and fades out at the end (no wrap, no ellipsis). The mask is applied
     // only once layout has reported the text really overflows.
-    var clipped by remember(text) { mutableStateOf(false) }
+    //
+    // Never read this during composition: onTextLayout writes it from the
+    // measure pass, so a composition read costs a second composition and
+    // layout. The draw and layer blocks below are the only readers.
+    val clipped = remember(text) { mutableStateOf(false) }
     val style = remember(color, fontSize, textAlign) {
         BaseTextStyle.copy(
             color = color,
@@ -161,7 +183,7 @@ fun MenuText(
         // softWrap off so the clipped line runs to the edge (into the fade)
         // instead of ending early at the last word boundary that would fit
         softWrap = !singleLine,
-        onTextLayout = { if (singleLine) clipped = it.hasVisualOverflow },
+        onTextLayout = { if (singleLine) clipped.value = it.hasVisualOverflow },
     )
 }
 
@@ -169,19 +191,23 @@ fun MenuText(
 // where it is transparent; Offscreen compositing scopes the mask to this
 // node's own drawing, so the pill background behind the text stays solid.
 // The font size doubles as the fade's width - it spans about one glyph.
-private fun Modifier.fadeClippedEnd(clipped: Boolean): Modifier =
-    if (!clipped) this
-    else this
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0f to Color.Black,
-                    1f to Color.Transparent,
-                    startX = size.width - MenuTextSize.Menu.toPx(),
-                    endX = size.width,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
-        }
+private fun Modifier.fadeClippedEnd(clipped: State<Boolean>): Modifier = this
+    .graphicsLayer {
+        // Offscreen costs a buffer per row, so only a row that draws the mask
+        // asks for one
+        compositingStrategy =
+            if (clipped.value) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+    }
+    .drawWithContent {
+        drawContent()
+        if (!clipped.value) return@drawWithContent
+        drawRect(
+            brush = Brush.horizontalGradient(
+                0f to Color.Black,
+                1f to Color.Transparent,
+                startX = size.width - MenuTextSize.Menu.toPx(),
+                endX = size.width,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
+    }
