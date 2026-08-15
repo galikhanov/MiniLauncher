@@ -55,8 +55,8 @@ or commanded accidentally. The constants live in `GameOverlayService.AI_SERVICE_
 
 ## 3. How it works — the verified loop
 
-1. **Launch.** `MainActivity.ensureConfig()` force-writes the required keys (§8) into our
-   own config file, starts `GameOverlayService` (which brings up the overlay window,
+1. **Launch.** `MainActivity.writeConfig()` writes our own config file from the required
+   keys (§8), starts `GameOverlayService` (which brings up the overlay window,
    hidden, and the HTTP server), then fires the launch intent at RetroArch (§4).
 2. **Open menu.** The user presses the bound gamepad button → RetroArch's AI service grabs
    a frame and POSTs it to our server → the server replies `200 {}` and signals the
@@ -302,8 +302,8 @@ The root comes from `Environment.getExternalStorageDirectory()` (correct across 
 profiles), not a hardcoded `/storage/emulated/0`. The user's own RetroArch config stays
 untouched — launching RetroArch normally leaves none of this machinery active.
 
-`MainActivity.ensureConfig()` force-writes these keys on every launch (replace-or-append;
-it never removes other keys):
+`MainActivity.writeConfig()` writes the file from scratch on every launch — these keys, in
+this order, and nothing else. Anything else the file held is gone, hand-edits included:
 
 | Key | Value | Why |
 |---|---|---|
@@ -317,9 +317,37 @@ it never removes other keys):
 | `input_ai_service` | `nul` | keyboard bind explicitly unbound |
 | `input_ai_service_btn` | the Menu Button option's keycode, `4` (Back) by default | the button that opens the overlay (§5) |
 | `input_menu_toggle_gamepad_combo` | `10` (L2+R2) | **debug only** — escape hatch into RetroArch's real menu; remove for release |
+| `video_force_aspect` | per Scaling | `false` is what makes Fill stretch (the viewport becomes the whole window); `true` for the other three — integer scaling needs it to tie the two axes together |
+| `aspect_ratio_index` | `22` = `ASPECT_RATIO_CORE` | pins "keeps its shape" to the shape the core reports; RetroArch's own default for this one is platform-dependent |
+| `video_scale_integer` | per Scaling | `true` for Integer and Overscan |
+| `video_scale_integer_scaling` | per Scaling: `0` = underscale, `1` = overscale | rounds the integer factor down, so the picture stops short of an edge (Integer), or up, so it overflows and crops (Overscan) |
+
+**Why from scratch rather than editing what is there.** The file is the launcher's alone:
+RetroArch reads it, and `config_save_on_exit = false` stops it writing back, so nothing
+accumulates in it that is worth keeping. Rewriting it whole makes a launch depend on the
+game being launched and nothing else — no value can survive from the game before, and a key
+this app stops writing actually disappears instead of sitting in the file forever. The
+trade is that the file is not a place to keep a hand-tuned setting; a key worth setting is
+worth adding to `requiredConfig()`. Note this cuts against the debug menu escape hatch
+below: RetroArch's own "Save Current Configuration" writes into this file, and the next
+launch wipes it.
+
+The last four keys are the **Scaling** setting, which belongs to a console rather than to
+the launcher (`Scaling` in `Consoles.kt`): Fit / Fill / Integer / Overscan. Each mode names
+all four, including the ones whose value is the inactive one — a key left out is not a key
+left alone, it is one handed to the RetroArch build's default, and those vary by platform
+and move between versions.
+
+Not `video_crop_overscan`, despite the name: that one trims the overscan region out of the
+core's own output. Overscan here is RetroArch's integer *overscale*, a scaling factor
+rounded up instead of down. The enums behind the two numeric keys are `aspect_ratio` and
+`video_scale_integer_scaling` in `gfx/video_defines.h`; the `video_scale_integer_axis`
+default (0, integer on Y only) is left alone, so X still follows the aspect ratio.
 
 Reference for all available keys: the annotated example config —
-<https://github.com/libretro/RetroArch/blob/master/retroarch.cfg>
+<https://github.com/libretro/RetroArch/blob/master/retroarch.cfg> — though it lags the
+source; it documents neither `video_scale_integer_scaling` nor the aspect-ratio indices
+past 23.
 
 **Storage permission caveat (verified on-device):** direct `File` writes to shared storage
 are supposed to require All Files Access (`MANAGE_EXTERNAL_STORAGE`) on stock Android 11+.

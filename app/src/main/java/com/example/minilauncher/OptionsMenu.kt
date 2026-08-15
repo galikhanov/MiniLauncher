@@ -198,6 +198,12 @@ private fun ConsoleOptionsPreview() {
                 value = "mupen64plus_next_gles3",
             ),
             OptionEntry(
+                label = "Scaling",
+                description = "How the picture is fitted to the screen. " +
+                    "Overscan scales by whole pixels too, one step past them.",
+                value = "Overscan",
+            ),
+            OptionEntry(
                 label = "Remove Console",
                 description = "Drops this console from the home screen. ROM files are left alone.",
             ),

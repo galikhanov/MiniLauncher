@@ -47,13 +47,14 @@ One APK, a handful of loosely coupled pieces (doc §2):
   (scanned from the hardcoded `ROMS_DIR` folder, filtered by that console's extensions), the
   options screen, the console picker and a console's own settings; generates the RetroArch
   config file and fires the launch intent at `RetroActivityFuture`. Holds the prototype's
-  hardcoded `ROMS_DIR` constant and `requiredConfig()`, the keys force-written on every
-  launch — a function rather than a map built once, because the menu button is an option
-  and can change between two games. Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each one
+  hardcoded `ROMS_DIR` constant and `requiredConfig(console)` — the generated config in
+  full, since `writeConfig()` rewrites the file from scratch on every launch rather than
+  editing what is there (doc §8). Built per launch rather than once, because the menu button
+  is an option and the scaling belongs to the console, so both can differ between two games. Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each one
   naming its `parent` so B leaves to where it came from.
 
   Adding a console *is* picking one: Options → Add Console opens the catalogue, and choosing
-  a system saves it with default build and core and drops straight into the same settings
+  a system saves it with the default build, core and scaling and drops straight into the same settings
   screen SELECT opens later. There is deliberately no separate add form to keep in step with
   the edit one, and no draft state anywhere — every row writes through to the store on the
   press. A system already on the home screen stays in the catalogue as a **disabled** row,
@@ -64,10 +65,14 @@ One APK, a handful of loosely coupled pieces (doc §2):
   definitions](https://github.com/TapiocaFox/Daijishou/tree/main/platforms) — regenerate it,
   do not patch it.
 - **[Consoles.kt](app/src/main/java/com/example/minilauncher/Consoles.kt)** — the consoles
-  the user added: a catalogue entry plus the two choices it cannot make, the RetroArch build
+  the user added: a catalogue entry plus the choices it cannot make — the RetroArch build
   (`RETROARCH_BUILDS`: `com.retroarch` / `com.retroarch.ra32` / `com.retroarch.aarch64`,
-  shown as Universal/AArch32/AArch64 and kept in sync with the manifest's `<queries>`) and
-  the core. Compose state *and* a SharedPreferences entry, persisted as one JSON array.
+  shown as Universal/AArch32/AArch64 and kept in sync with the manifest's `<queries>`), the
+  core, and `Scaling` (Fit / Fill / Integer / Overscan), which is how the picture is fitted to
+  the screen and carries the RetroArch video keys that mode means (doc §8). Every mode names
+  every key, including the ones whose value is the inactive one: a key left out is one handed
+  to the RetroArch build's own default, which varies by platform and version.
+  Compose state *and* a SharedPreferences entry, persisted as one JSON array.
   A console is looked up by its type id at the moment it is used, never captured — a game
   list outlives an edit made from it, so a held `Console` would launch the core it had
   before, and two presses inside one frame would both step from the same value.

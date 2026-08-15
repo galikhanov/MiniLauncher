@@ -41,10 +41,11 @@ class MainActivity : AppCompatActivity() {
         const val ROMS_DIR = "/storage/emulated/0/ROMs/gba"
     }
 
-    // Keys forced into CONFIG_PATH on every launch (doc §4, §5.1, §8).
-    // Read per launch rather than built once: the menu button is an option, so
-    // it can differ between two games.
-    private fun requiredConfig(): Map<String, String> = buildMap {
+    // The generated config in full - writeConfig() puts these lines and nothing
+    // else in CONFIG_PATH (doc §4, §5.1, §8). Built per launch rather than
+    // once: the menu button is an option and the scaling belongs to the
+    // console, so both can differ between two games.
+    private fun requiredConfig(console: Console): Map<String, String> = buildMap {
         put("network_cmd_enable", "true")
         put("network_cmd_port", NciClient.PORT.toString())
         put("config_save_on_exit", "false")
@@ -61,6 +62,7 @@ class MainActivity : AppCompatActivity() {
         put("input_ai_service", "nul") // clear stale keyboard bind from earlier builds
         put("input_ai_service_btn", options.menuButton.padButton.toString())
         put("input_menu_toggle_gamepad_combo", "10") // L2 + R2
+        putAll(console.scaling.config)
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -234,7 +236,12 @@ class MainActivity : AppCompatActivity() {
         entries = CONSOLE_TYPES.map { type ->
             MenuEntry(type.name, enabled = consoles.find(type.id) == null) {
                 consoles.save(
-                    Console(type.id, ConsoleStore.DEFAULT_RETROARCH_PKG, type.cores.first())
+                    Console(
+                        typeId = type.id,
+                        retroarchPkg = ConsoleStore.DEFAULT_RETROARCH_PKG,
+                        core = type.cores.first(),
+                        scaling = ConsoleStore.DEFAULT_SCALING,
+                    )
                 )
                 screen = Screen.ConsoleOptions(type.id)
             }
@@ -266,6 +273,16 @@ class MainActivity : AppCompatActivity() {
                 value = console.core,
                 onCycle = { delta ->
                     update(consoleId) { it.copy(core = type.cores.cycledFrom(it.core, delta)) }
+                },
+            ),
+            OptionEntry(
+                label = "Scaling",
+                description = "How the picture is fitted to the screen. ${console.scaling.help}",
+                value = console.scaling.label,
+                onCycle = { delta ->
+                    update(consoleId) {
+                        it.copy(scaling = Scaling.entries.cycledFrom(it.scaling, delta))
+                    }
                 },
             ),
             OptionEntry(
@@ -362,7 +379,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        ensureConfig()
+        writeConfig(console)
 
         // Start overlay service so the window and the AI service HTTP server
         // are ready before RetroArch comes up
@@ -373,20 +390,20 @@ class MainActivity : AppCompatActivity() {
         mainHandler.postDelayed({ launchRetroarch(console, romPath) }, 300)
     }
 
-    private fun ensureConfig() {
+    // The whole file, not an edit of the one already there: it is ours alone -
+    // RetroArch reads it and, with config_save_on_exit false, never writes it
+    // back - so there is nothing in it worth preserving. Writing it whole is
+    // what makes a launch depend only on the game being launched: a key left
+    // behind by the game before cannot outlive it, and neither can one this
+    // app has stopped writing (doc §8).
+    private fun writeConfig(console: Console) {
         val file = File(CONFIG_PATH)
         file.parentFile?.mkdirs()
-        var text = if (file.exists()) file.readText() else ""
-        for ((key, value) in requiredConfig()) {
-            val line = "$key = \"$value\""
-            val regex = Regex("(?m)^\\s*$key\\s*=.*$")
-            text = if (regex.containsMatchIn(text)) {
-                text.replace(regex, Regex.escapeReplacement(line))
-            } else {
-                text + (if (text.isEmpty() || text.endsWith("\n")) "" else "\n") + line + "\n"
+        file.writeText(
+            requiredConfig(console).entries.joinToString(separator = "\n", postfix = "\n") {
+                "${it.key} = \"${it.value}\""
             }
-        }
-        file.writeText(text)
+        )
     }
 
     private fun launchRetroarch(console: Console, romPath: String) {
