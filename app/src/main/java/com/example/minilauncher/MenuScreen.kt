@@ -26,11 +26,16 @@ import androidx.compose.ui.unit.dp
  * on its own, for screens whose body is not a menu (OptionsMenu.kt).
  */
 
-/** [footer] arrives already offset from the body; place it with [BoxScope.align]. */
+/**
+ * [footer] arrives already offset from the body; place it with [BoxScope.align].
+ * [titleAlignment] is Start for a list screen, whose title heads the rows below
+ * it, and Center for one whose body is centred too (OptionsMenu.kt).
+ */
 @Composable
 fun MenuScaffold(
     title: String,
     modifier: Modifier = Modifier,
+    titleAlignment: Alignment.Horizontal = Alignment.Start,
     footer: @Composable BoxScope.() -> Unit = {},
     body: @Composable BoxScope.() -> Unit,
 ) {
@@ -46,6 +51,7 @@ fun MenuScaffold(
             title,
             color = MenuColors.Content,
             modifier = Modifier
+                .align(titleAlignment)
                 .padding(bottom = MenuDimens.SectionGap)
                 .pill(MenuColors.PillSolid),
         )
@@ -144,24 +150,6 @@ private fun HomeScreenPreview() {
             MenuEntry("Check Status") {},
         ),
         hints = listOf("SELECT" to "OPTIONS", "A" to "OPEN"),
-    )
-}
-
-// The console picker: the systems already on the home screen are the disabled rows
-@Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
-@Composable
-private fun ConsolePickerPreview() {
-    MenuScreen(
-        title = "Add Console",
-        entries = listOf(
-            MenuEntry("Famicom Disk System") {},
-            MenuEntry("Game & Watch") {},
-            MenuEntry("Game Boy", enabled = false) {},
-            MenuEntry("Game Boy Advance", enabled = false) {},
-            MenuEntry("Game Boy Color") {},
-            MenuEntry("GameCube") {},
-        ),
-        hints = listOf("B" to "BACK", "A" to "ADD"),
     )
 }
 

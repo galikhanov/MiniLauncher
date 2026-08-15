@@ -86,6 +86,11 @@ class MainActivity : AppCompatActivity() {
         /** The global options screen; its rows are built in optionEntries(). */
         object Options : Screen
 
+        /** The console catalogue; its rows are built in consoleTypeEntries(). */
+        object ConsolePicker : Screen {
+            override val parent: Screen get() = Options
+        }
+
         class Menu(
             val title: String,
             val entries: List<MenuEntry>,
@@ -152,6 +157,10 @@ class MainActivity : AppCompatActivity() {
                         Screen.Options -> OptionsScreen(
                             title = "Options",
                             options = optionEntries(),
+                        )
+                        Screen.ConsolePicker -> OptionsScreen(
+                            title = "Add Console",
+                            options = consoleTypeEntries(),
                         )
                         is Screen.ConsoleOptions -> OptionsScreen(
                             title = consoles.find(current.consoleId)?.type?.name.orEmpty(),
@@ -221,7 +230,7 @@ class MainActivity : AppCompatActivity() {
         OptionEntry(
             label = "Add Console",
             description = "Put another system on the home screen.",
-            onSelect = { screen = consolePicker() },
+            onSelect = { screen = Screen.ConsolePicker },
         ),
     )
 
@@ -231,10 +240,11 @@ class MainActivity : AppCompatActivity() {
     // A console already on the home screen stays listed but disabled - dimmed,
     // and stepped over by the D-pad - so the catalogue keeps one stable order
     // to scroll through however much has been added.
-    private fun consolePicker() = Screen.Menu(
-        title = "Add Console",
-        entries = CONSOLE_TYPES.map { type ->
-            MenuEntry(type.name, enabled = consoles.find(type.id) == null) {
+    private fun consoleTypeEntries(): List<OptionEntry> = CONSOLE_TYPES.map { type ->
+        OptionEntry(
+            label = type.name,
+            enabled = consoles.find(type.id) == null,
+            onSelect = {
                 consoles.save(
                     Console(
                         typeId = type.id,
@@ -244,11 +254,9 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
                 screen = Screen.ConsoleOptions(type.id)
-            }
-        },
-        hints = listOf("B" to "BACK", "A" to "ADD"),
-        parent = Screen.Options,
-    )
+            },
+        )
+    }
 
     private fun consoleEntries(consoleId: String): List<OptionEntry> {
         val console = consoles.find(consoleId) ?: return emptyList()

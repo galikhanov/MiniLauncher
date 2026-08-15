@@ -7,8 +7,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -23,7 +23,8 @@ import androidx.compose.ui.unit.Density
 
 /*
  * The scrolling menu body shared by every MinUI-style screen (launcher home,
- * game list, in-game overlay).
+ * game list, in-game overlay, and - through MenuBody - the options screens in
+ * OptionsMenu.kt).
  *
  * Navigation is Compose's stock focus behaviour: rows are focusable, the
  * D-pad moves focus, the focused row is the highlighted one, and LazyColumn
@@ -88,14 +89,31 @@ private val InstantBringIntoView = object : BringIntoViewSpec {
     override val scrollAnimationSpec: AnimationSpec<Float> = snap()
 }
 
-// The viewport is rounded down to a whole number of rows (row height measured
-// off a throwaway probe row), so scrolling lands on row boundaries and never
-// leaves a row clipped mid-glyph at either edge; the leftover fraction of a
-// row stays empty. Touch flings can still stop between boundaries - accepted.
 @Composable
-fun MenuList(
-    entries: List<MenuEntry>,
+fun MenuList(entries: List<MenuEntry>, modifier: Modifier = Modifier) {
+    MenuBody(entries.size, modifier) { index ->
+        val entry = entries[index]
+        MenuRow(entry.label, entry.enabled, onClick = entry.onSelect)
+    }
+}
+
+/**
+ * The scrolling body on its own, for a screen whose rows are not [MenuEntry]
+ * rows - the options screens draw a label/value table through it. [centred]
+ * gathers a list that does not fill the viewport around the middle of it
+ * instead of at the top; a list that overflows scrolls either way.
+ *
+ * The viewport is rounded down to a whole number of rows (row height measured
+ * off a throwaway probe row), so scrolling lands on row boundaries and never
+ * leaves a row clipped mid-glyph at either edge; the leftover fraction of a
+ * row stays empty. Touch flings can still stop between boundaries - accepted.
+ */
+@Composable
+fun MenuBody(
+    count: Int,
     modifier: Modifier = Modifier,
+    centred: Boolean = false,
+    row: @Composable (index: Int) -> Unit,
 ) {
     val rowHeights = LocalMenuRowHeight.current
     SubcomposeLayout(modifier) { constraints ->
@@ -112,15 +130,18 @@ fun MenuList(
             else constraints.maxHeight
         val list = subcompose(MenuListSlot.List) {
             CompositionLocalProvider(LocalBringIntoViewSpec provides InstantBringIntoView) {
-                LazyColumn {
-                    items(entries) { entry ->
-                        MenuRow(entry.label, entry.enabled, onClick = entry.onSelect)
-                    }
+                LazyColumn(
+                    verticalArrangement =
+                        if (centred) Arrangement.Center else Arrangement.Top
+                ) {
+                    items(count) { index -> row(index) }
                 }
             }
         }.first().measure(constraints.copy(minHeight = listHeight, maxHeight = listHeight))
         layout(maxOf(list.width, constraints.minWidth), constraints.maxHeight) {
-            list.place(0, 0)
+            // A centred list splits the rounded-off fraction of a row between
+            // top and bottom, so its middle really is the viewport's
+            list.place(0, if (centred) (constraints.maxHeight - listHeight) / 2 else 0)
         }
     }
 }

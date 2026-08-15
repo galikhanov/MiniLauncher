@@ -95,22 +95,38 @@ UI: [MenuScreen.kt](app/src/main/java/com/example/minilauncher/MenuScreen.kt) ho
 MinUI-style screen shape — `MenuScaffold` (title, body, footer) and, built on it,
 `MenuScreen`, which serves *every* list screen: launcher home, game list and the in-game
 overlay alike. It also owns the `HintBar`, where a one-letter button gets a circle and a
-named one (SELECT) a pill. The scrolling body, `MenuEntry` and the shared row-height cache
-(`MenuRowHeight` / `LocalMenuRowHeight`) live in
-[MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt). A `MenuEntry` with
+named one (SELECT) a pill. `MenuScaffold`'s title is left-aligned by default and centred by
+the options screens (`titleAlignment`). The scrolling body, `MenuEntry` and the shared
+row-height cache (`MenuRowHeight` / `LocalMenuRowHeight`) live in
+[MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt); `MenuList` is the
+`MenuEntry` list, `MenuBody` the lazy scroller under it, taken directly by any screen whose
+rows are not `MenuEntry` rows. A `MenuEntry` with
 `enabled = false` is `clickable`'s own disabled state rather than a grey paint job: the row
 leaves the focus search, so the D-pad steps over it in one press, and it reports itself
 disabled to accessibility. `MenuColors.ContentDisabled` is the matching colour, opaque
 rather than white-at-an-alpha so a game cannot show through the glyphs on the overlay.
+`OptionEntry.enabled` is the same thing on an options row.
 [OptionsMenu.kt](app/src/main/java/com/example/minilauncher/OptionsMenu.kt) is the odd one
-out: it reuses `MenuScaffold` but fills it with a label/value table centred on the screen
-and a help line for the focused option instead of a hint bar. It serves the options screen
-and a console's own settings alike; a row's A normally steps its value, unless the row names
-an `onSelect` — which is what makes the action rows (Add Console, Remove Console) work.
-`OptionValueWidth` is a fixed width for table stability, not one sized to the values: long
-libretro core ids clip, `mupen64plus_next_gles2` and `_gles3` to the same thing. That is a
-known gap, left open on purpose — long values want one answer across every menu (the game
-list clips too), not a width tuned for this screen.
+out: it reuses `MenuScaffold` but fills it with a label/value table and a help line for the
+focused option instead of a hint bar. It serves the options screen, a console's own settings
+*and* the console catalogue alike — the catalogue being a screenful of valueless rows whose
+names say enough, so it passes no descriptions and that line stays blank (it still holds its
+space, so the table sits at the same height on every screen). A row's A normally steps its value, unless the
+row names an `onSelect` — which is what makes the action rows (Add Console, Remove Console,
+and every row of the catalogue) work. The table is `MenuBody(centred = true)`: a short list
+gathers around the middle of the screen, a long one scrolls exactly as a game list does. Its
+rows span the screen and carry `OptionTableInset` themselves rather than being inset as a
+block, which is what keeps the list measuring at the same width as every other screen's — the
+row-height cache is keyed on that width.
+The value column is not a width chosen anywhere: the label takes what it needs and the value
+is weighted, so it is the screen and the option's own name that decide how much room a value
+gets. Values end on the row's right edge, which is what lines them up down the screen
+however much of it each row hands them. `OptionValue` covers the rest: a value that still
+overruns its column is walked to its far end and back while its row is focused — holding at
+each end, both edges fading over what is still hidden — rather than being truncated, since
+`mupen64plus_next_gles2` and `_gles3` are the same string until nearly the end. Its overflow
+travels from the measure block to the animation in a plain field for the same reason
+`MenuRowHeight` does. The game list still just clips.
 
 [MenuStyle.kt](app/src/main/java/com/example/minilauncher/MenuStyle.kt) is the design
 system — there is no MaterialTheme in this app (no `compose-material*` dependency at all),
