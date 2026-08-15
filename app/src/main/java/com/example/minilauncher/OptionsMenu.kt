@@ -167,6 +167,11 @@ private fun OptionsScreenPreview() {
         title = "Options",
         options = listOf(
             OptionEntry(
+                label = "Menu Button",
+                description = "Gamepad button that opens the in-game menu.",
+                value = "Back",
+            ),
+            OptionEntry(
                 label = "Add Console",
                 description = "Put another system on the home screen.",
             ),

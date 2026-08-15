@@ -47,8 +47,9 @@ One APK, a handful of loosely coupled pieces (doc §2):
   (scanned from the hardcoded `ROMS_DIR` folder, filtered by that console's extensions), the
   options screen, the console picker and a console's own settings; generates the RetroArch
   config file and fires the launch intent at `RetroActivityFuture`. Holds the prototype's
-  hardcoded `ROMS_DIR` constant and the `requiredConfig` map of keys force-written on every
-  launch. Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each one
+  hardcoded `ROMS_DIR` constant and `requiredConfig()`, the keys force-written on every
+  launch — a function rather than a map built once, because the menu button is an option
+  and can change between two games. Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each one
   naming its `parent` so B leaves to where it came from.
 
   Adding a console *is* picking one: Options → Add Console opens the catalogue, and choosing
@@ -70,6 +71,13 @@ One APK, a handful of loosely coupled pieces (doc §2):
   A console is looked up by its type id at the moment it is used, never captured — a game
   list outlives an edit made from it, so a held `Console` would launch the core it had
   before, and two presses inside one frame would both step from the same value.
+- **[Options.kt](app/src/main/java/com/example/minilauncher/Options.kt)** — the launcher's
+  own settings, as opposed to one console's: the values behind the global options screen.
+  So far one, `MenuButton` — which gamepad button opens the in-game menu (Back, L2, R2, L3,
+  R3), written into the generated config as `input_ai_service_btn`. The ids it carries are
+  Android keycodes, because that is how RetroArch's Android joypad driver names buttons
+  (doc §5). Same shape as `ConsoleStore`, and both stores read the one prefs file named by
+  `LAUNCHER_PREFS`.
 - **[GameOverlayService.kt](app/src/main/java/com/example/minilauncher/GameOverlayService.kt)** —
   foreground service owning the overlay window (`TYPE_APPLICATION_OVERLAY`, added hidden at
   launch) and the trigger HTTP server. Open/close only flips window focusability and

@@ -36,7 +36,6 @@ data class Console(
 class ConsoleStore(context: Context) {
 
     companion object {
-        private const val PREFS_NAME = "launcher_options"
         private const val KEY_CONSOLES = "consoles"
 
         private const val FIELD_TYPE = "type"
@@ -67,7 +66,7 @@ class ConsoleStore(context: Context) {
             RETROARCH_BUILDS.entries.first { it.value == pkg }.key
     }
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(LAUNCHER_PREFS, Context.MODE_PRIVATE)
 
     /** Added consoles, in the order they show on the home screen. */
     val consoles = mutableStateListOf<Console>().apply { addAll(load()) }

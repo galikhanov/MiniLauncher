@@ -153,9 +153,22 @@ does nothing instead of stranding a paused game.
 **Hotkey bind.** The joypad bind (`input_ai_service_btn`, or `input_ai_service_axis` for
 an analog trigger) is separate from the keyboard one (`input_ai_service`). Find a button's
 id by binding AI Service in RetroArch's own UI against its default config and reading the
-value back from its cfg. On the target device, button `4` (Back) is bound; because the
-hotkey goes through RetroArch's own input system, **analog triggers and stick clicks work
-too** — the decisive advantage over the accessibility approach (§9).
+value back from its cfg. Because the hotkey goes through RetroArch's own input system,
+**analog triggers and stick clicks work too** — the decisive advantage over the
+accessibility approach (§9).
+
+Which button is a launcher option: the Menu Button row on the options screen, backed by
+`MenuButton` in `Options.kt`, offering Back (the default), L2, R2, L3 and R3. The ids the
+enum writes are **Android keycodes** — the Android joypad driver's own numbering, which is
+what makes Back `4` (`KEYCODE_BACK`) and L2 `104` (`KEYCODE_BUTTON_L2`). Two consequences
+worth knowing, neither yet checked on device:
+
+- Only Back is outside the RetroPad. The other four are pad buttons the core is also bound
+  to, and nothing here blocks that input, so the game is expected to see the press as well
+  as the menu opening.
+- L2/R2 are bound as digital buttons. A pad reporting its triggers as axes only would need
+  `input_ai_service_axis`, which the launcher never writes — those two entries would do
+  nothing there.
 
 **What this bought us:** no accessibility permission, no Android 13 restricted-settings
 flow, no system-wide key interception; a free frame grab in the POST (unused so far —
@@ -302,7 +315,7 @@ it never removes other keys):
 | `ai_service_url` | `http://localhost:53716/` | our HTTP server; trailing slash matters |
 | `ai_service_mode` | `0` | image mode; default is 1 (speech), which happens to behave the same for `{}` responses but would turn the next press into "stop audio" if a response ever started audio |
 | `input_ai_service` | `nul` | keyboard bind explicitly unbound |
-| `input_ai_service_btn` | `4` | the menu button (Back on the target device) |
+| `input_ai_service_btn` | the Menu Button option's keycode, `4` (Back) by default | the button that opens the overlay (§5) |
 | `input_menu_toggle_gamepad_combo` | `10` (L2+R2) | **debug only** — escape hatch into RetroArch's real menu; remove for release |
 
 Reference for all available keys: the annotated example config —
@@ -386,7 +399,7 @@ RetroArch's long tail of shaders, overrides, and obscure cores.
 | …and does the game stay paused? | Moot — the design pauses via focus, not via the AI call (§6.3) |
 | Is the AI Service path compiled into the Play Store build? | Yes (verified, 1.22.2) |
 | Does focus change disturb immersive mode on the device? | Not observed; kept as a watch item (§6.3) |
-| Usable menu button — analog possible? | Yes — button 4 (Back) via `input_ai_service_btn`; analog would use `input_ai_service_axis` (§5) |
+| Usable menu button — analog possible? | Yes — button 4 (Back) via `input_ai_service_btn`, now one of five choices on the options screen; analog would use `input_ai_service_axis` (§5) |
 | Is NCI honoured reliably, including while the overlay is up? | Yes, with the idle-gate rules of §7.1 |
 | Is relaunch-with-new-content reliable? | Works on the installed build; config changes still need a RetroArch restart (§4) |
 

@@ -39,15 +39,12 @@ class MainActivity : AppCompatActivity() {
         // scans this one folder until per-console folders land, so a console
         // lists only the files whose extension its type accepts.
         const val ROMS_DIR = "/storage/emulated/0/ROMs/gba"
-
-        // Gamepad bind for the AI Service hotkey (RetroArch joypad button id).
-        // 4 = Back button on this device, verified via RetroArch's own bind UI.
-        // For an analog trigger the key would be input_ai_service_axis instead.
-        const val AI_TRIGGER_PAD_BTN = "4"
     }
 
-    // Keys forced into CONFIG_PATH on every launch (doc §4, §5.1, §8)
-    private val requiredConfig: Map<String, String> = buildMap {
+    // Keys forced into CONFIG_PATH on every launch (doc §4, §5.1, §8).
+    // Read per launch rather than built once: the menu button is an option, so
+    // it can differ between two games.
+    private fun requiredConfig(): Map<String, String> = buildMap {
         put("network_cmd_enable", "true")
         put("network_cmd_port", NciClient.PORT.toString())
         put("config_save_on_exit", "false")
@@ -62,7 +59,7 @@ class MainActivity : AppCompatActivity() {
         // stop in-flight audio on the next press instead of posting
         put("ai_service_mode", "0")
         put("input_ai_service", "nul") // clear stale keyboard bind from earlier builds
-        put("input_ai_service_btn", AI_TRIGGER_PAD_BTN)
+        put("input_ai_service_btn", options.menuButton.padButton.toString())
         put("input_menu_toggle_gamepad_combo", "10") // L2 + R2
     }
 
@@ -70,6 +67,9 @@ class MainActivity : AppCompatActivity() {
 
     // The consoles the user has added (Consoles.kt) - the home screen's list
     private val consoles by lazy { ConsoleStore(this) }
+
+    // The launcher's own settings (Options.kt) - the options screen's rows
+    private val options by lazy { OptionsStore(this) }
 
     // One level of the launcher menu. Navigation is just swapping the current
     // screen; row highlight, scrolling and activation are Compose's own focus
@@ -208,6 +208,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun optionEntries(): List<OptionEntry> = listOf(
         OptionEntry(
+            label = "Menu Button",
+            description = "Gamepad button that opens the in-game menu. " +
+                "A running game keeps the one it started with.",
+            value = options.menuButton.label,
+            onCycle = { delta ->
+                options.menuButton = MenuButton.entries.cycledFrom(options.menuButton, delta)
+            },
+        ),
+        OptionEntry(
             label = "Add Console",
             description = "Put another system on the home screen.",
             onSelect = { screen = consolePicker() },
@@ -340,7 +349,8 @@ class MainActivity : AppCompatActivity() {
                 appendLine("${type.name}: ${listGames(type).size} games, $corePath")
             }
             appendLine()
-            appendLine("Trigger: AI Service hotkey, gamepad button $AI_TRIGGER_PAD_BTN (Back).")
+            val button = options.menuButton
+            appendLine("Trigger: AI Service hotkey, ${button.label} (button ${button.padButton}).")
         }
     }
 
@@ -367,7 +377,7 @@ class MainActivity : AppCompatActivity() {
         val file = File(CONFIG_PATH)
         file.parentFile?.mkdirs()
         var text = if (file.exists()) file.readText() else ""
-        for ((key, value) in requiredConfig) {
+        for ((key, value) in requiredConfig()) {
             val line = "$key = \"$value\""
             val regex = Regex("(?m)^\\s*$key\\s*=.*$")
             text = if (regex.containsMatchIn(text)) {
