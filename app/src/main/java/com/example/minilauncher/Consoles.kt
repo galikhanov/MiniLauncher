@@ -1,0 +1,131 @@
+package com.example.minilauncher
+
+import android.content.Context
+import androidx.compose.runtime.mutableStateListOf
+import androidx.core.content.edit
+import org.json.JSONArray
+import org.json.JSONObject
+
+/*
+ * The consoles the user has added - the launcher home screen's list, and the
+ * values behind the console form (OptionsMenu.kt renders both).
+ *
+ * A console is a ConsoleType from the generated catalogue (ConsoleTypes.kt)
+ * plus the two choices that catalogue cannot make: which RetroArch build to
+ * launch into and which of the type's cores to run. The list is Compose state
+ * as well as a SharedPreferences entry: reading it inside composition makes the
+ * home screen redraw when a console is added or removed, writing it persists
+ * the list for the next launch.
+ */
+
+/**
+ * One configured console. [typeId] is the catalogue key and doubles as the
+ * identity of the entry - a console can be added once, and adding it again
+ * edits it.
+ */
+data class Console(
+    val typeId: String,
+    val retroarchPkg: String,
+    val core: String,
+) {
+    /** Null once a regenerated catalogue no longer carries the stored type. */
+    val type: ConsoleType?
+        get() = consoleType(typeId)
+}
+
+class ConsoleStore(context: Context) {
+
+    companion object {
+        private const val PREFS_NAME = "launcher_options"
+        private const val KEY_CONSOLES = "consoles"
+
+        private const val FIELD_TYPE = "type"
+        private const val FIELD_PKG = "pkg"
+        private const val FIELD_CORE = "core"
+
+        // The RetroArch builds we can launch into, keyed by the label the
+        // console form shows - the package names themselves are too long for a
+        // menu row, so the row's description names the selected one instead.
+        // Libretro's own suffix convention: no suffix = universal build,
+        // ra32 = 32-bit, aarch64 = 64-bit (the Play Store's "RetroArch Plus"
+        // listing). Same three the Daijishō launcher offers.
+        // Every package here must also be in the manifest's <queries> block -
+        // one missing from there looks "not installed" to us even when it is
+        // (Android 11+ visibility).
+        val RETROARCH_BUILDS = mapOf(
+            "Universal" to "com.retroarch",
+            "AArch32" to "com.retroarch.ra32",
+            "AArch64" to "com.retroarch.aarch64",
+        )
+
+        // Not the first entry: the 64-bit build is the one this design was
+        // verified against (doc §1) and the one the target device runs
+        const val DEFAULT_RETROARCH_PKG = "com.retroarch.aarch64"
+
+        /** ABI label of a build - what the form's RetroArch row displays. */
+        fun retroarchAbi(pkg: String): String =
+            RETROARCH_BUILDS.entries.first { it.value == pkg }.key
+    }
+
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** Added consoles, in the order they show on the home screen. */
+    val consoles = mutableStateListOf<Console>().apply { addAll(load()) }
+
+    fun find(typeId: String): Console? = consoles.find { it.typeId == typeId }
+
+    /** Adds a console, or replaces the one already registered for its type. */
+    fun save(console: Console) {
+        val existing = consoles.indexOfFirst { it.typeId == console.typeId }
+        if (existing >= 0) consoles[existing] = console else consoles.add(console)
+        persist()
+    }
+
+    fun remove(typeId: String) {
+        consoles.removeAll { it.typeId == typeId }
+        persist()
+    }
+
+    private fun load(): List<Console> {
+        val stored = prefs.getString(KEY_CONSOLES, null) ?: return emptyList()
+        val array = try {
+            JSONArray(stored)
+        } catch (e: org.json.JSONException) {
+            return emptyList()
+        }
+        return (0 until array.length()).mapNotNull { i ->
+            val entry = array.optJSONObject(i) ?: return@mapNotNull null
+            val typeId = entry.optString(FIELD_TYPE)
+            val type = consoleType(typeId) ?: return@mapNotNull null
+            Console(
+                typeId = typeId,
+                // A build or core that is no longer offered (renamed package,
+                // regenerated catalogue) falls back rather than dropping the
+                // console: the user keeps the entry and can re-pick in the form
+                retroarchPkg = entry.optString(FIELD_PKG)
+                    .takeIf { it in RETROARCH_BUILDS.values } ?: DEFAULT_RETROARCH_PKG,
+                core = entry.optString(FIELD_CORE)
+                    .takeIf { it in type.cores } ?: type.cores.first(),
+            )
+        }
+    }
+
+    private fun persist() {
+        val array = JSONArray()
+        for (console in consoles) {
+            array.put(
+                JSONObject()
+                    .put(FIELD_TYPE, console.typeId)
+                    .put(FIELD_PKG, console.retroarchPkg)
+                    .put(FIELD_CORE, console.core)
+            )
+        }
+        prefs.edit { putString(KEY_CONSOLES, array.toString()) }
+    }
+}
+
+/** Steps a value to its next/previous position in [this], wrapping at both ends. */
+fun <T> List<T>.cycledFrom(current: T, delta: Int): T {
+    val next = indexOf(current) + delta
+    return this[((next % size) + size) % size]
+}

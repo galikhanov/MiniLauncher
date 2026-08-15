@@ -80,11 +80,11 @@ Intent target:
 com.retroarch.aarch64/com.retroarch.browser.retroactivity.RetroActivityFuture
 ```
 
-The package half of that component is the RetroArch launcher option (Options.kt), one of
-the three builds libretro ships: `com.retroarch` (universal), `com.retroarch.ra32`
-(32-bit), `com.retroarch.aarch64` (64-bit — the Play Store's "RetroArch Plus" listing, and
-the build this design was verified against). Anything offered there must also be listed in
-the manifest's `<queries>` block, or the core-path lookup below reports RetroArch as not
+The package half of that component is a per-console setting (Consoles.kt), one of the three
+builds libretro ships: `com.retroarch` (universal), `com.retroarch.ra32` (32-bit),
+`com.retroarch.aarch64` (64-bit — the Play Store's "RetroArch Plus" listing, and the build
+this design was verified against). Anything offered there must also be listed in the
+manifest's `<queries>` block, or the core-path lookup below reports RetroArch as not
 installed.
 
 String extras: `ROM`, `LIBRETRO`, `CONFIGFILE` (plus optional `IME`, `DATADIR`, `SDCARD`,
@@ -92,7 +92,7 @@ String extras: `ROM`, `LIBRETRO`, `CONFIGFILE` (plus optional `IME`, `DATADIR`, 
 
 ```kotlin
 Intent(Intent.ACTION_MAIN).apply {
-    component = ComponentName(options.retroarchPkg,
+    component = ComponentName(console.retroarchPkg,
         "com.retroarch.browser.retroactivity.RetroActivityFuture")
     putExtra("ROM", romPath)
     putExtra("LIBRETRO", corePath)      // resolved dynamically, see below
@@ -113,9 +113,13 @@ private storage, whose location must not be hardcoded:
 - `<dataDir>/cores/` is RetroArch's default `libretro_directory` — a convention, not a
   guarantee (a user can relocate it in their own RetroArch config; rare).
 - The dir is `drwx------` to RetroArch's uid (*verified*): the launcher can neither check
-  a core's existence nor enumerate installed cores. Per-system core selection needs its
-  own table of known core filenames; a wrong entry surfaces only as RetroArch failing to
-  load. The `getApplicationInfo` lookup doubles as the "is RetroArch installed" check.
+  a core's existence nor enumerate installed cores. That is why per-system core selection
+  comes from a table baked into the app (`ConsoleTypes.kt`, generated from the Daijishou
+  platform definitions) rather than from the device; a core the user has not installed in
+  RetroArch surfaces only as RetroArch failing to load. The `getApplicationInfo` lookup
+  doubles as the "is RetroArch installed" check.
+- The table stores bare libretro core ids (`mgba`, `genesis_plus_gx`), Daijishou's own
+  convention; the Android filename is `<id>_libretro_android.so`, appended at launch.
 
 **Relaunch gotcha:** relaunching while RetroArch is already running has historically been
 unreliable (the old session persisted). Recent `RetroActivityFuture` exits cleanly when
@@ -396,6 +400,8 @@ RetroArch's long tail of shaders, overrides, and obscure cores.
 - Multi-slot save/load UI in the overlay (track the current slot in the app — nothing
   reports it back, §7.1).
 - Overlay gamepad-navigation polish (focus rings, D-pad traversal on real hardware).
-- ROM browser + per-system core table + All Files Access request (§8 caveat).
+- Per-console ROM folders + All Files Access request (§8 caveat). The per-system core table
+  is in place (`ConsoleTypes.kt`); every console still scans the one hardcoded `ROMS_DIR`,
+  filtered by the console's own extensions.
 - Per-game config generation (the §7.2 "recommended split").
 - Remove the `input_menu_toggle_gamepad_combo` debug binding for release (§8).

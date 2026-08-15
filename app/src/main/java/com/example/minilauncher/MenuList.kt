@@ -37,8 +37,15 @@ import androidx.compose.ui.unit.Density
  * preselected row, and no state to restore after window focus loss.
  */
 
-/** One activatable row of a menu screen. */
-data class MenuEntry(val label: String, val onSelect: () -> Unit)
+/**
+ * One activatable row of a menu screen. A row with [enabled] false is dimmed and
+ * drops out of the focus search entirely, so the D-pad steps over it.
+ */
+data class MenuEntry(
+    val label: String,
+    val enabled: Boolean = true,
+    val onSelect: () -> Unit,
+)
 
 private enum class MenuListSlot { Probe, List }
 
@@ -107,7 +114,7 @@ fun MenuList(
             CompositionLocalProvider(LocalBringIntoViewSpec provides InstantBringIntoView) {
                 LazyColumn {
                     items(entries) { entry ->
-                        MenuRow(entry.label, onClick = entry.onSelect)
+                        MenuRow(entry.label, entry.enabled, onClick = entry.onSelect)
                     }
                 }
             }
@@ -119,13 +126,19 @@ fun MenuList(
 }
 
 @Composable
-private fun MenuRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun MenuRow(
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var focused by remember { mutableStateOf(false) }
     PillLabel(
         label,
         focused = focused,
         modifier = modifier
             .menuRowFocus { focused = it }
-            .menuClickable(onClick),
+            .menuClickable(enabled, onClick),
+        enabled = enabled,
     )
 }

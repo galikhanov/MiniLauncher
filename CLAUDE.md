@@ -40,19 +40,36 @@ generated-config keys, restart it: `adb shell am force-stop com.retroarch.aarch6
 
 ## Architecture
 
-One APK, three loosely coupled pieces (doc §2):
+One APK, a handful of loosely coupled pieces (doc §2):
 
 - **[MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt)** —
-  launcher home screen, the GBA game list (scanned from the hardcoded `ROMS_DIR` folder)
-  and the options screen; generates the RetroArch config file and fires the launch intent
-  at `RetroActivityFuture`. Holds the prototype's hardcoded `ROMS_DIR` / `CORE_FILE`
-  constants and the `requiredConfig` map of keys force-written on every launch. Screens are
-  a `Screen` sealed interface swapped in one `mutableStateOf`.
-- **[Options.kt](app/src/main/java/com/example/minilauncher/Options.kt)** — global options,
-  each one Compose state *and* a SharedPreferences entry. The RetroArch package to launch
-  lives here (`RETROARCH_BUILDS`: `com.retroarch` / `com.retroarch.ra32` /
-  `com.retroarch.aarch64`, shown as Universal/AArch32/AArch64 and kept in sync with the
-  manifest's `<queries>`), so it is no longer a constant.
+  launcher home screen (the added consoles, then the two debug rows), a console's game list
+  (scanned from the hardcoded `ROMS_DIR` folder, filtered by that console's extensions), the
+  options screen, the console picker and a console's own settings; generates the RetroArch
+  config file and fires the launch intent at `RetroActivityFuture`. Holds the prototype's
+  hardcoded `ROMS_DIR` constant and the `requiredConfig` map of keys force-written on every
+  launch. Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each one
+  naming its `parent` so B leaves to where it came from.
+
+  Adding a console *is* picking one: Options → Add Console opens the catalogue, and choosing
+  a system saves it with default build and core and drops straight into the same settings
+  screen SELECT opens later. There is deliberately no separate add form to keep in step with
+  the edit one, and no draft state anywhere — every row writes through to the store on the
+  press. A system already on the home screen stays in the catalogue as a **disabled** row,
+  so the list keeps one stable order to scroll through however much has been added.
+- **[ConsoleTypes.kt](app/src/main/java/com/example/minilauncher/ConsoleTypes.kt)** — the
+  console catalogue: name, libretro cores and ROM extensions for the ~100 systems that have
+  a RetroArch player. **Generated** from the [Daijishou platform
+  definitions](https://github.com/TapiocaFox/Daijishou/tree/main/platforms) — regenerate it,
+  do not patch it.
+- **[Consoles.kt](app/src/main/java/com/example/minilauncher/Consoles.kt)** — the consoles
+  the user added: a catalogue entry plus the two choices it cannot make, the RetroArch build
+  (`RETROARCH_BUILDS`: `com.retroarch` / `com.retroarch.ra32` / `com.retroarch.aarch64`,
+  shown as Universal/AArch32/AArch64 and kept in sync with the manifest's `<queries>`) and
+  the core. Compose state *and* a SharedPreferences entry, persisted as one JSON array.
+  A console is looked up by its type id at the moment it is used, never captured — a game
+  list outlives an edit made from it, so a held `Console` would launch the core it had
+  before, and two presses inside one frame would both step from the same value.
 - **[GameOverlayService.kt](app/src/main/java/com/example/minilauncher/GameOverlayService.kt)** —
   foreground service owning the overlay window (`TYPE_APPLICATION_OVERLAY`, added hidden at
   launch) and the trigger HTTP server. Open/close only flips window focusability and
@@ -67,10 +84,20 @@ MinUI-style screen shape — `MenuScaffold` (title, body, footer) and, built on 
 overlay alike. It also owns the `HintBar`, where a one-letter button gets a circle and a
 named one (SELECT) a pill. The scrolling body, `MenuEntry` and the shared row-height cache
 (`MenuRowHeight` / `LocalMenuRowHeight`) live in
-[MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt).
+[MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt). A `MenuEntry` with
+`enabled = false` is `clickable`'s own disabled state rather than a grey paint job: the row
+leaves the focus search, so the D-pad steps over it in one press, and it reports itself
+disabled to accessibility. `MenuColors.ContentDisabled` is the matching colour, opaque
+rather than white-at-an-alpha so a game cannot show through the glyphs on the overlay.
 [OptionsMenu.kt](app/src/main/java/com/example/minilauncher/OptionsMenu.kt) is the odd one
 out: it reuses `MenuScaffold` but fills it with a label/value table centred on the screen
-and a help line for the focused option instead of a hint bar.
+and a help line for the focused option instead of a hint bar. It serves the options screen
+and a console's own settings alike; a row's A normally steps its value, unless the row names
+an `onSelect` — which is what makes the action rows (Add Console, Remove Console) work.
+`OptionValueWidth` is a fixed width for table stability, not one sized to the values: long
+libretro core ids clip, `mupen64plus_next_gles2` and `_gles3` to the same thing. That is a
+known gap, left open on purpose — long values want one answer across every menu (the game
+list clips too), not a width tuned for this screen.
 
 [MenuStyle.kt](app/src/main/java/com/example/minilauncher/MenuStyle.kt) is the design
 system — there is no MaterialTheme in this app (no `compose-material*` dependency at all),
@@ -107,16 +134,18 @@ dispatch reasons instead:
   preview handlers all run before any `onKeyEvent`, whereas key dispatch starts at the
   *last* key-input node in the row's chain — `clickable`'s — and bubbles outwards, so a
   plain `onKeyEvent` would lose to it.
-- **B** leaves a sub-screen from `MainActivity.dispatchKeyEvent`, also on the down, because
-  the back dispatch `BackHandler` listens on runs on the release. That works because
+- **B** leaves a sub-screen for its `Screen.parent` from `MainActivity.dispatchKeyEvent`,
+  also on the down, because the back dispatch `BackHandler` listens on runs on the release.
+  That works because
   `dispatchKeyEvent` sees the key before ViewRootImpl hands it to the back dispatcher, and
   because BUTTON_B is caught before the fallback keymap can turn it into BACK — so only one
   of the two keycodes arrives per press. `BackHandler` stays for the *gesture* back, which
   never becomes a key event: it is what keeps an edge swipe landing on home instead of
   finishing the launcher. The overlay has always done this, in `KeyInterceptingFrameLayout`.
 - **SELECT** has no fallback mapping and can be pressed with nothing focused, so
-  `MainActivity.dispatchKeyEvent` takes it directly (opens the options screen from home;
-  consumed everywhere else).
+  `MainActivity.dispatchKeyEvent` takes it directly. It opens whatever settings the current
+  screen has — the options screen from home, a console's own settings from its game list —
+  and is consumed everywhere else.
 - **D-pad left/right** on an option row are consumed by the row itself to step through the
   option's values — otherwise the focus search would wander sideways out of the row. That
   one is a plain `onKeyEvent`, which is safe only because `clickable` passes left/right

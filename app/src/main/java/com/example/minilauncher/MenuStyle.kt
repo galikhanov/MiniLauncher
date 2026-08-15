@@ -90,6 +90,13 @@ object MenuColors {
     val Content = Color.White
     val ContentInverted = Color.Black
 
+    /**
+     * A row that cannot be activated. Opaque rather than [Content] at an alpha,
+     * so it dims against the launcher's black without letting a game show
+     * through the glyphs on the overlay.
+     */
+    val ContentDisabled = Color(0xFF666666)
+
     val PillFocused = Color.White
     val PillIdle = Color.Transparent
 
@@ -116,21 +123,26 @@ fun Modifier.menuRowFocus(onFocused: (Boolean) -> Unit): Modifier = this
  * DPAD_CENTER/ENTER as well as touch. indication = null: the default ripple
  * draws a gray focus state layer over the pill; the inverted pill IS our focus
  * indication.
+ *
+ * [enabled] false is clickable's own disabled state, which drops the row out of
+ * the focus search - so the D-pad steps over it - and marks it disabled for
+ * accessibility. Pair it with [PillLabel]'s enabled for the matching colour.
  */
 @Composable
-fun Modifier.menuClickable(onClick: () -> Unit): Modifier = this
+fun Modifier.menuClickable(enabled: Boolean = true, onClick: () -> Unit): Modifier = this
     // clickable activates on the key UP, which costs the length of the hold.
     // Preview rather than onKeyEvent: dispatch starts at the last key-input node
     // in the chain (clickable's) and bubbles outwards, but every preview handler
     // runs before all of those. clickable is left below to handle touch.
     .onPreviewKeyEvent { event ->
-        if (!event.isMenuActivate) return@onPreviewKeyEvent false
+        if (!enabled || !event.isMenuActivate) return@onPreviewKeyEvent false
         if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onClick()
         true // the UP and any repeats too, so no one sees half a press
     }
     .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null,
+        enabled = enabled,
         onClick = onClick,
     )
 
@@ -138,10 +150,19 @@ private val KeyEvent.isMenuActivate: Boolean
     get() = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
 
 @Composable
-fun PillLabel(text: String, focused: Boolean, modifier: Modifier = Modifier) {
+fun PillLabel(
+    text: String,
+    focused: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
     MenuText(
         text,
-        color = if (focused) MenuColors.ContentInverted else MenuColors.Content,
+        color = when {
+            focused -> MenuColors.ContentInverted
+            enabled -> MenuColors.Content
+            else -> MenuColors.ContentDisabled
+        },
         modifier = modifier.pill(if (focused) MenuColors.PillFocused else MenuColors.PillIdle),
         singleLine = true,
     )

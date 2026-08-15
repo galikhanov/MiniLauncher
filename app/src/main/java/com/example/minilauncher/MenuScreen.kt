@@ -138,7 +138,8 @@ private fun HomeScreenPreview() {
     MenuScreen(
         title = "MiniLauncher",
         entries = listOf(
-            MenuEntry("GBA") {},
+            MenuEntry("Game Boy Advance") {},
+            MenuEntry("Sega Genesis") {},
             MenuEntry("Grant Overlay Permission") {},
             MenuEntry("Check Status") {},
         ),
@@ -146,11 +147,29 @@ private fun HomeScreenPreview() {
     )
 }
 
+// The console picker: the systems already on the home screen are the disabled rows
+@Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun ConsolePickerPreview() {
+    MenuScreen(
+        title = "Add Console",
+        entries = listOf(
+            MenuEntry("Famicom Disk System") {},
+            MenuEntry("Game & Watch") {},
+            MenuEntry("Game Boy", enabled = false) {},
+            MenuEntry("Game Boy Advance", enabled = false) {},
+            MenuEntry("Game Boy Color") {},
+            MenuEntry("GameCube") {},
+        ),
+        hints = listOf("B" to "BACK", "A" to "ADD"),
+    )
+}
+
 @Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 private fun GameListPreview() {
     MenuScreen(
-        title = "GBA",
+        title = "Game Boy Advance",
         entries = (1..20).map {
             val label = if (it == 9)
                 "Game With a Very Long Name That Cannot Possibly Fit on One Line (USA) (En,Fr,De)"
@@ -158,7 +177,7 @@ private fun GameListPreview() {
                 "Game Title $it"
             MenuEntry(label) {}
         },
-        hints = listOf("B" to "BACK", "A" to "PLAY"),
+        hints = listOf("B" to "BACK", "SELECT" to "OPTIONS", "A" to "PLAY"),
     )
 }
 

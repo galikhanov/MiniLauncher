@@ -29,10 +29,13 @@ import androidx.compose.ui.unit.dp
  * MinUI-style options screen: the same chrome and pill rows as the launcher
  * menus, but the rows sit centred on the screen as a label/value table, and
  * the bottom line explains the focused option instead of listing button hints.
+ * It serves the Options screen and a console's own settings alike
+ * (MainActivity.kt).
  *
  * Navigation is the shared focus model (see MenuList.kt) - the focused row is
  * the highlighted one. Rows here take D-pad left/right as well, stepping
- * through the option's values; A steps forward too, via the row's clickable.
+ * through the option's values; A steps forward too, via the row's clickable,
+ * except on an action row, where it runs the row's [OptionEntry.onSelect].
  */
 
 /**
@@ -43,17 +46,21 @@ data class OptionEntry(
     val label: String,
     /** Help text shown at the bottom of the screen while this row is focused. */
     val description: String,
-    /** null for a row that carries no value of its own (an action or a placeholder). */
+    /** null for a row that carries no value of its own (an action row). */
     val value: String? = null,
     /** Steps the value by +1/-1 positions; unused on valueless rows. */
     val onCycle: (delta: Int) -> Unit = {},
+    /** What A does on an action row - the rows that have no value to step. */
+    val onSelect: (() -> Unit)? = null,
 )
 
 // The value column is a fixed width so the centred table keeps the same size
 // as values of different lengths cycle through it - otherwise the whole block,
-// labels included, shifts sideways on every press. Sized by eye with room to
-// spare rather than measured off the values: there are few options, and one
-// that outgrows the column fades out at the end instead of pushing anything.
+// labels included, shifts sideways on every press. It is deliberately not sized
+// off the values: plenty of libretro core ids outrun it and fade out at the end,
+// which loses real information - mupen64plus_next_gles2 and _gles3 clip to the
+// same thing. Widening this one number is not the fix; long values need one
+// answer across every menu, the game list included.
 private val OptionValueWidth = 180.dp
 
 private val OptionLabelValueGutter = 24.dp
@@ -122,7 +129,10 @@ private fun OptionRow(option: OptionEntry, onFocused: () -> Unit, modifier: Modi
                 }
                 true
             }
-            .menuClickable { if (option.value != null) option.onCycle(1) },
+            .menuClickable {
+                val select = option.onSelect
+                if (select != null) select() else if (option.value != null) option.onCycle(1)
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PillLabel(option.label, focused = focused)
@@ -157,13 +167,34 @@ private fun OptionsScreenPreview() {
         title = "Options",
         options = listOf(
             OptionEntry(
+                label = "Add Console",
+                description = "Put another system on the home screen.",
+            ),
+        ),
+    )
+}
+
+// Deliberately previewed with a core id that clips, so the open question about
+// long values stays visible rather than needing a real device to notice
+@Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun ConsoleOptionsPreview() {
+    OptionsScreen(
+        title = "Nintendo 64",
+        options = listOf(
+            OptionEntry(
                 label = "RetroArch",
                 description = "RetroArch build that games are launched into.",
                 value = "AArch64",
             ),
             OptionEntry(
-                label = "Add Console",
-                description = "Register another console: ROM folder, core and file extensions.",
+                label = "Core",
+                description = "Emulator core RetroArch loads for this console.",
+                value = "mupen64plus_next_gles3",
+            ),
+            OptionEntry(
+                label = "Remove Console",
+                description = "Drops this console from the home screen. ROM files are left alone.",
             ),
         ),
     )

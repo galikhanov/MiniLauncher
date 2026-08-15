@@ -35,16 +35,10 @@ class MainActivity : AppCompatActivity() {
         val CONFIG_PATH: String
             get() = "${android.os.Environment.getExternalStorageDirectory()}/MiniLauncher/retroarch.cfg"
 
-        // HARDCODED paths for prototype - edit to match device
-        // Folder scanned for the GBA game list (configurable later)
+        // HARDCODED for the prototype - edit to match device. Every console
+        // scans this one folder until per-console folders land, so a console
+        // lists only the files whose extension its type accepts.
         const val ROMS_DIR = "/storage/emulated/0/ROMs/gba"
-        // Core filename; resolved against RetroArch's cores dir at launch time
-        // (LIBRETRO must be an absolute path since the 2025-01-17 nightly)
-        const val CORE_FILE = "mgba_libretro_android.so"
-
-        // Files listed as games; anything else in the folder (saves, box art,
-        // stray files) is skipped
-        val ROM_EXTENSIONS = setOf("gba", "zip", "7z")
 
         // Gamepad bind for the AI Service hotkey (RetroArch joypad button id).
         // 4 = Back button on this device, verified via RetroArch's own bind UI.
@@ -74,47 +68,49 @@ class MainActivity : AppCompatActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // Global options (Options.kt), reached with SELECT from the home screen
-    private val options by lazy { LauncherOptions(this) }
+    // The consoles the user has added (Consoles.kt) - the home screen's list
+    private val consoles by lazy { ConsoleStore(this) }
 
     // One level of the launcher menu. Navigation is just swapping the current
     // screen; row highlight, scrolling and activation are Compose's own focus
     // behaviour (see MenuList.kt).
     private sealed interface Screen {
+        /** Where B leaves to; null is the home screen. */
+        val parent: Screen? get() = null
+
+        /** The console list; its rows are built in homeEntries(). */
+        object Home : Screen
+
+        /** The global options screen; its rows are built in optionEntries(). */
+        object Options : Screen
+
         class Menu(
             val title: String,
             val entries: List<MenuEntry>,
             val hints: List<Pair<String, String>>,
-            val emptyText: String,
+            val emptyText: String = "Empty",
+            override val parent: Screen? = null,
+            /**
+             * Set on a console's game list: SELECT opens that console's form.
+             * The id rather than the Console, because the screen outlives an
+             * edit made from it - the console has to be looked up again on
+             * every use, or the next launch runs the core it had before.
+             */
+            val consoleId: String? = null,
         ) : Screen
 
-        /** The global options screen; its rows are built in optionEntries(). */
-        object Options : Screen
+        /**
+         * One console's settings; its rows are built in consoleEntries(). Holds
+         * no draft of its own - every row writes straight through to the store,
+         * so there is nothing to keep in step and nothing to lose on the way out.
+         */
+        class ConsoleOptions(
+            val consoleId: String,
+            override val parent: Screen? = null,
+        ) : Screen
     }
 
-    private val homeScreen = Screen.Menu(
-        title = "MiniLauncher",
-        entries = listOf(
-            MenuEntry("GBA") { openGameList() },
-            MenuEntry("Grant Overlay Permission") { requestOverlayPermission() },
-            MenuEntry("Check Status") { showStatus() },
-        ),
-        hints = listOf("SELECT" to "OPTIONS", "A" to "OPEN"),
-        emptyText = "No consoles configured",
-    )
-
-    private var screen by mutableStateOf<Screen>(homeScreen)
-
-    // RetroArch's data dir as the system knows it (e.g. /data/user/0/<pkg>),
-    // instead of assuming the primary-user path. Null if not installed.
-    private fun retroarchCorePath(): String? =
-        try {
-            @Suppress("DEPRECATION")
-            val dataDir = packageManager.getApplicationInfo(options.retroarchPkg, 0).dataDir
-            "$dataDir/cores/$CORE_FILE"
-        } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
-            null
-        }
+    private var screen by mutableStateOf<Screen>(Screen.Home)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -130,23 +126,35 @@ class MainActivity : AppCompatActivity() {
             // Reached by the gesture back only, which never becomes a key event
             // (dispatchKeyEvent takes those): it keeps an edge swipe landing on
             // home rather than finishing the launcher activity.
-            BackHandler { screen = homeScreen }
+            BackHandler { back() }
             // Outside key(): the measurement has to survive a screen swap
             CompositionLocalProvider(LocalMenuRowHeight provides remember { MenuRowHeight() }) {
                 // key(): each screen gets its own scroll and focus state instead
-                // of inheriting the previous screen's
+                // of inheriting the previous screen's. The screens whose rows
+                // are rebuilt on every recomposition - so a changed console or
+                // option value shows up - stay the same object across the
+                // change, so key() keeps their row focus.
                 key(current) {
                     when (current) {
+                        Screen.Home -> MenuScreen(
+                            title = "MiniLauncher",
+                            entries = homeEntries(),
+                            hints = listOf("SELECT" to "OPTIONS", "A" to "OPEN"),
+                        )
                         is Screen.Menu -> MenuScreen(
                             title = current.title,
                             entries = current.entries,
                             hints = current.hints,
                             emptyText = current.emptyText,
                         )
-                        // Rebuilt on every recomposition so a changed option value
-                        // shows up; the Screen object itself stays the same, so
-                        // key() above keeps the row focus across the change
-                        Screen.Options -> OptionsScreen(title = "Options", options = optionEntries())
+                        Screen.Options -> OptionsScreen(
+                            title = "Options",
+                            options = optionEntries(),
+                        )
+                        is Screen.ConsoleOptions -> OptionsScreen(
+                            title = consoles.find(current.consoleId)?.type?.name.orEmpty(),
+                            options = consoleEntries(current.consoleId),
+                        )
                     }
                 }
             }
@@ -162,48 +170,149 @@ class MainActivity : AppCompatActivity() {
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_SELECT -> {
-                if (pressed && screen === homeScreen) screen = Screen.Options
+                if (pressed) openSettings()
                 return true // the launcher gives SELECT no other meaning
             }
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
-                if (pressed) screen = homeScreen
+                if (pressed) back()
                 return true // on home this only consumes, so the activity never finishes
             }
         }
         return super.dispatchKeyEvent(event)
     }
 
+    private fun back() {
+        screen = screen.parent ?: Screen.Home
+    }
+
+    // SELECT opens whatever settings the current screen has: the global options
+    // from home, a console's own form from that console's game list. Keeping
+    // the game list as the form's parent is what lets B land back on it with
+    // its scroll and focus intact.
+    private fun openSettings() {
+        val current = screen
+        when {
+            current === Screen.Home -> screen = Screen.Options
+            current is Screen.Menu && current.consoleId != null ->
+                screen = Screen.ConsoleOptions(current.consoleId, parent = current)
+        }
+    }
+
+    private fun homeEntries(): List<MenuEntry> =
+        consoles.consoles.mapNotNull { console ->
+            console.type?.let { type -> MenuEntry(type.name) { openGameList(console) } }
+        } + listOf(
+            MenuEntry("Grant Overlay Permission") { requestOverlayPermission() },
+            MenuEntry("Check Status") { showStatus() },
+        )
+
     private fun optionEntries(): List<OptionEntry> = listOf(
         OptionEntry(
-            label = "RetroArch",
-            description = "RetroArch build that games are launched into.",
-            value = options.retroarchAbi,
-            onCycle = { delta -> options.cycleRetroarchPkg(delta) },
-        ),
-        OptionEntry(
             label = "Add Console",
-            description = "Register another console: ROM folder, core and file extensions. " +
-                "Not implemented yet.",
+            description = "Put another system on the home screen.",
+            onSelect = { screen = consolePicker() },
         ),
     )
+
+    // Adding a console is picking one: everything else it needs has a default,
+    // and the screen that opens next is the same one SELECT opens later, so
+    // there is no separate add form to keep in step with the edit form.
+    // A console already on the home screen stays listed but disabled - dimmed,
+    // and stepped over by the D-pad - so the catalogue keeps one stable order
+    // to scroll through however much has been added.
+    private fun consolePicker() = Screen.Menu(
+        title = "Add Console",
+        entries = CONSOLE_TYPES.map { type ->
+            MenuEntry(type.name, enabled = consoles.find(type.id) == null) {
+                consoles.save(
+                    Console(type.id, ConsoleStore.DEFAULT_RETROARCH_PKG, type.cores.first())
+                )
+                screen = Screen.ConsoleOptions(type.id)
+            }
+        },
+        hints = listOf("B" to "BACK", "A" to "ADD"),
+        parent = Screen.Options,
+    )
+
+    private fun consoleEntries(consoleId: String): List<OptionEntry> {
+        val console = consoles.find(consoleId) ?: return emptyList()
+        val type = console.type ?: return emptyList()
+        return listOf(
+            OptionEntry(
+                label = "RetroArch",
+                description = "RetroArch build that games are launched into " +
+                    "(${console.retroarchPkg}).",
+                value = ConsoleStore.retroarchAbi(console.retroarchPkg),
+                onCycle = { delta ->
+                    update(consoleId) {
+                        val builds = ConsoleStore.RETROARCH_BUILDS.values.toList()
+                        it.copy(retroarchPkg = builds.cycledFrom(it.retroarchPkg, delta))
+                    }
+                },
+            ),
+            OptionEntry(
+                label = "Core",
+                description = "Emulator core RetroArch loads for this console. " +
+                    "RetroArch has to have it installed.",
+                value = console.core,
+                onCycle = { delta ->
+                    update(consoleId) { it.copy(core = type.cores.cycledFrom(it.core, delta)) }
+                },
+            ),
+            OptionEntry(
+                label = "Remove Console",
+                description = "Drops ${type.name} from the home screen. ROM files are left alone.",
+                onSelect = {
+                    consoles.remove(consoleId)
+                    screen = Screen.Home
+                },
+            ),
+        )
+    }
+
+    // Re-read rather than close over the console the rows were built from: two
+    // presses inside one frame would otherwise both step from the same value.
+    private fun update(consoleId: String, change: (Console) -> Console) {
+        val console = consoles.find(consoleId) ?: return
+        consoles.save(change(console))
+    }
+
+    // RetroArch's data dir as the system knows it (e.g. /data/user/0/<pkg>),
+    // instead of assuming the primary-user path. Null if not installed.
+    // The catalogue stores bare libretro ids (Daijishou's convention); Android
+    // cores are <id>_libretro_android.so, and LIBRETRO must be an absolute path
+    // since the 2025-01-17 nightly.
+    private fun retroarchCorePath(console: Console): String? =
+        try {
+            @Suppress("DEPRECATION")
+            val dataDir = packageManager.getApplicationInfo(console.retroarchPkg, 0).dataDir
+            "$dataDir/cores/${console.core}_libretro_android.so"
+        } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+            null
+        }
 
     // Rescans on every open, so newly copied ROMs appear without an app
     // restart. Reading shared storage permission-free is the same lenient-
     // firmware behaviour the config write relies on (doc §8).
-    private fun listGames(): List<File> =
+    private fun listGames(type: ConsoleType): List<File> =
         File(ROMS_DIR).listFiles()
             .orEmpty()
-            .filter { it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in ROM_EXTENSIONS }
+            .filter {
+                it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in type.extensions
+            }
             .sortedBy { it.name.lowercase() }
 
-    private fun openGameList() {
+    private fun openGameList(console: Console) {
+        val type = console.type ?: return
+        val typeId = console.typeId
         screen = Screen.Menu(
-            title = "GBA",
-            entries = listGames().map { rom ->
-                MenuEntry(rom.nameWithoutExtension) { launchGame(rom.absolutePath) }
+            title = type.name,
+            entries = listGames(type).map { rom ->
+                MenuEntry(rom.nameWithoutExtension) { launchGame(typeId, rom.absolutePath) }
             },
-            hints = listOf("B" to "BACK", "A" to "PLAY"),
+            hints = listOf("B" to "BACK", "SELECT" to "OPTIONS", "A" to "PLAY"),
             emptyText = if (File(ROMS_DIR).isDirectory) "No games found" else "Folder not found: $ROMS_DIR",
+            consoleId = typeId,
         )
     }
 
@@ -219,20 +328,24 @@ class MainActivity : AppCompatActivity() {
         return buildString {
             appendLine("Overlay permission: ${if (overlayOk) "OK" else "MISSING"}")
             appendLine("Config: $CONFIG_PATH -> ${if (configExists) "exists" else "MISSING (will create)"}")
-            appendLine("ROMs: $ROMS_DIR -> ${if (File(ROMS_DIR).isDirectory) "${listGames().size} games" else "MISSING"}")
-            // Core lives in RetroArch's private storage - unreadable from other
-            // apps, so existence can't be checked here; RetroArch validates it
-            val corePath = retroarchCorePath()
-            if (corePath != null)
-                appendLine("Core: $corePath (not verifiable from this app)")
-            else
-                appendLine("Core: RETROARCH NOT INSTALLED (${options.retroarchPkg})")
+            appendLine("ROMs: $ROMS_DIR -> ${if (File(ROMS_DIR).isDirectory) "found" else "MISSING"}")
+            if (consoles.consoles.isEmpty()) appendLine("Consoles: none added")
+            for (console in consoles.consoles) {
+                val type = console.type ?: continue
+                // Core lives in RetroArch's private storage - unreadable from
+                // other apps, so existence can't be checked here; RetroArch
+                // validates it
+                val corePath = retroarchCorePath(console)
+                    ?: "RETROARCH NOT INSTALLED (${console.retroarchPkg})"
+                appendLine("${type.name}: ${listGames(type).size} games, $corePath")
+            }
             appendLine()
             appendLine("Trigger: AI Service hotkey, gamepad button $AI_TRIGGER_PAD_BTN (Back).")
         }
     }
 
-    private fun launchGame(romPath: String) {
+    private fun launchGame(typeId: String, romPath: String) {
+        val console = consoles.find(typeId) ?: return
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Grant overlay permission first", Toast.LENGTH_LONG).show()
             requestOverlayPermission()
@@ -247,7 +360,7 @@ class MainActivity : AppCompatActivity() {
         startForegroundService(overlayIntent)
 
         // Small delay to let service create window, then launch RetroArch
-        mainHandler.postDelayed({ launchRetroarch(romPath) }, 300)
+        mainHandler.postDelayed({ launchRetroarch(console, romPath) }, 300)
     }
 
     private fun ensureConfig() {
@@ -266,21 +379,25 @@ class MainActivity : AppCompatActivity() {
         file.writeText(text)
     }
 
-    private fun launchRetroarch(romPath: String) {
+    private fun launchRetroarch(console: Console, romPath: String) {
         val romFile = File(romPath)
         if (!romFile.exists()) {
             Toast.makeText(this, "ROM not found: $romPath", Toast.LENGTH_LONG).show()
             return
         }
-        val corePath = retroarchCorePath()
+        val corePath = retroarchCorePath(console)
         if (corePath == null) {
-            Toast.makeText(this, "RetroArch (${options.retroarchPkg}) is not installed", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                "RetroArch (${console.retroarchPkg}) is not installed",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
 
         val intent = Intent(Intent.ACTION_MAIN).apply {
             component = ComponentName(
-                options.retroarchPkg,
+                console.retroarchPkg,
                 "com.retroarch.browser.retroactivity.RetroActivityFuture"
             )
             putExtra("ROM", romPath)
