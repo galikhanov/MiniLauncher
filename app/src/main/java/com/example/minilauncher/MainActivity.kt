@@ -30,18 +30,24 @@ import java.io.File
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        // Config we generate, in our own shared-storage folder: writable by us,
-        // readable by RetroArch (our Android/data would be unreadable to it).
-        // Root derived, not hardcoded - it differs per Android user profile.
+        // Our folder in shared storage: writable by us, readable by RetroArch
+        // (our Android/data would be unreadable to it). Root derived, not
+        // hardcoded - it differs per Android user profile. Not just where the
+        // config lives, but where RetroArch looks for a core's automatic shader
+        // preset, so the two have to stay together (ShaderPresets, doc §8.1).
+        val LAUNCHER_DIR: String
+            get() = "${Environment.getExternalStorageDirectory()}/MiniLauncher"
+
         val CONFIG_PATH: String
-            get() = "${Environment.getExternalStorageDirectory()}/MiniLauncher/retroarch.cfg"
+            get() = "$LAUNCHER_DIR/retroarch.cfg"
     }
 
     // The generated config in full - writeConfig() puts these lines and nothing
     // else in CONFIG_PATH (doc §4, §5.1, §8). Built per launch rather than
-    // once: the menu button is an option and the scaling belongs to the
-    // console, so both can differ between two games.
+    // once: the menu button is an option and the scaling and shader belong to
+    // the console, so all three can differ between two games.
     private fun requiredConfig(console: Console): Map<String, String> = buildMap {
+        val dataDir = retroarchDataDir(console)
         put("network_cmd_enable", "true")
         put("network_cmd_port", NciClient.PORT.toString())
         put("config_save_on_exit", "false")
@@ -64,7 +70,7 @@ class MainActivity : AppCompatActivity() {
         // switches on the touch overlay and moves saves into RetroArch's
         // private storage. Naming the one directory leaves the rest empty,
         // which is what they were (doc §4).
-        retroarchDataDir(console)?.let { put("joypad_autoconfig_dir", "$it/autoconfig") }
+        dataDir?.let { put("joypad_autoconfig_dir", "$it/autoconfig") }
         // Defaults to true on mobile (config_overlay_enable_default), so the
         // only thing keeping the on-screen gamepad off a device with real
         // buttons is the overlay dir resolving to nothing. Say it rather than
@@ -74,6 +80,10 @@ class MainActivity : AppCompatActivity() {
         // profile binds the triggers as axes (doc §4.2)
         put("input_menu_toggle_gamepad_combo", "6")
         putAll(console.scaling.config)
+        // No shader path here - video_shader is ignored at load, and the folder
+        // the preset goes in is this file's own (doc §8.1). All the config
+        // carries is the pair of switches that turn the lookup on.
+        putAll(console.shader.config())
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -277,8 +287,9 @@ class MainActivity : AppCompatActivity() {
                     Console(
                         typeId = type.id,
                         retroarchPkg = ConsoleStore.DEFAULT_RETROARCH_PKG,
-                        core = type.cores.first(),
+                        core = type.cores.first().file,
                         scaling = ConsoleStore.DEFAULT_SCALING,
+                        shader = ConsoleStore.DEFAULT_SHADER,
                         romsDir = "",
                     )
                 )
@@ -309,7 +320,9 @@ class MainActivity : AppCompatActivity() {
                     "RetroArch has to have it installed.",
                 value = console.core,
                 onCycle = { delta ->
-                    update(consoleId) { it.copy(core = type.cores.cycledFrom(it.core, delta)) }
+                    update(consoleId) {
+                        it.copy(core = type.cores.map { core -> core.file }.cycledFrom(it.core, delta))
+                    }
                 },
             ),
             OptionEntry(
@@ -319,6 +332,16 @@ class MainActivity : AppCompatActivity() {
                 onCycle = { delta ->
                     update(consoleId) {
                         it.copy(scaling = Scaling.entries.cycledFrom(it.scaling, delta))
+                    }
+                },
+            ),
+            OptionEntry(
+                label = "Shader",
+                description = "Filter the picture is drawn through. ${console.shader.help}",
+                value = console.shader.label,
+                onCycle = { delta ->
+                    update(consoleId) {
+                        it.copy(shader = Shader.entries.cycledFrom(it.shader, delta))
                     }
                 },
             ),
@@ -404,6 +427,7 @@ class MainActivity : AppCompatActivity() {
     private fun retroarchCorePath(dataDir: String, console: Console) =
         "$dataDir/cores/${console.core}_libretro_android.so"
 
+
     // Rescans on every open, so newly copied ROMs appear without an app
     // restart. Finds nothing without All Files Access on stock Android 11+,
     // which is what the home screen's storage row grants (doc §8).
@@ -479,6 +503,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         writeConfig(console)
+        // The shader, which the config can only switch on and not name (doc §8.1)
+        ShaderPresets.write(
+            configDir = LAUNCHER_DIR,
+            dataDir = retroarchDataDir(console),
+            core = console.type?.core(console.core),
+            preset = console.shader.preset,
+        )
 
         // Start overlay service so the window and the AI service HTTP server
         // are ready before RetroArch comes up

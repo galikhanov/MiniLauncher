@@ -351,6 +351,12 @@ private fun ConsoleOptionsPreview() {
                 value = "Overscan",
             ),
             OptionEntry(
+                label = "Shader",
+                description = "Filter the picture is drawn through. " +
+                    "CRT Rich is that same tube drawn carefully, and costs more to draw.",
+                value = "CRT Rich",
+            ),
+            OptionEntry(
                 label = "ROM Folder",
                 description = "Folder scanned for Nintendo 64 games. " +
                     "A opens the system folder picker.",
