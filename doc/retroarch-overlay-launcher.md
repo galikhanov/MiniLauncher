@@ -87,8 +87,8 @@ this design was verified against). Anything offered there must also be listed in
 manifest's `<queries>` block, or the core-path lookup below reports RetroArch as not
 installed.
 
-String extras: `ROM`, `LIBRETRO`, `CONFIGFILE` (plus optional `IME`, `DATADIR`, `SDCARD`,
-`EXTERNAL`). As implemented in `MainActivity.launchRetroarch()`:
+String extras: `ROM`, `LIBRETRO`, `CONFIGFILE` (plus optional `IME`, `SDCARD`, `EXTERNAL`).
+As implemented in `MainActivity.launchRetroarch()`:
 
 ```kotlin
 Intent(Intent.ACTION_MAIN).apply {
@@ -101,6 +101,73 @@ Intent(Intent.ACTION_MAIN).apply {
     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
 }
 ```
+
+### 4.1 Why `DATADIR` is deliberately not passed
+
+Launching `RetroActivityFuture` directly skips `MainMenuActivity`, which is where stock
+RetroArch would otherwise settle its paths. `DATADIR` is what is left to anchor them:
+`frontend_unix_get_env()` in `frontend/drivers/platform_unix.c` reads it into `app_dir` and
+derives *every* Android default directory inside one `if (*app_dir)` block —
+`DEFAULT_DIR_AUTOCONFIG`, `DEFAULT_DIR_OVERLAY`, `DEFAULT_DIR_CORE_INFO`,
+`DEFAULT_DIR_ASSETS`, the system/BIOS dir, the save and state dirs, and the rest. Omit it and
+they are all empty strings.
+
+That block is all-or-nothing, which is why the extra is not passed (*verified on-device*).
+Passing it to get one directory brings the others along, and two of them change the launcher's
+behaviour outright:
+
+- **The touch overlay appears over the game.** With `DEFAULT_DIR_OVERLAY` populated,
+  RetroArch's default `input_overlay` path resolves and the on-screen gamepad draws itself
+  across the picture — on a device with real buttons, and over a design whose whole point is
+  that RetroArch's own UI never shows.
+- **Saves move into RetroArch's private storage** — `<dataDir>/saves` and `<dataDir>/states`
+  instead of beside the content, where neither the user nor this launcher can read them, and
+  saves written before the change stop being found.
+
+So the launcher names the one directory it needs in the generated config instead
+(`joypad_autoconfig_dir`, §8), and everything else stays at the empty default it always had.
+The general rule, the same one §8 states for config keys: prefer naming the single thing
+wanted over flipping a switch that sets a hundred at once.
+
+### 4.2 What the autoconfig directory buys
+
+Empty means no controller profile is ever scanned, so RetroArch falls back to its generic
+Android keycode binds. Symptoms, all visible under Settings → Input → RetroPad Binds →
+Port 1 Controls:
+
+- Device Index shows the raw Android device name (`Retroid Pocket Controller`) rather than
+  the profile's `input_device_display_name` (`Retroid Pocket 5`).
+- Binds read `Button 96` / `Button 97` rather than named buttons.
+- **A and B are inverted**, in the menu and in the core alike — the generic fallback maps
+  keycode 96 → RetroPad B and 97 → RetroPad A, while `android/Retroid_Pocket_5.cfg` in
+  libretro's `retroarch-joypad-autoconfig` binds `input_a_btn = 96` / `input_b_btn = 97`.
+  Correcting for the Retroid's button labelling is the whole reason that profile exists, so
+  losing it inverts exactly those two. Nothing to do with `menu_swap_ok_cancel_buttons`.
+
+Confirming it is working: RetroArch posts `<profile> configured in port 1` on screen, and
+with `log_to_file`/`log_verbosity` on (§8) the log gains the matching `[Autoconf]` line. Both
+only appear once the pad has sent its first event — Android enumerates it lazily — so a log or
+a screenshot taken before any button press shows nothing either way, and proves nothing. The
+failed case announces itself too: `<device> (<vid>/<pid>) not configured, using fallback`.
+
+**A loaded profile is why the debug combo is L1+R1 and not L2+R2** (*verified on-device, by
+launching with and without the directory set and injecting the same events both times: the
+fallback opens the menu on L2+R2, the profile does not*). The profile binds the triggers as
+**axes** — `input_l2_axis = "+8"`, `input_r2_axis = "+9"` — where the generic fallback bound
+them to the digital keycodes 104/105, and `input_driver_toggle_button_combo` tests digital
+buttons (`BIT256_GET_PTR(p_input, RETRO_DEVICE_ID_JOYPAD_L2)`). So an axis-bound trigger never
+satisfies it. This is a property of the profile rather than of how the directory is reached —
+nothing about naming the directory in the config avoids it.
+
+`INPUT_COMBO_L_R` (`6`) is used instead, on `input_l_btn`/`input_r_btn`, which the profile
+binds digitally as 102/103. `2` (L3+R3, digital as 106/107) would serve equally. The enum is
+`input_combo_type` in `input/input_defines.h`; the values are positional, so read them there
+rather than trusting a list. The other way out, unused, is pinning
+`input_player1_l2_btn`/`input_player1_r2_btn` to override the profile's axis binds.
+
+The wider point, since it will recur: **a loaded profile can rebind anything**, so a config key
+naming a *button* is only as stable as the profile behind it. Keys that pick a physical button
+belong on ones the profile binds digitally.
 
 **Core path resolution.** `LIBRETRO` must be an **absolute path** to the core `.so` (since
 the 2025-01-17 nightly; a bare filename no longer resolves). Cores live in RetroArch's
@@ -316,7 +383,9 @@ this order, and nothing else. Anything else the file held is gone, hand-edits in
 | `ai_service_mode` | `0` | image mode; default is 1 (speech), which happens to behave the same for `{}` responses but would turn the next press into "stop audio" if a response ever started audio |
 | `input_ai_service` | `nul` | keyboard bind explicitly unbound |
 | `input_ai_service_btn` | the Menu Button option's keycode, `4` (Back) by default | the button that opens the overlay (§5) |
-| `input_menu_toggle_gamepad_combo` | `10` (L2+R2) | **debug only** — escape hatch into RetroArch's real menu; remove for release |
+| `joypad_autoconfig_dir` | `<RetroArch dataDir>/autoconfig` | the controller profiles, which the launch would otherwise leave unfound — see §4.1 for why this is named here rather than obtained by passing `DATADIR`. Omitted if RetroArch is not installed, since the path is its `dataDir` |
+| `input_overlay_enable` | `false` | the on-screen touch gamepad, which `config_overlay_enable_default()` turns **on** for any `RARCH_MOBILE` build. It stays invisible only because the overlay dir resolves to nothing (§4.1), and both come from the same block — so it is named here rather than left to that. Not `menu_show_overlays`, which only hides the Quick Menu's overlay submenu and draws nothing either way |
+| `input_menu_toggle_gamepad_combo` | `6` (L1+R1) | **debug only** — escape hatch into RetroArch's real menu; remove for release. L1+R1 rather than L2+R2 because the loaded pad profile binds the triggers as axes and the combo tests digital buttons (§4.2) |
 | `video_force_aspect` | per Scaling | `false` is what makes Fill stretch (the viewport becomes the whole window); `true` for the other three — integer scaling needs it to tie the two axes together |
 | `aspect_ratio_index` | `22` = `ASPECT_RATIO_CORE` | pins "keeps its shape" to the shape the core reports; RetroArch's own default for this one is platform-dependent |
 | `video_scale_integer` | per Scaling | `true` for Integer and Overscan |
@@ -348,6 +417,15 @@ Reference for all available keys: the annotated example config —
 <https://github.com/libretro/RetroArch/blob/master/retroarch.cfg> — though it lags the
 source; it documents neither `video_scale_integer_scaling` nor the aspect-ratio indices
 past 23.
+
+**Save directories are unpinned, and that is deliberate for now.** `savefile_directory` and
+`savestate_directory` are absent from the table above, so they take their defaults — which,
+with `DATADIR` not passed (§4.1), are empty, and an empty save dir means beside the content:
+`<roms>/<core>/<game>.srm`. That is where saves already live, so there is nothing to migrate.
+Worth knowing before pinning them anyway: an empty string does **not** express "beside the
+content" (*verified* — RetroArch ignores it and the default wins), so the day these are
+written they need a real path, which is a reason to wait for per-console ROM folders and a
+per-console path to point at.
 
 **Storage permission caveat (verified on-device):** direct `File` writes to shared storage
 are supposed to require All Files Access (`MANAGE_EXTERNAL_STORAGE`) on stock Android 11+.

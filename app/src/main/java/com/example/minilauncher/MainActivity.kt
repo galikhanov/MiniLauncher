@@ -61,7 +61,22 @@ class MainActivity : AppCompatActivity() {
         put("ai_service_mode", "0")
         put("input_ai_service", "nul") // clear stale keyboard bind from earlier builds
         put("input_ai_service_btn", options.menuButton.padButton.toString())
-        put("input_menu_toggle_gamepad_combo", "10") // L2 + R2
+        // Without this no pad profile is scanned and the generic keycode
+        // fallback inverts A/B on this hardware. RetroArch would otherwise
+        // derive it from the DATADIR intent extra - not passed, because that
+        // extra anchors *every* Android default directory at once, which also
+        // switches on the touch overlay and moves saves into RetroArch's
+        // private storage. Naming the one directory leaves the rest empty,
+        // which is what they were (doc §4).
+        retroarchDataDir(console)?.let { put("joypad_autoconfig_dir", "$it/autoconfig") }
+        // Defaults to true on mobile (config_overlay_enable_default), so the
+        // only thing keeping the on-screen gamepad off a device with real
+        // buttons is the overlay dir resolving to nothing. Say it rather than
+        // lean on that - the two are set from the same block (doc §4.1).
+        put("input_overlay_enable", "false")
+        // L1 + R1, not L2 + R2: the combo tests digital buttons, and the pad
+        // profile binds the triggers as axes (doc §4.2)
+        put("input_menu_toggle_gamepad_combo", "6")
         putAll(console.scaling.config)
     }
 
@@ -312,18 +327,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     // RetroArch's data dir as the system knows it (e.g. /data/user/0/<pkg>),
-    // instead of assuming the primary-user path. Null if not installed.
-    // The catalogue stores bare libretro ids (Daijishou's convention); Android
-    // cores are <id>_libretro_android.so, and LIBRETRO must be an absolute path
-    // since the 2025-01-17 nightly.
-    private fun retroarchCorePath(console: Console): String? =
+    // instead of assuming the primary-user path. Null if not installed, which
+    // doubles as the "is RetroArch there" check.
+    private fun retroarchDataDir(console: Console): String? =
         try {
             @Suppress("DEPRECATION")
-            val dataDir = packageManager.getApplicationInfo(console.retroarchPkg, 0).dataDir
-            "$dataDir/cores/${console.core}_libretro_android.so"
+            packageManager.getApplicationInfo(console.retroarchPkg, 0).dataDir
         } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
             null
         }
+
+    // The catalogue stores bare libretro ids (Daijishou's convention); Android
+    // cores are <id>_libretro_android.so, and LIBRETRO must be an absolute path
+    // since the 2025-01-17 nightly.
+    private fun retroarchCorePath(dataDir: String, console: Console) =
+        "$dataDir/cores/${console.core}_libretro_android.so"
 
     // Rescans on every open, so newly copied ROMs appear without an app
     // restart. Reading shared storage permission-free is the same lenient-
@@ -369,7 +387,7 @@ class MainActivity : AppCompatActivity() {
                 // Core lives in RetroArch's private storage - unreadable from
                 // other apps, so existence can't be checked here; RetroArch
                 // validates it
-                val corePath = retroarchCorePath(console)
+                val corePath = retroarchDataDir(console)?.let { retroarchCorePath(it, console) }
                     ?: "RETROARCH NOT INSTALLED (${console.retroarchPkg})"
                 appendLine("${type.name}: ${listGames(type).size} games, $corePath")
             }
@@ -420,8 +438,8 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "ROM not found: $romPath", Toast.LENGTH_LONG).show()
             return
         }
-        val corePath = retroarchCorePath(console)
-        if (corePath == null) {
+        val dataDir = retroarchDataDir(console)
+        if (dataDir == null) {
             Toast.makeText(
                 this,
                 "RetroArch (${console.retroarchPkg}) is not installed",
@@ -436,7 +454,7 @@ class MainActivity : AppCompatActivity() {
                 "com.retroarch.browser.retroactivity.RetroActivityFuture"
             )
             putExtra("ROM", romPath)
-            putExtra("LIBRETRO", corePath)
+            putExtra("LIBRETRO", retroarchCorePath(dataDir, console))
             putExtra("CONFIGFILE", CONFIG_PATH)
             putExtra("IME", "com.android.inputmethod.latin/.LatinIME")
             addCategory(Intent.CATEGORY_LAUNCHER)
