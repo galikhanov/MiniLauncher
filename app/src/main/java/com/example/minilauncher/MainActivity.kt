@@ -1,9 +1,12 @@
 package com.example.minilauncher
 
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -11,6 +14,7 @@ import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -29,16 +33,8 @@ class MainActivity : AppCompatActivity() {
         // Config we generate, in our own shared-storage folder: writable by us,
         // readable by RetroArch (our Android/data would be unreadable to it).
         // Root derived, not hardcoded - it differs per Android user profile.
-        // NOTE: permission-free shared-storage writes are a lenient-firmware
-        // behaviour (Retroid); stock Android 11+ needs All Files Access, which
-        // the ROM browser will require anyway (doc §8).
         val CONFIG_PATH: String
-            get() = "${android.os.Environment.getExternalStorageDirectory()}/MiniLauncher/retroarch.cfg"
-
-        // HARDCODED for the prototype - edit to match device. Every console
-        // scans this one folder until per-console folders land, so a console
-        // lists only the files whose extension its type accepts.
-        const val ROMS_DIR = "/storage/emulated/0/ROMs/gba"
+            get() = "${Environment.getExternalStorageDirectory()}/MiniLauncher/retroarch.cfg"
     }
 
     // The generated config in full - writeConfig() puts these lines and nothing
@@ -128,11 +124,27 @@ class MainActivity : AppCompatActivity() {
          */
         class ConsoleOptions(
             val consoleId: String,
-            override val parent: Screen? = null,
+            /**
+             * A var, unlike every other screen's: a folder pick makes the game
+             * list this form was opened from stale, and replacing that list
+             * here leaves the form itself - and the row focus in it - alone.
+             * Read from back() only, never in composition, so it needs no
+             * snapshot state.
+             */
+            override var parent: Screen? = null,
         ) : Screen
     }
 
     private var screen by mutableStateOf<Screen>(Screen.Home)
+
+    // Registered at construction: an activity's result launchers have to exist
+    // before it reaches STARTED.
+    private val romsDirPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::onRomsDirPicked)
+
+    // Which console the open picker is for - the picker brings back a folder
+    // and nothing else.
+    private var pickingRomsDirFor: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -229,6 +241,7 @@ class MainActivity : AppCompatActivity() {
             console.type?.let { type -> MenuEntry(type.name) { openGameList(console) } }
         } + listOf(
             MenuEntry("Grant Overlay Permission") { requestOverlayPermission() },
+            MenuEntry("Grant Storage Permission") { requestStoragePermission() },
             MenuEntry("Check Status") { showStatus() },
         )
 
@@ -266,6 +279,7 @@ class MainActivity : AppCompatActivity() {
                         retroarchPkg = ConsoleStore.DEFAULT_RETROARCH_PKG,
                         core = type.cores.first(),
                         scaling = ConsoleStore.DEFAULT_SCALING,
+                        romsDir = "",
                     )
                 )
                 screen = Screen.ConsoleOptions(type.id)
@@ -309,6 +323,16 @@ class MainActivity : AppCompatActivity() {
                 },
             ),
             OptionEntry(
+                label = "ROM Folder",
+                description = "Folder scanned for ${type.name} games. " +
+                    "A opens the system folder picker.",
+                // The one row that shows a value without stepping it: there is
+                // no list of folders to walk, so A hands the choice to the
+                // picker and the row only reports what came back
+                value = console.romsDir.ifEmpty { "Not set" },
+                onSelect = { pickRomsDir(consoleId) },
+            ),
+            OptionEntry(
                 label = "Remove Console",
                 description = "Drops ${type.name} from the home screen. ROM files are left alone.",
                 onSelect = {
@@ -324,6 +348,43 @@ class MainActivity : AppCompatActivity() {
     private fun update(consoleId: String, change: (Console) -> Console) {
         val console = consoles.find(consoleId) ?: return
         consoles.save(change(console))
+    }
+
+    private fun pickRomsDir(consoleId: String) {
+        pickingRomsDirFor = consoleId
+        // Opened at the picker's own last place rather than the console's
+        // current folder: what is stored is a path, and an initial folder is
+        // named by the tree uri we deliberately do not keep (RomFolder.kt)
+        romsDirPicker.launch(null)
+    }
+
+    private fun onRomsDirPicked(tree: Uri?) {
+        val consoleId = pickingRomsDirFor ?: return
+        pickingRomsDirFor = null
+        if (tree == null) return // cancelled
+        val path = romFolderPath(tree)
+        if (path == null) {
+            // Two lines is all a toast gets; longer than that and the system
+            // clips the end off
+            Toast.makeText(
+                this,
+                "That folder has no path - pick one under Internal storage or the SD card",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        update(consoleId) { it.copy(romsDir = path) }
+        refreshParentGameList(consoleId)
+    }
+
+    // A game list is scanned when it opens, so the one this form was opened
+    // from holds what the folder before it held. Replacing the form's parent
+    // rather than the form is what keeps the focus on the row just used.
+    private fun refreshParentGameList(consoleId: String) {
+        val current = screen
+        if (current !is Screen.ConsoleOptions || current.parent !is Screen.Menu) return
+        val console = consoles.find(consoleId) ?: return
+        current.parent = gameListScreen(console) ?: return
     }
 
     // RetroArch's data dir as the system knows it (e.g. /data/user/0/<pkg>),
@@ -344,28 +405,39 @@ class MainActivity : AppCompatActivity() {
         "$dataDir/cores/${console.core}_libretro_android.so"
 
     // Rescans on every open, so newly copied ROMs appear without an app
-    // restart. Reading shared storage permission-free is the same lenient-
-    // firmware behaviour the config write relies on (doc §8).
-    private fun listGames(type: ConsoleType): List<File> =
-        File(ROMS_DIR).listFiles()
+    // restart. Finds nothing without All Files Access on stock Android 11+,
+    // which is what the home screen's storage row grants (doc §8).
+    private fun listGames(console: Console): List<File> {
+        val extensions = console.type?.extensions ?: return emptyList()
+        if (console.romsDir.isEmpty()) return emptyList()
+        return File(console.romsDir).listFiles()
             .orEmpty()
             .filter {
-                it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in type.extensions
+                it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in extensions
             }
             .sortedBy { it.name.lowercase() }
+    }
 
-    private fun openGameList(console: Console) {
-        val type = console.type ?: return
+    private fun gameListScreen(console: Console): Screen.Menu? {
+        val type = console.type ?: return null
         val typeId = console.typeId
-        screen = Screen.Menu(
+        return Screen.Menu(
             title = type.name,
-            entries = listGames(type).map { rom ->
+            entries = listGames(console).map { rom ->
                 MenuEntry(rom.nameWithoutExtension) { launchGame(typeId, rom.absolutePath) }
             },
             hints = listOf("B" to "BACK", "SELECT" to "OPTIONS", "A" to "PLAY"),
-            emptyText = if (File(ROMS_DIR).isDirectory) "No games found" else "Folder not found: $ROMS_DIR",
+            emptyText = when {
+                console.romsDir.isEmpty() -> "No ROM folder set - SELECT to pick one"
+                !File(console.romsDir).isDirectory -> "Folder not found: ${console.romsDir}"
+                else -> "No games found"
+            },
             consoleId = typeId,
         )
+    }
+
+    private fun openGameList(console: Console) {
+        screen = gameListScreen(console) ?: return
     }
 
     // Status is debug info - kept off the MinUI-style screen, shown on demand
@@ -379,8 +451,8 @@ class MainActivity : AppCompatActivity() {
 
         return buildString {
             appendLine("Overlay permission: ${if (overlayOk) "OK" else "MISSING"}")
+            appendLine("Storage permission: ${if (hasStoragePermission()) "OK" else "MISSING"}")
             appendLine("Config: $CONFIG_PATH -> ${if (configExists) "exists" else "MISSING (will create)"}")
-            appendLine("ROMs: $ROMS_DIR -> ${if (File(ROMS_DIR).isDirectory) "found" else "MISSING"}")
             if (consoles.consoles.isEmpty()) appendLine("Consoles: none added")
             for (console in consoles.consoles) {
                 val type = console.type ?: continue
@@ -389,7 +461,8 @@ class MainActivity : AppCompatActivity() {
                 // validates it
                 val corePath = retroarchDataDir(console)?.let { retroarchCorePath(it, console) }
                     ?: "RETROARCH NOT INSTALLED (${console.retroarchPkg})"
-                appendLine("${type.name}: ${listGames(type).size} games, $corePath")
+                val folder = console.romsDir.ifEmpty { "no folder set" }
+                appendLine("${type.name}: ${listGames(console).size} games in $folder, $corePath")
             }
             appendLine()
             val button = options.menuButton
@@ -478,4 +551,32 @@ class MainActivity : AppCompatActivity() {
         )
         startActivity(intent)
     }
+
+    // All Files Access, which is what reading arbitrary ROM folders (and
+    // writing the config) takes on stock Android 11+ - the target handheld's
+    // firmware happens not to enforce it, but nothing else does (doc §8).
+    private fun requestStoragePermission() {
+        if (hasStoragePermission()) {
+            Toast.makeText(this, "Storage permission already granted", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Not a runtime permission dialog: this one is granted on a settings
+        // screen. Builds without the per-app screen get the list of every app
+        // that asks for it.
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (e: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        }
+    }
+
+    // Below Android 11 the legacy storage model applies and the scan needs no
+    // grant of its own.
+    private fun hasStoragePermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
 }

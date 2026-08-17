@@ -12,8 +12,9 @@ import org.json.JSONObject
  *
  * A console is a ConsoleType from the generated catalogue (ConsoleTypes.kt)
  * plus the choices that catalogue cannot make: which RetroArch build to launch
- * into, which of the type's cores to run, and how that core's picture is fitted
- * to the screen. The list is Compose state as well as a SharedPreferences entry:
+ * into, which of the type's cores to run, how that core's picture is fitted to
+ * the screen, and where its games are kept. The list is Compose state as well
+ * as a SharedPreferences entry:
  * reading it inside composition makes the home screen redraw when a console is
  * added or removed, writing it persists the list for the next launch.
  */
@@ -87,6 +88,11 @@ data class Console(
     val retroarchPkg: String,
     val core: String,
     val scaling: Scaling,
+    /**
+     * Folder scanned for this console's games, empty until one is picked -
+     * there is no folder that is right by default, so a new console has none.
+     */
+    val romsDir: String,
 ) {
     /** Null once a regenerated catalogue no longer carries the stored type. */
     val type: ConsoleType?
@@ -102,6 +108,7 @@ class ConsoleStore(context: Context) {
         private const val FIELD_PKG = "pkg"
         private const val FIELD_CORE = "core"
         private const val FIELD_SCALING = "scaling"
+        private const val FIELD_ROMS_DIR = "roms"
 
         // The RetroArch builds we can launch into, keyed by the label the
         // console form shows - the package names themselves are too long for a
@@ -172,6 +179,9 @@ class ConsoleStore(context: Context) {
                     .takeIf { it in type.cores } ?: type.cores.first(),
                 scaling = Scaling.entries.find { it.name == entry.optString(FIELD_SCALING) }
                     ?: DEFAULT_SCALING,
+                // Empty on an entry written before the field existed, which is
+                // the same state as a console whose folder is yet to be picked
+                romsDir = entry.optString(FIELD_ROMS_DIR),
             )
         }
     }
@@ -185,6 +195,7 @@ class ConsoleStore(context: Context) {
                     .put(FIELD_PKG, console.retroarchPkg)
                     .put(FIELD_CORE, console.core)
                     .put(FIELD_SCALING, console.scaling.name)
+                    .put(FIELD_ROMS_DIR, console.romsDir)
             )
         }
         prefs.edit { putString(KEY_CONSOLES, array.toString()) }

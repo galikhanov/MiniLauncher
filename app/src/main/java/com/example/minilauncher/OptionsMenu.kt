@@ -48,8 +48,9 @@ import kotlin.math.roundToInt
  * way a game list does; a short one gathers around the middle of the screen.
  * Navigation is that same shared focus model - the focused row is the
  * highlighted one. Rows here take D-pad left/right as well, stepping through
- * the option's values; A steps forward too, via the row's clickable, except on
- * an action row, where it runs the row's [OptionEntry.onSelect].
+ * the option's values; A steps forward too, via the row's clickable, unless the
+ * row names an [OptionEntry.onSelect] - which is what A runs instead, on the
+ * action rows and on a row whose value is set somewhere else entirely.
  */
 
 /**
@@ -69,7 +70,11 @@ data class OptionEntry(
     val value: String? = null,
     /** Steps the value by +1/-1 positions; unused on valueless rows. */
     val onCycle: (delta: Int) -> Unit = {},
-    /** What A does on an action row - the rows that have no value to step. */
+    /**
+     * What A runs in place of stepping: an action row's whole purpose, and how
+     * a row whose value is no list to walk through - the ROM folder, which a
+     * system picker sets - opens the thing that does set it.
+     */
     val onSelect: (() -> Unit)? = null,
     /** As [MenuEntry.enabled]: dimmed, and stepped over by the D-pad. */
     val enabled: Boolean = true,
@@ -320,8 +325,9 @@ private fun ConsolePickerPreview() {
     )
 }
 
-// Previewed with the longest core id an N64 row can be set to, so how close a
-// real value comes to running out of room is visible without a device
+// Previewed with the longest core id an N64 row can be set to and a ROM folder
+// deep enough to overrun its column, so how close a real value comes to running
+// out of room - and what happens past it - is visible without a device
 @Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 private fun ConsoleOptionsPreview() {
@@ -343,6 +349,13 @@ private fun ConsoleOptionsPreview() {
                 description = "How the picture is fitted to the screen. " +
                     "Overscan scales by whole pixels too, one step past them.",
                 value = "Overscan",
+            ),
+            OptionEntry(
+                label = "ROM Folder",
+                description = "Folder scanned for Nintendo 64 games. " +
+                    "A opens the system folder picker.",
+                value = "/storage/emulated/0/ROMs/Nintendo 64",
+                onSelect = {},
             ),
             OptionEntry(
                 label = "Remove Console",

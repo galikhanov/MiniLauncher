@@ -30,7 +30,7 @@ One APK, three loosely coupled pieces:
 
 | Component | Role | Permission needed |
 |---|---|---|
-| `MainActivity` | Generates the RetroArch config, fires the launch intent (later: ROM browser) | storage (see §8 caveat) |
+| `MainActivity` | Generates the RetroArch config, lists each console's ROM folder, fires the launch intent | `MANAGE_EXTERNAL_STORAGE` (see §8) |
 | `GameOverlayService` | Foreground service holding the menu window; owns the trigger server | `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE*`, `POST_NOTIFICATIONS` |
 | `AiServiceHttpServer` + `NciClient` | Trigger in (HTTP POST from RetroArch), commands out (UDP to RetroArch) | `INTERNET` |
 
@@ -424,18 +424,25 @@ with `DATADIR` not passed (§4.1), are empty, and an empty save dir means beside
 `<roms>/<core>/<game>.srm`. That is where saves already live, so there is nothing to migrate.
 Worth knowing before pinning them anyway: an empty string does **not** express "beside the
 content" (*verified* — RetroArch ignores it and the default wins), so the day these are
-written they need a real path, which is a reason to wait for per-console ROM folders and a
-per-console path to point at.
+written they need a real path. Each console now carries one (`Console.romsDir`), which is
+what that day was waiting for (§12).
 
-**Storage permission caveat (verified on-device):** direct `File` writes to shared storage
-are supposed to require All Files Access (`MANAGE_EXTERNAL_STORAGE`) on stock Android 11+.
-The PoC runs without any storage grant because handheld OEM firmware (Retroid, Android 14)
+**Storage permission (verified on-device):** direct `File` access to shared storage is
+supposed to require All Files Access (`MANAGE_EXTERNAL_STORAGE`) on stock Android 11+. The
+PoC ran without any storage grant, because handheld OEM firmware (Retroid, Android 14)
 doesn't enforce scoped storage at the FUSE layer — a uid-level write probe to
-`/storage/emulated/0` succeeds with no permission. Don't rely on this off-device: request
-All Files Access when the ROM browser lands (it needs arbitrary-path ROM reads anyway;
-sideloading means no store-policy friction). The launcher's own `Android/data` dir is *not*
-an alternative — RetroArch cannot read other apps' `Android/data`, even with its own All
-Files Access.
+`/storage/emulated/0` succeeds with no permission. That is not something to rely on off-
+device, so the launcher now declares the permission and asks for it from a home-screen row
+(All Files Access is granted on a settings screen, not by a runtime dialog; sideloading
+means no store-policy friction). Per-console ROM folders are what make it unavoidable: they
+are arbitrary paths, an SD card among them.
+
+Scoped storage alone cannot serve this app whatever the grant: the folder is picked through
+SAF (`ACTION_OPEN_DOCUMENT_TREE`), but the `content://` tree URI it returns is useless
+downstream — RetroArch's `ROM` extra is a filesystem path (§4). So the URI is translated to
+a path at pick time (`RomFolder.kt`) and only the path is kept. The launcher's own
+`Android/data` dir is *not* an alternative either — RetroArch cannot read other apps'
+`Android/data`, even with its own All Files Access.
 
 ---
 
@@ -513,14 +520,11 @@ RetroArch's long tail of shaders, overrides, and obscure cores.
 
 ## 12. Next steps
 
-- Set the save-state folder explicitly:
-  `savestate_directory = "/storage/emulated/0/RetroArch/states"` (or a MiniLauncher-owned
-  folder), so states live in a known, launcher-visible location.
+- Write `savefile_directory` / `savestate_directory` explicitly, now that there is a real
+  per-console path to point them at (`Console.romsDir`, §8) — states and saves in a known,
+  launcher-visible place rather than wherever the default leaves them.
 - Multi-slot save/load UI in the overlay (track the current slot in the app — nothing
   reports it back, §7.1).
 - Overlay gamepad-navigation polish (focus rings, D-pad traversal on real hardware).
-- Per-console ROM folders + All Files Access request (§8 caveat). The per-system core table
-  is in place (`ConsoleTypes.kt`); every console still scans the one hardcoded `ROMS_DIR`,
-  filtered by the console's own extensions.
 - Per-game config generation (the §7.2 "recommended split").
 - Remove the `input_menu_toggle_gamepad_combo` debug binding for release (§8).

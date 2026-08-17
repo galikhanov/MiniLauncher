@@ -8,8 +8,7 @@ MiniLauncher is an Android app (Kotlin + Jetpack Compose) that recreates a MinUI
 handheld experience on top of stock Play Store RetroArch: a minimal launcher starts ROMs in
 RetroArch, and one physical button mid-game opens a custom overlay menu (save/load/quit)
 without ever showing RetroArch's own UI. Target device: Retroid handheld, Android 14,
-RetroArch 1.22.2 (`com.retroarch.aarch64`). Currently a verified proof of concept with
-hardcoded ROM/core paths.
+RetroArch 1.22.2 (`com.retroarch.aarch64`). Currently a verified proof of concept.
 
 **Read [doc/retroarch-overlay-launcher.md](doc/retroarch-overlay-launcher.md) before
 changing anything that touches RetroArch integration.** It is the authoritative design
@@ -43,15 +42,23 @@ generated-config keys, restart it: `adb shell am force-stop com.retroarch.aarch6
 One APK, a handful of loosely coupled pieces (doc §2):
 
 - **[MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt)** —
-  launcher home screen (the added consoles, then the two debug rows), a console's game list
-  (scanned from the hardcoded `ROMS_DIR` folder, filtered by that console's extensions), the
+  launcher home screen (the added consoles, then the three debug rows), a console's game list
+  (scanned from that console's own ROM folder, filtered by its extensions), the
   options screen, the console picker and a console's own settings; generates the RetroArch
-  config file and fires the launch intent at `RetroActivityFuture`. Holds the prototype's
-  hardcoded `ROMS_DIR` constant and `requiredConfig(console)` — the generated config in
+  config file and fires the launch intent at `RetroActivityFuture`. Holds
+  `requiredConfig(console)` — the generated config in
   full, since `writeConfig()` rewrites the file from scratch on every launch rather than
   editing what is there (doc §8). Built per launch rather than once, because the menu button
   is an option and the scaling belongs to the console, so both can differ between two games. Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each one
   naming its `parent` so B leaves to where it came from.
+
+  The ROM folder is the one setting a picker sets rather than the form: its row hands A to
+  the system folder dialog (`ACTION_OPEN_DOCUMENT_TREE`), and `RomFolder.kt` turns what comes
+  back into a path. Since the list of games is built when a game list opens, a pick made from
+  that list's settings replaces the form's `parent` with a freshly scanned one — which is why
+  `Screen.ConsoleOptions.parent` is the one `var` among the screens. Reaching those folders at
+  all is what the home screen's storage row is for: All Files Access, requested rather than
+  assumed (doc §8).
 
   Adding a console *is* picking one: Options → Add Console opens the catalogue, and choosing
   a system saves it with the default build, core and scaling and drops straight into the same settings
@@ -68,8 +75,10 @@ One APK, a handful of loosely coupled pieces (doc §2):
   the user added: a catalogue entry plus the choices it cannot make — the RetroArch build
   (`RETROARCH_BUILDS`: `com.retroarch` / `com.retroarch.ra32` / `com.retroarch.aarch64`,
   shown as Universal/AArch32/AArch64 and kept in sync with the manifest's `<queries>`), the
-  core, and `Scaling` (Fit / Fill / Integer / Overscan), which is how the picture is fitted to
-  the screen and carries the RetroArch video keys that mode means (doc §8). Every mode names
+  core, `Scaling` (Fit / Fill / Integer / Overscan), which is how the picture is fitted to
+  the screen and carries the RetroArch video keys that mode means (doc §8), and `romsDir`,
+  the folder its games are scanned from — empty until picked, since no folder is right by
+  default, and empty is also what a console stored before the field existed reads as. Every mode names
   every key, including the ones whose value is the inactive one: a key left out is one handed
   to the RetroArch build's own default, which varies by platform and version.
   Compose state *and* a SharedPreferences entry, persisted as one JSON array.
@@ -83,6 +92,13 @@ One APK, a handful of loosely coupled pieces (doc §2):
   Android keycodes, because that is how RetroArch's Android joypad driver names buttons
   (doc §5). Same shape as `ConsoleStore`, and both stores read the one prefs file named by
   `LAUNCHER_PREFS`.
+- **[RomFolder.kt](app/src/main/java/com/example/minilauncher/RomFolder.kt)** — the one place
+  SAF appears: the system folder picker answers with a `content://` tree URI, and nothing
+  downstream can use one (the scan is `File.listFiles()`, RetroArch's `ROM` extra is a path),
+  so the URI is turned into a path the moment it is picked and only the path is stored. No
+  persistable URI permission is taken — reading the folder later is All Files Access's job.
+  A tree with no file behind it (Downloads, Drive, another app's provider) returns null and
+  the pick is refused.
 - **[GameOverlayService.kt](app/src/main/java/com/example/minilauncher/GameOverlayService.kt)** —
   foreground service owning the overlay window (`TYPE_APPLICATION_OVERLAY`, added hidden at
   launch) and the trigger HTTP server. Open/close only flips window focusability and
@@ -113,7 +129,8 @@ focused option instead of a hint bar. It serves the options screen, a console's 
 names say enough, so it passes no descriptions and that line stays blank (it still holds its
 space, so the table sits at the same height on every screen). A row's A normally steps its value, unless the
 row names an `onSelect` — which is what makes the action rows (Add Console, Remove Console,
-and every row of the catalogue) work. The table is `MenuBody(centred = true)`: a short list
+and every row of the catalogue) work, and what lets ROM Folder show a value it does not step:
+it has no list of folders to walk, so A opens the system picker instead. The table is `MenuBody(centred = true)`: a short list
 gathers around the middle of the screen, a long one scrolls exactly as a game list does. Its
 rows span the screen and carry `OptionTableInset` themselves rather than being inset as a
 block, which is what keeps the list measuring at the same width as every other screen's — the
