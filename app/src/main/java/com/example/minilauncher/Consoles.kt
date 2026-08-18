@@ -91,31 +91,25 @@ private fun videoKeys(forceAspect: Boolean, integer: Boolean, overscale: Boolean
  */
 enum class Shader(val label: String, val help: String, val preset: String?) {
     None("None", "None draws the core's own picture, unfiltered.", null),
-    Sharp(
-        "Sharp",
-        "Sharp keeps pixels square at sizes that do not divide evenly.",
-        "interpolation/sharp-bilinear.glslp",
+    LcdFast(
+        "LCD Fast",
+        "LCD Fast is the gaps between a handheld screen's pixels, drawn cheaply.",
+        "handheld/zfast-lcd.glslp",
     ),
-    Scanlines(
-        "Scanlines",
-        "Scanlines darkens every other line and leaves the rest alone.",
-        "scanlines/scanline.glslp",
+    LcdRich(
+        "LCD Rich",
+        "LCD Rich is that same grid with the panel's own colour, and costs more.",
+        "handheld/lcd-grid-v2.glslp",
     ),
-    Crt("CRT", "CRT is a tube's scanlines and glow, drawn cheaply.", "crt/zfast-crt.glslp"),
+    CrtFast(
+        "CRT Fast",
+        "CRT Fast is a tube's scanlines and grille, drawn cheaply.",
+        "crt/crt-aperture.glslp",
+    ),
     CrtRich(
         "CRT Rich",
         "CRT Rich is that same tube drawn carefully, and costs more to draw.",
-        "crt/crt-easymode.glslp",
-    ),
-    LcdGrid(
-        "LCD Grid",
-        "LCD Grid is the gaps between a handheld screen's pixels.",
-        "handheld/zfast-lcd.glslp",
-    ),
-    DotMatrix(
-        "Dot Matrix",
-        "Dot Matrix sets every pixel apart as its own dot.",
-        "handheld/dot.glslp",
+        "crt/crt-guest-dr-venom.glslp",
     ),
     ;
 

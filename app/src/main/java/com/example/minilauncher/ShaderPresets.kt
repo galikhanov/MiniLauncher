@@ -37,9 +37,10 @@ object ShaderPresets {
 
     /**
      * Writes the core-wide preset for [preset] - a path inside the bundled GLSL
-     * tree, e.g. `crt/zfast-crt.glslp` - into [configDir], the folder holding the
-     * generated config, and returns the file. Null when there is nothing to
-     * write: [preset] null for Shader.None, or RetroArch not installed.
+     * tree, e.g. `crt/crt-aperture.glslp` - into [configDir], the folder
+     * holding the generated config, and returns the file. Null when there is
+     * nothing to write: [preset] null for Shader.None, or RetroArch not
+     * installed.
      *
      * Any preset already there for this core is removed either way, so a console
      * set back to None stops being filtered instead of leaving one to be found.
