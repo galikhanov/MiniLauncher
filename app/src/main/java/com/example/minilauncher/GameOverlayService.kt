@@ -152,13 +152,13 @@ class GameOverlayService : Service() {
         Log.d(TAG, "overlay hidden")
     }
 
+    // QUIT and nothing more: RetroArch runs in its own task, so its exit
+    // returns the launcher to the front by itself. Bringing the launcher up
+    // here would cover RetroArch before the command is processed, and an
+    // exit that loses its window stalls until it is fronted again.
     private fun closeGame() {
         hide()
         NciClient.send("QUIT")
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        }
-        startActivity(launchIntent)
     }
 
     fun isOverlayShowing(): Boolean = isShowing

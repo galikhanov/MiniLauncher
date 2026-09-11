@@ -40,16 +40,24 @@ class MainActivity : AppCompatActivity() {
 
         val CONFIG_PATH: String
             get() = "$LAUNCHER_DIR/retroarch.cfg"
+
+        // Heads the launcher's block at the end of the config. RetroArch drops
+        // it on save, which is fine - the keys are found by name, not by it.
+        private const val CONFIG_MARKER = "# MiniLauncher"
     }
 
-    // The generated config in full - writeConfig() puts these lines and nothing
-    // else in CONFIG_PATH (doc §4, §5.1, §8). Built per launch rather than
-    // once: the menu button is an option and the scaling and shader belong to
-    // the console, so all three can differ between two games.
-    private fun requiredConfig(console: Console): Map<String, String> = buildMap {
-        val dataDir = retroarchDataDir(console)
+    // What the launcher needs from RetroArch and nothing else - the keys
+    // writeConfig() re-asserts in CONFIG_PATH on every launch (doc §4, §5.1,
+    // §8). Everything else in that file is RetroArch's own: "Save Current
+    // Configuration" in its menu writes the user's settings into the config
+    // it was launched with, which is this one. Built per launch rather than
+    // once because the menu button is an option.
+    private fun requiredConfig(): Map<String, String> = buildMap {
         put("network_cmd_enable", "true")
         put("network_cmd_port", NciClient.PORT.toString())
+        // Saving is the user's explicit act in RetroArch's menu, not a side
+        // effect of every QUIT: an exit that also rewrites a 3000-line file
+        // is a slower one, and the overlay's Close Game races it (doc §8).
         put("config_save_on_exit", "false")
         // QUIT otherwise needs a confirming second press (default-on).
         // confirm_quit is the current key; quit_press_twice its pre-rename
@@ -63,27 +71,16 @@ class MainActivity : AppCompatActivity() {
         put("ai_service_mode", "0")
         put("input_ai_service", "nul") // clear stale keyboard bind from earlier builds
         put("input_ai_service_btn", options.menuButton.padButton.toString())
-        // Without this no pad profile is scanned and the generic keycode
-        // fallback inverts A/B on this hardware. RetroArch would otherwise
-        // derive it from the DATADIR intent extra - not passed, because that
-        // extra anchors *every* Android default directory at once, which also
-        // switches on the touch overlay and moves saves into RetroArch's
-        // private storage. Naming the one directory leaves the rest empty,
-        // which is what they were (doc §4).
-        dataDir?.let { put("joypad_autoconfig_dir", "$it/autoconfig") }
-        // Defaults to true on mobile (config_overlay_enable_default), so the
-        // only thing keeping the on-screen gamepad off a device with real
-        // buttons is the overlay dir resolving to nothing. Say it rather than
-        // lean on that - the two are set from the same block (doc §4.1).
+        // Defaults to true on mobile (config_overlay_enable_default), and with
+        // DATADIR passed the overlay dir resolves, so this is the only thing
+        // keeping the on-screen gamepad off a device with real buttons
+        // (doc §4.1).
         put("input_overlay_enable", "false")
         // L1 + R1, not L2 + R2: the combo tests digital buttons, and the pad
         // profile binds the triggers as axes (doc §4.2)
         put("input_menu_toggle_gamepad_combo", "6")
-        putAll(console.scaling.config)
-        // No shader path here - video_shader is ignored at load, and the folder
-        // the preset goes in is this file's own (doc §8.1). All the config
-        // carries is the pair of switches that turn the lookup on.
-        putAll(console.shader.config())
+        // Scaling and Shader are not written: the picture is the user's to set
+        // in RetroArch, and a key here would override what they saved (doc §8).
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -502,14 +499,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        writeConfig(console)
-        // The shader, which the config can only switch on and not name (doc §8.1)
-        ShaderPresets.write(
-            configDir = LAUNCHER_DIR,
-            dataDir = retroarchDataDir(console),
-            core = console.type?.core(console.core),
-            preset = console.shader.preset,
-        )
+        writeConfig()
+        // No ShaderPresets.write() here: <core>/<core>.glslp beside the config
+        // is where RetroArch saves the core preset the user picks in its own
+        // menu, and writing ours would overwrite it (doc §8.1).
 
         // Start overlay service so the window and the AI service HTTP server
         // are ready before RetroArch comes up
@@ -520,19 +513,25 @@ class MainActivity : AppCompatActivity() {
         mainHandler.postDelayed({ launchRetroarch(console, romPath) }, 300)
     }
 
-    // The whole file, not an edit of the one already there: it is ours alone -
-    // RetroArch reads it and, with config_save_on_exit false, never writes it
-    // back - so there is nothing in it worth preserving. Writing it whole is
-    // what makes a launch depend only on the game being launched: a key left
-    // behind by the game before cannot outlive it, and neither can one this
-    // app has stopped writing (doc §8).
-    private fun writeConfig(console: Console) {
+    // Keeps what RetroArch saved and re-asserts our keys under it. Existing
+    // lines for those keys are dropped rather than merely appended over: on a
+    // duplicate key RetroArch takes the *first* occurrence, and its save
+    // writes every key it knows, sorted - so from the second launch on a plain
+    // append would sit below RetroArch's own copy and lose (doc §8).
+    private fun writeConfig() {
+        val config = requiredConfig()
         val file = File(CONFIG_PATH)
         file.parentFile?.mkdirs()
-        file.writeText(
-            requiredConfig(console).entries.joinToString(separator = "\n", postfix = "\n") {
-                "${it.key} = \"${it.value}\""
+        val kept = if (file.exists()) {
+            file.readLines().filterNot { line ->
+                line == CONFIG_MARKER || line.substringBefore('=').trim() in config
             }
+        } else {
+            emptyList()
+        }
+        file.writeText(
+            (kept + CONFIG_MARKER + config.map { "${it.key} = \"${it.value}\"" })
+                .joinToString(separator = "\n", postfix = "\n")
         )
     }
 
@@ -560,6 +559,17 @@ class MainActivity : AppCompatActivity() {
             putExtra("ROM", romPath)
             putExtra("LIBRETRO", retroarchCorePath(dataDir, console))
             putExtra("CONFIGFILE", CONFIG_PATH)
+            // The two anchors RetroArch's own launcher passes: DATADIR for what
+            // is installed (assets, shaders, cores, info), SDCARD for the user
+            // data tree RetroArch puts at <SDCARD>/RetroArch (saves, states,
+            // system). Ours rather than the shared-storage root, so a launch
+            // from here keeps its saves and BIOS apart from standalone
+            // RetroArch's. Both, every launch - RetroArch persists "default"
+            // for an untouched directory and re-resolves it from these at
+            // each start. DATADIR alone would put the saves in RetroArch's
+            // private storage (doc §4.1).
+            putExtra("DATADIR", dataDir)
+            putExtra("SDCARD", LAUNCHER_DIR)
             putExtra("IME", "com.android.inputmethod.latin/.LatinIME")
             addCategory(Intent.CATEGORY_LAUNCHER)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED

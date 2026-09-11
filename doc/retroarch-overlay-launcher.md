@@ -55,8 +55,8 @@ or commanded accidentally. The constants live in `GameOverlayService.AI_SERVICE_
 
 ## 3. How it works — the verified loop
 
-1. **Launch.** `MainActivity.writeConfig()` writes our own config file from the required
-   keys (§8), starts `GameOverlayService` (which brings up the overlay window,
+1. **Launch.** `MainActivity.writeConfig()` re-asserts the required keys in our own config
+   file, keeping whatever RetroArch has saved into it (§8), starts `GameOverlayService` (which brings up the overlay window,
    hidden, and the HTTP server), then fires the launch intent at RetroArch (§4).
 2. **Open menu.** The user presses the bound gamepad button → RetroArch's AI service grabs
    a frame and POSTs it to our server → the server replies `200 {}` and signals the
@@ -87,8 +87,8 @@ this design was verified against). Anything offered there must also be listed in
 manifest's `<queries>` block, or the core-path lookup below reports RetroArch as not
 installed.
 
-String extras: `ROM`, `LIBRETRO`, `CONFIGFILE` (plus optional `IME`, `SDCARD`, `EXTERNAL`).
-As implemented in `MainActivity.launchRetroarch()`:
+String extras: `ROM`, `LIBRETRO`, `CONFIGFILE`, `DATADIR`, `SDCARD` (plus optional `IME`,
+`EXTERNAL`, `APK`). As implemented in `MainActivity.launchRetroarch()`:
 
 ```kotlin
 Intent(Intent.ACTION_MAIN).apply {
@@ -96,43 +96,60 @@ Intent(Intent.ACTION_MAIN).apply {
         "com.retroarch.browser.retroactivity.RetroActivityFuture")
     putExtra("ROM", romPath)
     putExtra("LIBRETRO", corePath)      // resolved dynamically, see below
-    putExtra("CONFIGFILE", CONFIG_PATH) // our generated config, see §8
+    putExtra("CONFIGFILE", CONFIG_PATH) // our config, see §8
+    putExtra("DATADIR", dataDir)        // RetroArch's private dir - the installed half, §4.1
+    putExtra("SDCARD", LAUNCHER_DIR)    // our folder - the user-data half, §4.1
     addCategory(Intent.CATEGORY_LAUNCHER)
     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
 }
 ```
 
-### 4.1 Why `DATADIR` is deliberately not passed
+### 4.1 `DATADIR` and `SDCARD` — the two anchors, and why both
 
 Launching `RetroActivityFuture` directly skips `MainMenuActivity`, which is where stock
-RetroArch would otherwise settle its paths. `DATADIR` is what is left to anchor them:
-`frontend_unix_get_env()` in `frontend/drivers/platform_unix.c` reads it into `app_dir` and
-derives *every* Android default directory inside one `if (*app_dir)` block —
-`DEFAULT_DIR_AUTOCONFIG`, `DEFAULT_DIR_OVERLAY`, `DEFAULT_DIR_CORE_INFO`,
-`DEFAULT_DIR_ASSETS`, the system/BIOS dir, the save and state dirs, and the rest. Omit it and
-they are all empty strings.
+RetroArch settles its paths — by passing these two extras. `frontend_unix_get_env()` in
+`frontend/drivers/platform_unix.c` (1.22.2) derives the defaults from them in two groups:
 
-That block is all-or-nothing, which is why the extra is not passed (*verified on-device*).
-Passing it to get one directory brings the others along, and two of them change the launcher's
-behaviour outright:
+- **`DATADIR`** → `app_dir`: everything *installed* — `assets`, `shaders`, `overlays`,
+  `cores`, `info`, `autoconfig`, `filters`, `database` — each `<DATADIR>/<name>`. The value
+  is RetroArch's private data dir, `retroarchDataDir()`.
+- **`SDCARD`** → `internal_storage_path`: everything the *user* accumulates — `saves`,
+  `states`, `system` (BIOS), `screenshots`, `playlists`, `config/remaps`, `cheats`, `temp` —
+  each `<SDCARD>/RetroArch/<name>`, if that path passes `test_permissions()`. The name is
+  RetroArch's, not a physical card: its own launcher passes the shared-storage root. This
+  launcher passes `LAUNCHER_DIR` instead, so the tree is `<shared>/MiniLauncher/RetroArch/`
+  — **isolated** from standalone RetroArch's `<shared>/RetroArch/`, by choice: saves, states
+  and BIOS files of a launched game never mix with those of a standalone session, at the
+  price of a BIOS having to be placed in both `system/` folders.
 
-- **The touch overlay appears over the game.** With `DEFAULT_DIR_OVERLAY` populated,
-  RetroArch's default `input_overlay` path resolves and the on-screen gamepad draws itself
-  across the picture — on a device with real buttons, and over a design whose whole point is
-  that RetroArch's own UI never shows.
-- **Saves move into RetroArch's private storage** — `<dataDir>/saves` and `<dataDir>/states`
-  instead of beside the content, where neither the user nor this launcher can read them, and
-  saves written before the change stop being found.
+The second group's parent is chosen by a `switch` on which storage is writable: `SDCARD`
+first, then `EXTERNAL`, then `app_dir` as the last resort. That fallback is the trap:
+**`DATADIR` alone moves saves and states into `<dataDir>/saves`** — RetroArch's private
+storage, unreadable to the user and to this launcher (*verified on-device*, and the reason an
+earlier design passed neither extra). With both, a fresh config resolves to a complete,
+readable set of folders — the installed half shared with standalone RetroArch, the user half
+our own.
 
-So the launcher names the one directory it needs in the generated config instead
-(`joypad_autoconfig_dir`, §8), and everything else stays at the empty default it always had.
-The general rule, the same one §8 states for config keys: prefer naming the single thing
-wanted over flipping a switch that sets a hundred at once.
+Both are passed on **every** launch, not just the first. RetroArch persists `"default"` for a
+directory the user has not changed and re-resolves it from `g_defaults` at each start, so a
+launch without the extras would find those directories empty again.
+
+Two consequences to know:
+
+- **The touch overlay resolves.** With `DEFAULT_DIR_OVERLAY` populated, RetroArch's default
+  `input_overlay` path exists and `config_overlay_enable_default()` is *on* for mobile builds,
+  so `input_overlay_enable = false` in the generated config (§8) is the only thing keeping the
+  on-screen gamepad off a device with real buttons. A user who wants it can turn it on in
+  RetroArch's menu.
+- **Saves live in `<shared>/MiniLauncher/RetroArch/saves`, not beside the content.** Saves
+  written by an earlier launcher build sit next to the ROM and are not found there until
+  moved — a one-off for the user, not something the launcher does.
 
 ### 4.2 What the autoconfig directory buys
 
-Empty means no controller profile is ever scanned, so RetroArch falls back to its generic
-Android keycode binds. Symptoms, all visible under Settings → Input → RetroPad Binds →
+`DATADIR` is what sets it (§4.1). Empty — as it was before that extra was passed — means no
+controller profile is ever scanned, so RetroArch falls back to its generic Android keycode
+binds. Symptoms, all visible under Settings → Input → RetroPad Binds →
 Port 1 Controls:
 
 - Device Index shows the raw Android device name (`Retroid Pocket Controller`) rather than
@@ -335,6 +352,12 @@ it — that is applied before launch, as a preset file beside the config (§8.1)
 The dropped commands aren't useless — they work whenever RetroArch has focus (i.e. sent
 while the game is being played) — they just can't back overlay menu buttons.
 
+**Dev gotcha: `log_to_file = "true"` breaks all of this.** With file logging on, RetroArch
+answers nothing over NCI while the overlay is up — not `GET_STATUS`, not `QUIT` — and a
+`QUIT` sent then only lands once it regains focus (*observed on-device*, 1.22.2, with the
+overlay hiding it; a focused RetroArch answers normally). Turn `log_to_file` off again before
+judging any overlay behaviour; `log_verbosity` alone is harmless.
+
 ### 7.2 Not commandable
 
 Screen scaling, aspect ratio, integer scaling, video filters, input remapping, and core
@@ -371,23 +394,25 @@ The root comes from `Environment.getExternalStorageDirectory()` (correct across 
 profiles), not a hardcoded `/storage/emulated/0`. The user's own RetroArch config stays
 untouched — launching RetroArch normally leaves none of this machinery active.
 
-`MainActivity.writeConfig()` writes the file from scratch on every launch — these keys, in
-this order, and nothing else. Anything else the file held is gone, hand-edits included:
+`MainActivity.writeConfig()` keeps the file as RetroArch last saved it and re-asserts these
+keys — the launcher's essentials — as a block at the end, every launch. On a fresh install
+the file is that block alone; everything else is RetroArch's own default until the user
+changes it in RetroArch's menu and saves with **Save Current Configuration**:
 
 | Key | Value | Why |
 |---|---|---|
 | `network_cmd_enable` | `true` | NCI on |
 | `network_cmd_port` | `NciClient.PORT` (53715) | non-default port, §2 |
-| `config_save_on_exit` | `false` | **required** — otherwise RetroArch rewrites the file on exit and clobbers our keys |
+| `config_save_on_exit` | `false` | saving is the user's explicit act (Save Current Configuration), not a side effect of every QUIT — see below |
 | `confirm_quit` | `false` | `QUIT` acts on first press (key renamed from `quit_press_twice`; migration code in `configuration.c`) |
 | `ai_service_enable` | `true` | trigger on |
 | `ai_service_url` | `http://localhost:53716/` | our HTTP server; trailing slash matters |
 | `ai_service_mode` | `0` | image mode; default is 1 (speech), which happens to behave the same for `{}` responses but would turn the next press into "stop audio" if a response ever started audio |
 | `input_ai_service` | `nul` | keyboard bind explicitly unbound |
 | `input_ai_service_btn` | the Menu Button option's keycode, `4` (Back) by default | the button that opens the overlay (§5) |
-| `joypad_autoconfig_dir` | `<RetroArch dataDir>/autoconfig` | the controller profiles, which the launch would otherwise leave unfound — see §4.1 for why this is named here rather than obtained by passing `DATADIR`. Omitted if RetroArch is not installed, since the path is its `dataDir` |
-| `input_overlay_enable` | `false` | the on-screen touch gamepad, which `config_overlay_enable_default()` turns **on** for any `RARCH_MOBILE` build. It stays invisible only because the overlay dir resolves to nothing (§4.1), and both come from the same block — so it is named here rather than left to that. Not `menu_show_overlays`, which only hides the Quick Menu's overlay submenu and draws nothing either way |
+| `input_overlay_enable` | `false` | the on-screen touch gamepad, which `config_overlay_enable_default()` turns **on** for any `RARCH_MOBILE` build. With `DATADIR` passed the overlay dir resolves (§4.1), so this key is the only thing keeping it off. Not `menu_show_overlays`, which only hides the Quick Menu's overlay submenu and draws nothing either way |
 | `input_menu_toggle_gamepad_combo` | `6` (L1+R1) | **debug only** — escape hatch into RetroArch's real menu; remove for release. L1+R1 rather than L2+R2 because the loaded pad profile binds the triggers as axes and the combo tests digital buttons (§4.2) |
+| *(suspended — the picture is the user's to set in RetroArch; the rows below describe what `Scaling` and `Shader` wrote while the launcher owned it, and the enums are still in the code)* | | |
 | `video_force_aspect` | per Scaling | `false` is what makes Fill stretch (the viewport becomes the whole window); `true` for the other three — integer scaling needs it to tie the two axes together |
 | `aspect_ratio_index` | `22` = `ASPECT_RATIO_CORE` | pins "keeps its shape" to the shape the core reports; RetroArch's own default for this one is platform-dependent |
 | `video_scale_integer` | per Scaling | `true` for Integer and Overscan |
@@ -395,18 +420,32 @@ this order, and nothing else. Anything else the file held is gone, hand-edits in
 | `video_shader_enable` | per Shader: `true` for a preset, `false` for None | **must be named** — RetroArch's own default config ships this **on**, so leaving it out does not mean "no shader". The master switch only; the preset itself does not come from here (§8.1) |
 | `auto_shaders_enable` | `false` | stops an automatic global/core/game preset loading; default is `true`, which would make a launch depend on files this app never wrote |
 
-**Why from scratch rather than editing what is there.** The file is the launcher's alone:
-RetroArch reads it, and `config_save_on_exit = false` stops it writing back, so nothing
-accumulates in it that is worth keeping. Rewriting it whole makes a launch depend on the
-game being launched and nothing else — no value can survive from the game before, and a key
-this app stops writing actually disappears instead of sitting in the file forever. The
-trade is that the file is not a place to keep a hand-tuned setting; a key worth setting is
-worth adding to `requiredConfig()`. Note this cuts against the debug menu escape hatch
-below: RetroArch's own "Save Current Configuration" writes into this file, and the next
-launch wipes it.
+**Why the file is kept rather than rewritten.** RetroArch saves settings into the config it
+was launched with — this one — and that save is the whole point: the user sets up picture,
+shaders and core options in RetroArch's own menu (reached through the escape hatch below)
+and saves with Save Current Configuration; the launcher inherits them. The file is
+RetroArch's to fill; what the launcher does on each launch is re-assert its own keys.
 
-The last six keys are the two picture settings that belong to a console rather than to the
-launcher (`Scaling` and `Shader` in `Consoles.kt`): **Scaling** — Fit / Fill / Integer /
+**Why saving is explicit rather than on exit.** `config_save_on_exit` makes every QUIT
+rewrite a 3000-line file, and the overlay's Close Game races RetroArch's exit as it is
+(`GameOverlayService.closeGame()` brings the launcher up right after sending `QUIT`); a
+slower exit loses that race more often. The user saves when they mean to.
+
+**Why existing lines for those keys are stripped first, not merely appended over.** On a
+duplicate key RetroArch takes the **first** occurrence (*source-verified, 1.22.2*:
+`config_file_load_internal` only adds a key to its lookup map `if (!RHMAP_HAS_FULL(...))`),
+and its save writes every key it knows, sorted, plus any duplicate entries it loaded. Since a
+save puts RetroArch's own copy of `ai_service_url` and the rest near the top of the file, a
+block simply appended would lose to it from the second launch on, and the duplicates would
+survive every save. Dropping the lines whose key is ours before appending keeps the file at
+one copy of each and makes the block's position irrelevant. The `# MiniLauncher` line that
+heads the block is a courtesy for anyone reading the file; RetroArch discards it on save.
+
+A fresh file holds only these keys; every directory RetroArch then saves into it comes from
+the `DATADIR` and `SDCARD` extras (§4.1).
+
+The suspended rows are the two picture settings that belonged to a console rather than to
+the launcher (`Scaling` and `Shader` in `Consoles.kt`), no longer written: **Scaling** — Fit / Fill / Integer /
 Overscan — fits the frame to the screen, **Shader** draws it through a filter. Each mode of
 each names every one of its keys, including the ones whose value is the inactive one — a key
 left out is not a key left alone, it is one handed to the RetroArch build's default, and
@@ -435,9 +474,11 @@ RetroArch's own config does not persist a `video_shader` key at all.
 
 **What works is the automatic preset lookup.** With `auto_shaders_enable` on, RetroArch looks
 for a core-wide preset at `<core>/<core>.glslp` **in the directory of the config file it was
-launched with** — which is ours, so the shader stays a set-before-launch setting written as
-one small file. `ShaderPresets` writes it; `MainActivity.LAUNCHER_DIR` is the folder both it
-and the config live in, and they must stay together.
+launched with** — which is ours. That is also where RetroArch *saves* the core preset a user
+picks in its own menu (`video_shader_dir` being unset), which is why the launcher no longer
+writes that file itself: `ShaderPresets.write` would overwrite the user's choice on every
+launch, so `launchGame()` does not call it. The object stays for the record of how a preset
+is placed; `MainActivity.LAUNCHER_DIR` is the folder both it and the config live in.
 
 The file itself is a one-line `#reference` to a preset in RetroArch's own tree:
 

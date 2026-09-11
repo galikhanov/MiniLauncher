@@ -46,10 +46,11 @@ One APK, a handful of loosely coupled pieces (doc §2):
   (scanned from that console's own ROM folder, filtered by its extensions), the
   options screen, the console picker and a console's own settings; generates the RetroArch
   config file and fires the launch intent at `RetroActivityFuture`. Holds
-  `requiredConfig(console)` — the generated config in
-  full, since `writeConfig()` rewrites the file from scratch on every launch rather than
-  editing what is there (doc §8). Built per launch rather than once, because the menu button
-  is an option and the scaling belongs to the console, so both can differ between two games. Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each one
+  `requiredConfig(console)` — the launcher's essential keys, which `writeConfig()` re-asserts
+  as a block at the end of the file on every launch, keeping everything RetroArch has saved
+  into it and stripping earlier copies of those keys first (RetroArch takes the *first*
+  occurrence of a duplicate; doc §8). Built per launch rather than once, because the menu
+  button is an option. Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each one
   naming its `parent` so B leaves to where it came from.
 
   The ROM folder is the one setting a picker sets rather than the form: its row hands A to
@@ -100,7 +101,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   before, and two presses inside one frame would both step from the same value.
 - **[ShaderPresets.kt](app/src/main/java/com/example/minilauncher/ShaderPresets.kt)** — the
   shader preset the launcher leaves for RetroArch to find, since `video_shader` in the config
-  is ignored at load (doc §8.1). RetroArch's *automatic* preset lookup reads
+  is ignored at load (doc §8.1). **Currently not called**: the same file is where RetroArch
+  saves the core preset the user picks in its own menu, and writing ours would overwrite it. RetroArch's *automatic* preset lookup reads
   `<core>/<core>.glslp` **from the directory of the config file it was launched with** —
   `MainActivity.LAUNCHER_DIR`, ours — so the shader stays a set-before-launch setting.
   Not `video_shader_dir`, which is the browser's folder and is not searched; the tell is that
@@ -261,8 +263,9 @@ is likewise swallowed. No wrap-around at list ends. All accepted as stock behavi
   config and code drift apart.
 - The generated config lives in launcher-owned shared storage
   (`<shared-storage>/MiniLauncher/retroarch.cfg`); the user's own RetroArch config is never
-  touched. `config_save_on_exit = false` is required or RetroArch clobbers our keys on
-  exit (doc §8).
+  touched. The user's own settings reach a launch by being saved into our file from
+  RetroArch's menu (Save Current Configuration — `config_save_on_exit` is `false`), and
+  `writeConfig()` re-asserts our keys over that save (doc §8).
 - The HTTP server binds loopback only; keep it that way.
 - The overlay window's root view must stay **non-focusable**. It fills the window, so if it
   takes the view focus a D-pad focus search finds no candidate below it and focus never
