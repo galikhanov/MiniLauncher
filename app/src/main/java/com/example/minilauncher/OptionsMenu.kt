@@ -345,18 +345,6 @@ private fun ConsoleOptionsPreview() {
                 value = "mupen64plus_next_gles3",
             ),
             OptionEntry(
-                label = "Scaling",
-                description = "How the picture is fitted to the screen. " +
-                    "Overscan scales by whole pixels too, one step past them.",
-                value = "Overscan",
-            ),
-            OptionEntry(
-                label = "Shader",
-                description = "Filter the picture is drawn through. " +
-                    "CRT Rich is that same tube drawn carefully, and costs more to draw.",
-                value = "CRT Rich",
-            ),
-            OptionEntry(
                 label = "ROM Folder",
                 description = "Folder scanned for Nintendo 64 games. " +
                     "A opens the system folder picker.",

@@ -346,8 +346,8 @@ queued**. But the gate is narrower than it first looks:
 tricks. Note: older references claim there is no `SAVE_STATE_SLOT`; it exists in current
 RetroArch and pairs with `LOAD_STATE_SLOT`. Nothing reports the current slot back — track
 it in the overlay. `SET_SHADER` takes a file path and is the one way to change a shader
-**mid-game**; a bare `SET_SHADER` clears. The console's own **Shader** setting does not use
-it — that is applied before launch, as a preset file beside the config (§8.1).
+**mid-game**; a bare `SET_SHADER` clears. Nothing in the launcher sends it — the shader is
+the user's to set in RetroArch's menu, saved as a preset RetroArch finds itself (§8.1).
 
 The dropped commands aren't useless — they work whenever RetroArch has focus (i.e. sent
 while the game is being played) — they just can't back overlay menu buttons.
@@ -373,10 +373,9 @@ persists between opens, entries shift between versions and cores, and a desync s
 changes something random. Use for at most one or two verified sequences, if ever.
 
 **Recommended split:** the in-game overlay handles save/load, quit, and later disks and
-fast-forward. Scaling, shaders, filters and core options belong to the launcher's per-console
-settings screen — which is where Scaling and Shader already are, both applied before launch:
-Scaling as config keys, Shader as a preset file beside the config, since the config cannot
-name one (§8.1). (MinUI doesn't allow mid-game aspect ratio changes either.)
+fast-forward. Scaling, shaders, filters and core options are set in RetroArch's own menu
+and saved into the launcher's config and the folders beside it (§8, §8.1), so they are in
+place before launch. (MinUI doesn't allow mid-game aspect ratio changes either.)
 
 ---
 
@@ -412,17 +411,10 @@ changes it in RetroArch's menu and saves with **Save Current Configuration**:
 | `input_ai_service_btn` | the Menu Button option's keycode, `4` (Back) by default | the button that opens the overlay (§5) |
 | `input_overlay_enable` | `false` | the on-screen touch gamepad, which `config_overlay_enable_default()` turns **on** for any `RARCH_MOBILE` build. With `DATADIR` passed the overlay dir resolves (§4.1), so this key is the only thing keeping it off. Not `menu_show_overlays`, which only hides the Quick Menu's overlay submenu and draws nothing either way |
 | `input_menu_toggle_gamepad_combo` | `6` (L1+R1) | **debug only** — escape hatch into RetroArch's real menu; remove for release. L1+R1 rather than L2+R2 because the loaded pad profile binds the triggers as axes and the combo tests digital buttons (§4.2) |
-| *(suspended — the picture is the user's to set in RetroArch; the rows below describe what `Scaling` and `Shader` wrote while the launcher owned it, and the enums are still in the code)* | | |
-| `video_force_aspect` | per Scaling | `false` is what makes Fill stretch (the viewport becomes the whole window); `true` for the other three — integer scaling needs it to tie the two axes together |
-| `aspect_ratio_index` | `22` = `ASPECT_RATIO_CORE` | pins "keeps its shape" to the shape the core reports; RetroArch's own default for this one is platform-dependent |
-| `video_scale_integer` | per Scaling | `true` for Integer and Overscan |
-| `video_scale_integer_scaling` | per Scaling: `0` = underscale, `1` = overscale | rounds the integer factor down, so the picture stops short of an edge (Integer), or up, so it overflows and crops (Overscan) |
-| `video_shader_enable` | per Shader: `true` for a preset, `false` for None | **must be named** — RetroArch's own default config ships this **on**, so leaving it out does not mean "no shader". The master switch only; the preset itself does not come from here (§8.1) |
-| `auto_shaders_enable` | `false` | stops an automatic global/core/game preset loading; default is `true`, which would make a launch depend on files this app never wrote |
 
 **Why the file is kept rather than rewritten.** RetroArch saves settings into the config it
 was launched with — this one — and that save is the whole point: the user sets up picture,
-shaders and core options in RetroArch's own menu (reached through the escape hatch below)
+shaders and core options in RetroArch's own menu (reached through the escape hatch above)
 and saves with Save Current Configuration; the launcher inherits them. The file is
 RetroArch's to fill; what the launcher does on each launch is re-assert its own keys.
 
@@ -444,85 +436,49 @@ heads the block is a courtesy for anyone reading the file; RetroArch discards it
 A fresh file holds only these keys; every directory RetroArch then saves into it comes from
 the `DATADIR` and `SDCARD` extras (§4.1).
 
-The suspended rows are the two picture settings that belonged to a console rather than to
-the launcher (`Scaling` and `Shader` in `Consoles.kt`), no longer written: **Scaling** — Fit / Fill / Integer /
-Overscan — fits the frame to the screen, **Shader** draws it through a filter. Each mode of
-each names every one of its keys, including the ones whose value is the inactive one — a key
-left out is not a key left alone, it is one handed to the RetroArch build's default, and
-those vary by platform and move between versions.
+### 8.1 Shaders: where a saved preset lands
 
-Not `video_crop_overscan`, despite the name: that one trims the overscan region out of the
-core's own output. Overscan here is RetroArch's integer *overscale*, a scaling factor
-rounded up instead of down. The enums behind the two numeric keys are `aspect_ratio` and
-`video_scale_integer_scaling` in `gfx/video_defines.h`; the `video_scale_integer_axis`
-default (0, integer on Y only) is left alone, so X still follows the aspect ratio.
+The user picks a shader in RetroArch's own menu and saves it with **Save Core Preset**; the
+launcher writes nothing shader-related. These are the verified facts (RetroArch 1.22.2) that
+decide where that preset ends up and why it loads again on the next launch.
 
-### 8.1 Shaders are the exception: a preset file, not a config key
-
-**`video_shader` is ignored at load time** (*verified*, RetroArch 1.22.2). Writing the key
-into the generated config does nothing — with `log_to_file` on, RetroArch reports
+**`video_shader` is ignored at load time** (*verified*). Writing the key into the config
+does nothing — with `log_to_file` on, RetroArch reports
 
 ```
 [GLSL] Stock GLSL shaders will be used.
 ```
 
 and never attempts the preset: no failed load, no lookup. Ruled out one at a time: naming
-`video_shader_dir` alongside it, passing the `DATADIR` intent extra (which *did* take effect —
-`GET_SYSTEM_DIRECTORY` moved into RetroArch's private tree), and appending the key to
-RetroArch's **own complete config** (3487 lines). All still stock. Consistent with it,
+`video_shader_dir` alongside it, passing the `DATADIR` intent extra, and appending the key
+to RetroArch's **own complete config** (3487 lines). All still stock. Consistent with it,
 RetroArch's own config does not persist a `video_shader` key at all.
 
-**What works is the automatic preset lookup.** With `auto_shaders_enable` on, RetroArch looks
-for a core-wide preset at `<core>/<core>.glslp` **in the directory of the config file it was
-launched with** — which is ours. That is also where RetroArch *saves* the core preset a user
-picks in its own menu (`video_shader_dir` being unset), which is why the launcher no longer
-writes that file itself: `ShaderPresets.write` would overwrite the user's choice on every
-launch, so `launchGame()` does not call it. The object stays for the record of how a preset
-is placed; `MainActivity.LAUNCHER_DIR` is the folder both it and the config live in.
+**What loads a preset is the automatic lookup.** With `auto_shaders_enable` on (RetroArch's
+default), `video_shader_load_auto_shader_preset` in `gfx/video_shader_parse.c` looks for
+`<core>/<core>.glslp` (and the game- and content-directory variants beside it) in these
+folders, in order, taking the first hit:
 
-The file itself is a one-line `#reference` to a preset in RetroArch's own tree:
+1. the menu-config directory, `rgui_config_directory` — with the `SDCARD` extra set to our
+   folder (§4.1) that is `<shared-storage>/MiniLauncher/RetroArch/config`;
+2. the directory of the config file RetroArch was launched with — `LAUNCHER_DIR`, ours;
+3. `<video_shader_dir>/presets`.
 
-```
-#reference "/data/user/0/com.retroarch.aarch64/shaders/shaders_glsl/handheld/zfast-lcd.glslp"
-```
+**Save Core Preset writes to the first of those that is set** — so a preset saved from the
+menu lands in `<shared-storage>/MiniLauncher/RetroArch/config/<core>/<core>.glslp`, and is
+the first place the next launch looks. Core options (`<core>.opt`) go to the same folder.
+`<core>` is RetroArch's own name for the core (`mGBA` where the file is `mgba`), taken from
+`corename` in `assets/info/<file>_libretro.info`.
 
-Nothing here parses GLSL, copies a shader out, or ships one. Four things about this are
-sharper than they look, each of which cost a wrong conclusion first:
+Two details about the preset file itself, each of which cost a wrong conclusion first:
 
-- **Not `video_shader_dir`.** That is the shader *browser's* folder. A preset placed there is
-  not found (*verified*: preset only in `video_shader_dir` → no shader; the same preset only
-  in the config's directory → shader). The tell was there all along — RetroArch creates the
-  core-named folders (`mGBA/`, `Nestopia/`) next to our config by itself.
-- **`#reference` must point at a preset, not at a shader.** Referencing the `.glsl` that the
-  preset names loads nothing (*verified*: `…/crt/zfast-crt.glslp` → shader;
+- **A `#reference` must point at a preset, not at a shader.** Referencing the `.glsl` that
+  a preset names loads nothing (*verified*: `…/crt/zfast-crt.glslp` → shader;
   `…/crt/shaders/zfast_crt.glsl` → nothing).
-- **`#reference` is resolved on this path but not by `SET_SHADER`** (*verified*, and the
-  source of a long detour: the same file that works as an automatic preset does nothing when
-  sent as a command). So the two routes are not interchangeable.
-- **Why a reference rather than a copy.** A preset's `shaderN` resolves **relative to the
-  preset file**, not to any search path — `crt/zfast-crt.glslp` says `shaders/zfast_crt.glsl`,
-  the file beside it — so a preset copied on its own resolves to nothing. Referencing the
-  original sidesteps that entirely; it also inherits any passes, parameters and textures the
-  preset has, which a rewritten copy would have to reproduce.
-
-**`<core>` is RetroArch's own name for the core**, `mGBA` where the file is `mgba`. The two
-cannot be derived from one another, so the catalogue carries both (`Core` in
-`ConsoleTypes.kt`), generated from the `corename` field of
-`assets/info/<file>_libretro.info` in RetroArch's APK.
-
-Only the running core's preset is written or removed, never the whole folder: another core's
-preset is that core's business, and the launch that runs it rewrites it. The config itself
-lives in the same directory, which is the other reason not to clear it wholesale.
-
-Verifying a shader by eye is harder than it sounds — pixel art has its own horizontal
-structure. The reliable check is the row-luminance period: a scanline preset puts one sharp
-modulation at exactly the console's integer scale factor (measured ~49 at period 5 for a 5×
-GBA picture) and near zero elsewhere, while an unshaded picture measures ~0.01 at its own
-factor.
-
-`SET_SHADER <path>` over NCI (§7.1) remains the only way to change a shader **mid-game**, and
-a bare `SET_SHADER` clears one; neither is needed for this setting, which is applied before
-the game starts.
+- **`#reference` is resolved by the automatic lookup but not by `SET_SHADER`** over NCI
+  (*verified*): the same file that works as an automatic preset does nothing when sent as a
+  command. `SET_SHADER <path>` (§7.1) remains the only way to change a shader **mid-game**,
+  and a bare `SET_SHADER` clears one.
 
 ## 9. Rejected alternative — accessibility-service trigger ("Option B")
 

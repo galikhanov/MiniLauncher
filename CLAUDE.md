@@ -62,7 +62,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   assumed (doc §8).
 
   Adding a console *is* picking one: Options → Add Console opens the catalogue, and choosing
-  a system saves it with the default build, core and scaling and drops straight into the same settings
+  a system saves it with the default build and core and drops straight into the same settings
   screen SELECT opens later. There is deliberately no separate add form to keep in step with
   the edit one, and no draft state anywhere — every row writes through to the store on the
   press. A system already on the home screen stays in the catalogue as a **disabled** row,
@@ -73,46 +73,24 @@ One APK, a handful of loosely coupled pieces (doc §2):
   definitions](https://github.com/TapiocaFox/Daijishou/tree/main/platforms) — regenerate it,
   do not patch it. A `Core` carries both names RetroArch knows it by: `file` (the
   `<file>_libretro_android.so` id, and the half persisted in a console) and `name` (`mGBA`
-  against a file called `mgba`), which is the folder a shader preset goes in. The names come
+  against a file called `mgba`), which is the folder RetroArch saves a core's preset and
+  options in (doc §8.1). Nothing in the code reads `name` today. The names come
   from a second source the generator has to merge in — `corename` in
   `assets/info/<file>_libretro.info` inside RetroArch's own APK.
 - **[Consoles.kt](app/src/main/java/com/example/minilauncher/Consoles.kt)** — the consoles
   the user added: a catalogue entry plus the choices it cannot make — the RetroArch build
   (`RETROARCH_BUILDS`: `com.retroarch` / `com.retroarch.ra32` / `com.retroarch.aarch64`,
   shown as Universal/AArch32/AArch64 and kept in sync with the manifest's `<queries>`), the
-  core, the two picture settings — `Scaling` (Fit / Fill / Integer / Overscan), how the
-  picture is fitted to the screen, and `Shader` (None plus a curated handful of the `.glslp`
-  presets RetroArch itself ships), the filter it is drawn through — each carrying the
-  RetroArch video keys that mode means (doc §8), and `romsDir`,
-  the folder its games are scanned from — empty until picked, since no folder is right by
-  default, and empty is also what a console stored before the field existed reads as. Every mode names
-  every key, including the ones whose value is the inactive one: a key left out is one handed
-  to the RetroArch build's own default, which varies by platform and version. `Shader` is the
-  case that proves it — `video_shader_enable` is *on* in RetroArch's own default config, so
-  None has to say so.
-  `Shader` is also the one setting the config file cannot deliver: `video_shader` is ignored
-  at load time (doc §8.1, verified against RetroArch's own full config), so the config carries
-  only the two switches and the preset itself is a file written beside it — see
-  `ShaderPresets`. `Shader.preset` is therefore a path inside RetroArch's bundled tree rather
-  than anything the config sees.
+  core, and `romsDir`, the folder its games are scanned from — empty until picked, since no
+  folder is right by default, and empty is also what a console stored before the field
+  existed reads as. Picture settings (scaling, shaders, core options) are not the launcher's:
+  the user sets them in RetroArch's own menu and RetroArch saves them into our config and
+  beside it (doc §8, §8.1). Stored entries may still carry fields from settings the launcher
+  no longer has; the reader ignores them.
   Compose state *and* a SharedPreferences entry, persisted as one JSON array.
   A console is looked up by its type id at the moment it is used, never captured — a game
   list outlives an edit made from it, so a held `Console` would launch the core it had
   before, and two presses inside one frame would both step from the same value.
-- **[ShaderPresets.kt](app/src/main/java/com/example/minilauncher/ShaderPresets.kt)** — the
-  shader preset the launcher leaves for RetroArch to find, since `video_shader` in the config
-  is ignored at load (doc §8.1). **Currently not called**: the same file is where RetroArch
-  saves the core preset the user picks in its own menu, and writing ours would overwrite it. RetroArch's *automatic* preset lookup reads
-  `<core>/<core>.glslp` **from the directory of the config file it was launched with** —
-  `MainActivity.LAUNCHER_DIR`, ours — so the shader stays a set-before-launch setting.
-  Not `video_shader_dir`, which is the browser's folder and is not searched; the tell is that
-  RetroArch creates those core-named folders beside our config itself.
-  The file is a one-line `#reference` to a preset in RetroArch's own tree — which must point
-  at a `.glslp` and not the `.glsl` it names, and which `SET_SHADER` does *not* resolve even
-  though this path does. Referencing rather than copying is what avoids the fact that a
-  preset's `shaderN` resolves relative to the preset file, so nothing here parses GLSL or
-  ships any. Only the running core's file is written or removed, never the folder — the config
-  lives there too, and another core's preset is that core's business.
 - **[Options.kt](app/src/main/java/com/example/minilauncher/Options.kt)** — the launcher's
   own settings, as opposed to one console's: the values behind the global options screen.
   So far one, `MenuButton` — which gamepad button opens the in-game menu (Back, L2, R2, L3,

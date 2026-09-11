@@ -32,9 +32,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         // Our folder in shared storage: writable by us, readable by RetroArch
         // (our Android/data would be unreadable to it). Root derived, not
-        // hardcoded - it differs per Android user profile. Not just where the
-        // config lives, but where RetroArch looks for a core's automatic shader
-        // preset, so the two have to stay together (ShaderPresets, doc §8.1).
+        // hardcoded - it differs per Android user profile.
         val LAUNCHER_DIR: String
             get() = "${Environment.getExternalStorageDirectory()}/MiniLauncher"
 
@@ -79,8 +77,6 @@ class MainActivity : AppCompatActivity() {
         // L1 + R1, not L2 + R2: the combo tests digital buttons, and the pad
         // profile binds the triggers as axes (doc §4.2)
         put("input_menu_toggle_gamepad_combo", "6")
-        // Scaling and Shader are not written: the picture is the user's to set
-        // in RetroArch, and a key here would override what they saved (doc §8).
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -285,8 +281,6 @@ class MainActivity : AppCompatActivity() {
                         typeId = type.id,
                         retroarchPkg = ConsoleStore.DEFAULT_RETROARCH_PKG,
                         core = type.cores.first().file,
-                        scaling = ConsoleStore.DEFAULT_SCALING,
-                        shader = ConsoleStore.DEFAULT_SHADER,
                         romsDir = "",
                     )
                 )
@@ -319,26 +313,6 @@ class MainActivity : AppCompatActivity() {
                 onCycle = { delta ->
                     update(consoleId) {
                         it.copy(core = type.cores.map { core -> core.file }.cycledFrom(it.core, delta))
-                    }
-                },
-            ),
-            OptionEntry(
-                label = "Scaling",
-                description = "How the picture is fitted to the screen. ${console.scaling.help}",
-                value = console.scaling.label,
-                onCycle = { delta ->
-                    update(consoleId) {
-                        it.copy(scaling = Scaling.entries.cycledFrom(it.scaling, delta))
-                    }
-                },
-            ),
-            OptionEntry(
-                label = "Shader",
-                description = "Filter the picture is drawn through. ${console.shader.help}",
-                value = console.shader.label,
-                onCycle = { delta ->
-                    update(consoleId) {
-                        it.copy(shader = Shader.entries.cycledFrom(it.shader, delta))
                     }
                 },
             ),
@@ -500,9 +474,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         writeConfig()
-        // No ShaderPresets.write() here: <core>/<core>.glslp beside the config
-        // is where RetroArch saves the core preset the user picks in its own
-        // menu, and writing ours would overwrite it (doc §8.1).
 
         // Start overlay service so the window and the AI service HTTP server
         // are ready before RetroArch comes up
