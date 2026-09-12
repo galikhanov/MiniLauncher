@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /*
  * The consoles the user has added - the launcher home screen's list, and the
@@ -36,6 +37,23 @@ data class Console(
     /** Null once a regenerated catalogue no longer carries the stored type. */
     val type: ConsoleType?
         get() = consoleType(typeId)
+
+    /**
+     * The ROM files in [romsDir], by name. Scanned afresh on every call, so a
+     * newly copied ROM appears without an app restart. Finds nothing without
+     * All Files Access on stock Android 11+, which is what the home screen's
+     * storage row grants (doc §8).
+     */
+    fun games(): List<File> {
+        val extensions = type?.extensions ?: return emptyList()
+        if (romsDir.isEmpty()) return emptyList()
+        return File(romsDir).listFiles()
+            .orEmpty()
+            .filter {
+                it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in extensions
+            }
+            .sortedBy { it.name.lowercase() }
+    }
 }
 
 class ConsoleStore(context: Context) {

@@ -109,7 +109,9 @@ fun HintBar(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
             if (index > 0) Spacer(Modifier.width(MenuDimens.HintGroupGap))
             HintKey(key)
             Spacer(Modifier.width(MenuDimens.HintKeyGap))
-            MenuText(label, color = MenuColors.Content)
+            // A hint never wraps: a bar too wide for the screen runs off its
+            // edge rather than folding a word in two
+            MenuText(label, color = MenuColors.Content, singleLine = true)
         }
     }
 }
@@ -165,7 +167,7 @@ private fun GameListPreview() {
                 "Game Title $it"
             MenuEntry(label) {}
         },
-        hints = listOf("B" to "BACK", "SELECT" to "OPTIONS", "A" to "PLAY"),
+        hints = listOf("B" to "BACK", "A" to "OPEN"),
     )
 }
 

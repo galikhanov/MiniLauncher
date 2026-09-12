@@ -17,6 +17,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -43,11 +48,14 @@ import androidx.compose.ui.unit.Density
  * drops out of the focus search entirely, so the D-pad steps over it.
  * [onFocused] reports the row gaining and losing the highlight, for a screen
  * that shows something beside the highlighted row (the overlay's slot panel).
+ * [onStart] is the row's second action, on the START button - a game list
+ * launches the game from it while A opens the game's screen.
  */
 data class MenuEntry(
     val label: String,
     val enabled: Boolean = true,
     val onFocused: (Boolean) -> Unit = {},
+    val onStart: (() -> Unit)? = null,
     val onSelect: () -> Unit,
 )
 
@@ -96,7 +104,13 @@ private val InstantBringIntoView = object : BringIntoViewSpec {
 fun MenuList(entries: List<MenuEntry>, modifier: Modifier = Modifier) {
     MenuBody(entries.size, modifier) { index ->
         val entry = entries[index]
-        MenuRow(entry.label, entry.enabled, onFocused = entry.onFocused, onClick = entry.onSelect)
+        MenuRow(
+            entry.label,
+            entry.enabled,
+            onFocused = entry.onFocused,
+            onStart = entry.onStart,
+            onClick = entry.onSelect,
+        )
     }
 }
 
@@ -154,6 +168,7 @@ private fun MenuRow(
     label: String,
     enabled: Boolean = true,
     onFocused: (Boolean) -> Unit = {},
+    onStart: (() -> Unit)? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -165,6 +180,17 @@ private fun MenuRow(
             .menuRowFocus {
                 focused = it
                 onFocused(it)
+            }
+            // START has no fallback keymap, so it reaches the focused row as
+            // itself; taken on the down like A (MenuStyle.menuClickable)
+            .onPreviewKeyEvent { event ->
+                if (onStart == null || !enabled || event.key != Key.ButtonStart) {
+                    return@onPreviewKeyEvent false
+                }
+                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
+                    onStart()
+                }
+                true
             }
             .menuClickable(enabled, onClick),
         enabled = enabled,

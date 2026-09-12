@@ -1,0 +1,264 @@
+package com.example.minilauncher
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.IOException
+import java.net.ConnectException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.net.UnknownHostException
+import java.util.zip.CRC32
+import java.util.zip.ZipFile
+
+/*
+ * The download behind Options > Download Metadata: for every game the store
+ * (Metadata.kt) has no entry for, a lookup in libretro's database for the
+ * console's system and, on a hit, the box art from libretro's thumbnail
+ * server. Both are what RetroArch's own scanner and thumbnail downloader use,
+ * and neither takes an account or a key.
+ *
+ * A game is matched by CRC32 first - free for a zip, whose central directory
+ * carries each entry's hash, streamed for a bare file up to a size limit - and
+ * by its file name otherwise, which is how a Redump-named disc image is found:
+ * the hash of a cue or chd is never in the database (RetroArch matches those
+ * by the disc's serial, which this does not do).
+ *
+ * One job at a time, on its own thread; [progress] is Compose state, read by
+ * the metadata screen alone. Cancelling keeps every entry written so far.
+ */
+class MetadataScraper(private val store: MetadataStore, private val scope: CoroutineScope) {
+
+    companion object {
+        private const val DATABASE_URL =
+            "https://raw.githubusercontent.com/libretro/libretro-database/master/rdb/"
+        private const val THUMBNAIL_URL = "https://thumbnails.libretro.com/"
+
+        private const val CONNECT_TIMEOUT_MS = 15_000
+        private const val READ_TIMEOUT_MS = 30_000
+
+        /** libretro-database's file for [system]. */
+        fun databaseUrl(system: String): String = DATABASE_URL + encode("$system.rdb")
+
+        /** The box art of the record named [name] under [system] on the thumbnail server. */
+        fun boxArtUrl(system: String, name: String): String =
+            THUMBNAIL_URL + encode(system) + "/Named_Boxarts/" + encode(thumbnailFileName(name))
+
+        // URLEncoder is for query strings and spells a space "+", which a
+        // path needs as %20
+        private fun encode(segment: String): String =
+            URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+    }
+
+    /** How far a running job has got; null while none runs. */
+    data class Progress(val done: Int, val total: Int, val console: String?)
+
+    /** What the metadata screen shows between runs: the games a run would cover. */
+    data class Stats(
+        val games: Int,
+        val consoles: Int,
+        val withMetadata: Int,
+        /** Games on consoles whose type names no libretro system. */
+        val unscrapeable: Int,
+    )
+
+    var progress by mutableStateOf<Progress?>(null)
+        private set
+
+    /** As of the last [refreshStats] or finished run. */
+    var stats by mutableStateOf(Stats(0, 0, 0, 0))
+        private set
+
+    /** Why the last run stopped short; null after a run that finished or was cancelled. */
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    private var job: Job? = null
+
+    // Completed rather than active: a cancelled job is inactive at once but
+    // may still be inside a download, and a second job beside it would write
+    // the same files
+    val running: Boolean get() = job?.isCompleted == false
+
+    // Scans every ROM folder, so it is called when the screen opens and when
+    // a run ends rather than on every recomposition in between
+    fun refreshStats(consoles: List<Console>) {
+        var games = 0
+        var withFolder = 0
+        var withMetadata = 0
+        var unscrapeable = 0
+        for (console in consoles) {
+            val type = console.type ?: continue
+            val roms = console.games()
+            if (console.romsDir.isNotEmpty()) withFolder++
+            games += roms.size
+            if (type.libretroNames.isEmpty()) {
+                unscrapeable += roms.size
+            } else {
+                withMetadata += roms.count { store.get(console.typeId, it) != null }
+            }
+        }
+        stats = Stats(games, withFolder, withMetadata, unscrapeable)
+    }
+
+    fun start(consoles: List<Console>) {
+        if (running) return
+        error = null
+        job = scope.launch(Dispatchers.IO) {
+            try {
+                scrape(consoles)
+            } catch (e: UnknownHostException) {
+                error = "No connection"
+            } catch (e: ConnectException) {
+                error = "No connection"
+            } catch (e: IOException) {
+                error = "Download failed"
+            } finally {
+                progress = null
+                refreshStats(consoles)
+            }
+        }
+    }
+
+    /** Stops at the next game; [progress] clears once the job has really ended. */
+    fun cancel() {
+        job?.cancel()
+    }
+
+    private suspend fun scrape(consoles: List<Console>) {
+        val work = consoles.mapNotNull { console ->
+            val type = console.type ?: return@mapNotNull null
+            if (type.libretroNames.isEmpty()) return@mapNotNull null
+            Triple(console, type, console.games())
+        }
+        val total = work.sumOf { it.third.size }
+        var done = work.sumOf { (console, _, roms) ->
+            roms.count { store.get(console.typeId, it) != null }
+        }
+        progress = Progress(done, total, null)
+        for ((console, type, roms) in work) {
+            val pending = roms.filter { store.get(console.typeId, it) == null }
+            if (pending.isEmpty()) continue
+            progress = Progress(done, total, type.name)
+            val databases = type.libretroNames.map { system -> system to database(system) }
+            for (rom in pending) {
+                currentCoroutineContext().ensureActive()
+                val hit = databases.firstNotNullOfOrNull { (system, database) ->
+                    database.find(rom, type.extensions)?.let { system to it }
+                }
+                if (hit != null) {
+                    val (system, record) = hit
+                    val art = store.boxArt(console.typeId, rom)
+                    if (!art.exists()) download(boxArtUrl(system, record.name), art)
+                    store.put(
+                        console.typeId,
+                        rom,
+                        GameMetadata(
+                            name = record.name,
+                            system = system,
+                            year = record.releaseYear,
+                            developer = record.developer,
+                            publisher = record.publisher,
+                            genre = record.genre,
+                        )
+                    )
+                }
+                done++
+                progress = Progress(done, total, type.name)
+            }
+        }
+    }
+
+    // Downloaded once and kept: the next run, for a handful of new games, then
+    // costs one small download per game rather than megabytes per console
+    private fun database(system: String): DatabaseIndex {
+        val file = store.database(system)
+        if (!file.exists()) download(databaseUrl(system), file)
+        // A system the catalogue names but libretro has no database for
+        // (a thumbnail-only folder) simply matches nothing
+        if (!file.exists()) return DatabaseIndex(emptyList())
+        return DatabaseIndex(LibretroDatabase.read(file))
+    }
+
+    /** Fetches [url] into [target]. A 404 - a game with no box art - leaves [target] absent. */
+    private fun download(url: String, target: File) {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = CONNECT_TIMEOUT_MS
+        connection.readTimeout = READ_TIMEOUT_MS
+        connection.setRequestProperty("User-Agent", "MiniLauncher")
+        try {
+            if (connection.responseCode == HttpURLConnection.HTTP_NOT_FOUND) return
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                throw IOException("HTTP ${connection.responseCode} for $url")
+            }
+            target.parentFile?.mkdirs()
+            // Written beside the target and moved over it whole, so a download
+            // cut short by a cancel is never taken for a finished file
+            val part = File(target.path + ".part")
+            connection.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+            if (!part.renameTo(target)) throw IOException("Cannot move $part to $target")
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+/** One system's database, indexed the two ways a ROM is looked up. */
+private class DatabaseIndex(records: List<LibretroRecord>) {
+    private val byCrc = HashMap<String, LibretroRecord>()
+    private val byName = HashMap<String, LibretroRecord>()
+
+    init {
+        for (record in records) {
+            record.crc?.let { byCrc.putIfAbsent(it, record) }
+            byName.putIfAbsent(record.name.lowercase(), record)
+            record.romName?.let { byName.putIfAbsent(File(it).nameWithoutExtension.lowercase(), record) }
+        }
+    }
+
+    fun find(rom: File, extensions: Set<String>): LibretroRecord? =
+        romCrc(rom, extensions)?.let { byCrc[it] } ?: byName[rom.nameWithoutExtension.lowercase()]
+
+    // The ROM inside a zip is the entry with one of the console's own
+    // extensions, or the only entry; anything else in there is a readme
+    private fun romCrc(rom: File, extensions: Set<String>): String? {
+        if (rom.extension.equals("zip", ignoreCase = true)) {
+            return try {
+                ZipFile(rom).use { zip ->
+                    val entries = zip.entries().toList().filterNot { it.isDirectory }
+                    val entry = entries.firstOrNull { it.name.substringAfterLast('.').lowercase() in extensions }
+                        ?: entries.singleOrNull()
+                    entry?.crc?.takeIf { it >= 0 }?.let { "%08x".format(it) }
+                }
+            } catch (e: IOException) {
+                null
+            }
+        }
+        if (rom.length() > MAX_HASHED_BYTES) return null
+        val crc = CRC32()
+        val buffer = ByteArray(64 * 1024)
+        rom.inputStream().use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                crc.update(buffer, 0, read)
+            }
+        }
+        return "%08x".format(crc.value)
+    }
+
+    private companion object {
+        // Past this a bare file is a disc image or a cartridge dump the
+        // database has by serial rather than hash, and hashing it would cost
+        // seconds per game for nothing
+        const val MAX_HASHED_BYTES = 64L * 1024 * 1024
+    }
+}

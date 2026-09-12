@@ -16,6 +16,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
 import java.io.File
 
 class MainActivity : AppCompatActivity() {
@@ -115,6 +117,11 @@ class MainActivity : AppCompatActivity() {
     // The launcher's own settings (Options.kt) - the options screen's rows
     private val options by lazy { OptionsStore(this) }
 
+    // What is known about the games (Metadata.kt) and the download that fills
+    // it (MetadataScraper.kt); the job dies with the activity's scope
+    private val metadata by lazy { MetadataStore() }
+    private val scraper by lazy { MetadataScraper(metadata, lifecycleScope) }
+
     // One level of the launcher menu. Navigation is just swapping the current
     // screen; row highlight, scrolling and activation are Compose's own focus
     // behaviour (see MenuList.kt).
@@ -132,6 +139,18 @@ class MainActivity : AppCompatActivity() {
         object ConsolePicker : Screen {
             override val parent: Screen get() = Options
         }
+
+        /** The metadata download (MetadataScreen.kt); its numbers are the scraper's. */
+        object Metadata : Screen {
+            override val parent: Screen get() = Options
+        }
+
+        /** One game's details (GameScreen.kt), opened from its console's game list. */
+        class Game(
+            val consoleId: String,
+            val romPath: String,
+            override val parent: Screen,
+        ) : Screen
 
         class Menu(
             val title: String,
@@ -224,6 +243,12 @@ class MainActivity : AppCompatActivity() {
                             title = consoles.find(current.consoleId)?.type?.name.orEmpty(),
                             options = consoleEntries(current.consoleId),
                         )
+                        Screen.Metadata -> MetadataScreen(
+                            stats = scraper.stats,
+                            progress = scraper.progress,
+                            error = scraper.error,
+                        )
+                        is Screen.Game -> gameScreen(current)
                     }
                 }
             }
@@ -234,9 +259,12 @@ class MainActivity : AppCompatActivity() {
     // so the focus system never sees it. B is taken here because the back
     // dispatch BackHandler listens on runs on the release; this runs before
     // ViewRootImpl routes BACK to that dispatcher, and catches BUTTON_B before
-    // the fallback keymap turns it into BACK.
+    // the fallback keymap turns it into BACK. A and START are taken here only
+    // on the two screens with no row to focus (Metadata, Game); everywhere
+    // else they reach the focused row through Compose (MenuList.kt).
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        val current = screen
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_SELECT -> {
                 if (pressed) openSettings()
@@ -246,12 +274,31 @@ class MainActivity : AppCompatActivity() {
                 if (pressed) back()
                 return true // on home this only consumes, so the activity never finishes
             }
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_START -> {
+                when (current) {
+                    Screen.Metadata -> {
+                        if (pressed && event.keyCode != KeyEvent.KEYCODE_BUTTON_START) {
+                            scraper.start(consoles.consoles)
+                        }
+                        return true
+                    }
+                    is Screen.Game -> {
+                        if (pressed) launchGame(current.consoleId, current.romPath)
+                        return true
+                    }
+                    else -> {}
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }
 
     private fun back() {
-        screen = screen.parent ?: Screen.Home
+        val current = screen
+        // B is the metadata screen's cancel: the download lives as long as
+        // the screen is open, and what it wrote stays
+        if (current === Screen.Metadata) scraper.cancel()
+        screen = current.parent ?: Screen.Home
     }
 
     // SELECT opens whatever settings the current screen has: the global options
@@ -290,6 +337,14 @@ class MainActivity : AppCompatActivity() {
             label = "Add Console",
             description = "Put another system on the home screen.",
             onSelect = { screen = Screen.ConsolePicker },
+        ),
+        OptionEntry(
+            label = "Download Metadata",
+            description = "Titles, years and box art for every game, from libretro's database.",
+            onSelect = {
+                scraper.refreshStats(consoles.consoles)
+                screen = Screen.Metadata
+            },
         ),
     )
 
@@ -427,29 +482,28 @@ class MainActivity : AppCompatActivity() {
         "$dataDir/cores/${console.core}_libretro_android.so"
 
 
-    // Rescans on every open, so newly copied ROMs appear without an app
-    // restart. Finds nothing without All Files Access on stock Android 11+,
-    // which is what the home screen's storage row grants (doc §8).
-    private fun listGames(console: Console): List<File> {
-        val extensions = console.type?.extensions ?: return emptyList()
-        if (console.romsDir.isEmpty()) return emptyList()
-        return File(console.romsDir).listFiles()
-            .orEmpty()
-            .filter {
-                it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in extensions
-            }
-            .sortedBy { it.name.lowercase() }
-    }
-
+    // Rows carry the downloaded title where there is one, sorted by what they
+    // show rather than by file name so the two orders never disagree on screen
     private fun gameListScreen(console: Console): Screen.Menu? {
         val type = console.type ?: return null
         val typeId = console.typeId
+        val titles = metadata.entries(typeId)
         return Screen.Menu(
             title = type.name,
-            entries = listGames(console).map { rom ->
-                MenuEntry(rom.nameWithoutExtension) { launchGame(typeId, rom.absolutePath) }
-            },
-            hints = listOf("B" to "BACK", "SELECT" to "OPTIONS", "A" to "PLAY"),
+            entries = console.games()
+                .map { rom -> rom to (titles[rom.name]?.displayTitle ?: rom.nameWithoutExtension) }
+                .sortedBy { (_, label) -> label.lowercase() }
+                .map { (rom, label) ->
+                    MenuEntry(
+                        label,
+                        onStart = { launchGame(typeId, rom.absolutePath) },
+                        onSelect = { openGame(typeId, rom.absolutePath) },
+                    )
+                },
+            // SELECT and START go unhinted here: four pairs overrun the target
+            // screen's width at the menu font size, and the home screen already
+            // names SELECT
+            hints = listOf("B" to "BACK", "A" to "OPEN"),
             emptyText = when {
                 console.romsDir.isEmpty() -> "No ROM folder set - SELECT to pick one"
                 !File(console.romsDir).isDirectory -> "Folder not found: ${console.romsDir}"
@@ -461,6 +515,28 @@ class MainActivity : AppCompatActivity() {
 
     private fun openGameList(console: Console) {
         screen = gameListScreen(console) ?: return
+    }
+
+    private fun openGame(typeId: String, romPath: String) {
+        screen = Screen.Game(typeId, romPath, parent = screen)
+    }
+
+    @Composable
+    private fun gameScreen(game: Screen.Game) {
+        val rom = File(game.romPath)
+        val entry = metadata.get(game.consoleId, rom)
+        GameScreen(
+            title = entry?.displayTitle ?: rom.nameWithoutExtension,
+            boxArt = metadata.boxArt(game.consoleId, rom).takeIf { entry != null },
+            details = entry?.let {
+                listOfNotNull(
+                    it.year?.let { year -> "Year" to year.toString() },
+                    it.developer?.let { developer -> "Developer" to developer },
+                    it.publisher?.let { publisher -> "Publisher" to publisher },
+                    it.genre?.let { genre -> "Genre" to genre },
+                )
+            }.orEmpty(),
+        )
     }
 
     // Status is debug info - kept off the MinUI-style screen, shown on demand
@@ -485,7 +561,7 @@ class MainActivity : AppCompatActivity() {
                 val corePath = retroarchDataDir(console)?.let { retroarchCorePath(it, console) }
                     ?: "RETROARCH NOT INSTALLED (${console.retroarchPkg})"
                 val folder = console.romsDir.ifEmpty { "no folder set" }
-                appendLine("${type.name}: ${listGames(console).size} games in $folder, $corePath")
+                appendLine("${type.name}: ${console.games().size} games in $folder, $corePath")
             }
             appendLine()
             val button = options.menuButton

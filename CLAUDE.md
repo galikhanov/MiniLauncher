@@ -43,9 +43,12 @@ One APK, a handful of loosely coupled pieces (doc §2):
 
 - **[MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt)** —
   launcher home screen (the added consoles, then the three debug rows), a console's game list
-  (scanned from that console's own ROM folder, filtered by its extensions), the
-  options screen, the console picker and a console's own settings; generates the RetroArch
-  config file and fires the launch intent at `RetroActivityFuture`. Holds
+  (`Console.games()`: scanned from that console's own ROM folder, filtered by its
+  extensions, each row titled from the metadata store where it has an entry), a game's own
+  screen, the options screen, the console picker, a console's own settings and the metadata
+  download; generates the RetroArch config file and fires the launch intent at
+  `RetroActivityFuture`. In a game list A opens the game's screen and START launches it;
+  on that screen A and START both launch. Holds
   `requiredConfig(console)` — the launcher's essential keys, which `writeConfig()` re-asserts
   as a block at the end of the file on every launch, keeping everything RetroArch has saved
   into it and stripping earlier copies of those keys first (RetroArch takes the *first*
@@ -80,7 +83,10 @@ One APK, a handful of loosely coupled pieces (doc §2):
   options in (doc §8.1), and the folder it files save states under — which is how the
   overlay finds a slot's file (`SaveStates.kt`). The names come
   from a second source the generator has to merge in — `corename` in
-  `assets/info/<file>_libretro.info` inside RetroArch's own APK.
+  `assets/info/<file>_libretro.info` inside RetroArch's own APK. A type's `libretroNames`
+  are the `LIBRETRO:<name>` entries of the definition's `scraperSourceList` — the system as
+  libretro-database and the thumbnail server name it, several where a system's games are
+  split across databases, empty for the two dozen platforms libretro has no data for.
 - **[Consoles.kt](app/src/main/java/com/example/minilauncher/Consoles.kt)** — the consoles
   the user added: a catalogue entry plus the choices it cannot make — the RetroArch build
   (`RETROARCH_BUILDS`: `com.retroarch` / `com.retroarch.ra32` / `com.retroarch.aarch64`,
@@ -102,6 +108,36 @@ One APK, a handful of loosely coupled pieces (doc §2):
   Android keycodes, because that is how RetroArch's Android joypad driver names buttons
   (doc §5). Same shape as `ConsoleStore`, and both stores read the one prefs file named by
   `LAUNCHER_PREFS`.
+- **[Metadata.kt](app/src/main/java/com/example/minilauncher/Metadata.kt)** — what is known
+  about a game beyond its file: `GameMetadata` (the libretro database name, year, developer,
+  publisher, genre) and `MetadataStore`, which keeps it under
+  `<shared>/MiniLauncher/metadata/` — one JSON per console keyed by ROM file name, the box
+  art as `<typeId>/<rom name>.png`, and the downloaded databases in `rdb/`. Only a found game
+  is written: a miss is retried on the next run, which costs nothing once the database is
+  local. Synchronized, because the scraper writes from its thread while a list is built on
+  the main one.
+- **[MetadataScraper.kt](app/src/main/java/com/example/minilauncher/MetadataScraper.kt)** —
+  the download behind Options → Download Metadata, from libretro's own data (no account, no
+  key): the console type's `libretroNames` name an `.rdb` in libretro-database and a folder
+  on thumbnails.libretro.com. A game is matched by CRC32 — read from a zip's central
+  directory, streamed for a bare file up to 64 MB — and by file name otherwise, which is
+  what finds a Redump-named disc image (their hashes are never in the database). One job on
+  `lifecycleScope` + IO; `progress`, `stats` and `error` are Compose state read by
+  `MetadataScreen` alone. B on that screen cancels; the job stops at the next game and
+  everything written stays. `running` is "not completed" rather than "active" so a second A
+  during that wind-down cannot start a job beside the first.
+- **[LibretroDatabase.kt](app/src/main/java/com/example/minilauncher/LibretroDatabase.kt)** —
+  the `.rdb` reader (`RARCHDB\0`, an index offset, then msgpack maps until a nil; only the
+  forms libretro's writer emits are decoded), plus `displayTitle()` — the database name
+  without its trailing `(USA) (Rev 1)` groups, article left where No-Intro puts it so the
+  list keeps the order the file names have — and `thumbnailFileName()`, libretro's rule of
+  replacing `` &*/:`<>?\| `` with `_`. Pure Kotlin, covered by the JVM unit tests.
+- **[MetadataScreen.kt](app/src/main/java/com/example/minilauncher/MetadataScreen.kt)** and
+  **[GameScreen.kt](app/src/main/java/com/example/minilauncher/GameScreen.kt)** — the two
+  screens with nothing to focus: the download's numbers, and one game's box art beside its
+  details. Their A/START/B are taken in `MainActivity.dispatchKeyEvent`, since no row is
+  there to receive a key. The box art is decoded from disk inside the screen
+  (`produceState` on IO) so the screen swap does not wait on a file.
 - **[RomFolder.kt](app/src/main/java/com/example/minilauncher/RomFolder.kt)** — the one place
   SAF appears: the system folder picker answers with a `content://` tree URI, and nothing
   downstream can use one (the scan is `File.listFiles()`, RetroArch's `ROM` extra is a path),
@@ -204,9 +240,9 @@ Android's fallback keymap (BUTTON_A → DPAD_CENTER, BUTTON_B → BACK). The ove
 has no activity back-dispatch, so GameOverlayService intercepts B/BACK on its root view
 and lets every other key flow to the focus system.
 
-Four keys sit outside that model. **A and B are there for latency** — every stock Android
+Five keys sit outside that model. **A and B are there for latency** — every stock Android
 path for them fires on the button *release*, which on a handheld means sitting out the
-whole ~100ms hold before anything starts. SELECT and D-pad left/right are there for
+whole ~100ms hold before anything starts. SELECT, START and D-pad left/right are there for
 dispatch reasons instead:
 
 - **A** activates the focused row from an `onPreviewKeyEvent` in `Modifier.menuClickable`,
@@ -227,6 +263,11 @@ dispatch reasons instead:
   `MainActivity.dispatchKeyEvent` takes it directly. It opens whatever settings the current
   screen has — the options screen from home, a console's own settings from its game list —
   and is consumed everywhere else.
+- **START** has no fallback mapping either, so it reaches the focused row as itself: a row
+  with a `MenuEntry.onStart` takes it from an `onPreviewKeyEvent` in `MenuRow`, on the down
+  like A. With nothing focused it does nothing, as stock. On the two screens without rows
+  (Metadata, Game) `dispatchKeyEvent` takes A, DPAD_CENTER and START itself — on *those
+  screens only*, so a list's DPAD_CENTER still reaches Compose.
 - **D-pad left/right** on an option row are consumed by the row itself to step through the
   option's values — otherwise the focus search would wander sideways out of the row. That
   one is a plain `onKeyEvent`, which is safe only because `clickable` passes left/right
