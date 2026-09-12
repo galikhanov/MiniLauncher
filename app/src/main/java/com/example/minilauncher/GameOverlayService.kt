@@ -17,8 +17,15 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
@@ -28,6 +35,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import java.io.File
 
 /*
  * Foreground service holding the in-game overlay menu and the AI-service
@@ -39,6 +47,8 @@ class GameOverlayService : Service() {
     companion object {
         const val TAG = "GameOverlayService"
         const val ACTION_HIDE = "com.example.minilauncher.HIDE_OVERLAY"
+        /** The ROM being launched - what the overlay is titled and where its slots' files are. */
+        const val EXTRA_ROM_PATH = "rom_path"
         // Non-default port (RetroArch's default ai_service_url uses 4404) so a
         // stock RetroArch with the AI service enabled never hits our trigger
         const val AI_SERVICE_PORT = 53716
@@ -53,16 +63,57 @@ class GameOverlayService : Service() {
     private var params: WindowManager.LayoutParams? = null
     private var isShowing = false
     private var httpServer: AiServiceHttpServer? = null
+    // Snapshot state: the service outlives a launch, and the title is read
+    // in composition
+    private var romPath by mutableStateOf<String?>(null)
 
-    // Slot commands work while the overlay holds focus - they execute at
-    // parse time in RetroArch's network poll, unlike the argument-less hotkey
-    // commands, which are dropped in this state (doc §6.4)
-    private val entries = listOf(
-        MenuEntry("Resume") { hide() },
-        MenuEntry("Save State (slot 1)") { NciClient.send("SAVE_STATE_SLOT 1") },
-        MenuEntry("Load State (slot 1)") { NciClient.send("LOAD_STATE_SLOT 1") },
-        MenuEntry("Close Game") { closeGame() },
+    private enum class SlotAction(val command: String) {
+        Save("SAVE_STATE_SLOT"),
+        Load("LOAD_STATE_SLOT"),
+    }
+
+    // The slot panel (SlotPicker.kt) follows the highlight, as in MinUI: it is
+    // beside the menu whenever Save or Load is the focused row, left/right
+    // pick the slot, and A on the row is the confirm. The slot is kept across
+    // opens, so the next save or load offers the one used last.
+    private var focusedAction by mutableStateOf<SlotAction?>(null)
+    private var selectedSlot by mutableIntStateOf(0)
+    private var takenSlots by mutableStateOf(List(SaveStates.SLOT_COUNT) { false })
+
+    private val menuEntries = listOf(
+        MenuEntry("Continue") { hide() },
+        slotEntry("Save", SlotAction.Save),
+        slotEntry("Load", SlotAction.Load),
+        MenuEntry("Quit") { closeGame() },
     )
+
+    // Focus lost and gained can arrive in either order when the highlight
+    // moves between the two rows, hence the check before clearing
+    private fun slotEntry(label: String, action: SlotAction) = MenuEntry(
+        label,
+        onFocused = { focused ->
+            if (focused) focusedAction = action
+            else if (focusedAction == action) focusedAction = null
+        },
+    ) {
+        // Slot commands are the argument-taking form, the kind RetroArch
+        // executes while the overlay holds focus (doc §7.1)
+        if (action == SlotAction.Load && !takenSlots[selectedSlot]) return@MenuEntry
+        NciClient.send("${action.command} ${SaveStates.SLOT_BASE + selectedSlot}")
+        hide()
+    }
+
+    // Whether a slot is taken is read off the file system once per open: a
+    // save lands a frame or more after its command (RetroArch runs it as a
+    // task), so a panel that refreshed itself would still show the old state.
+    // Hiding right after the command sidesteps that and, for Load, is what
+    // resumes the game.
+    private fun readTakenSlots() {
+        val rom = romPath
+        takenSlots = List(SaveStates.SLOT_COUNT) { slot ->
+            rom != null && SaveStates.slotFile(rom, slot).exists()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -95,7 +146,12 @@ class GameOverlayService : Service() {
         when (intent?.action) {
             ACTION_HIDE -> hide()
             else -> {
-                // started without action - keep running so the HTTP server is up before RetroArch
+                // A launch: keep running so the HTTP server is up before
+                // RetroArch, and note which game the overlay is for
+                intent?.getStringExtra(EXTRA_ROM_PATH)?.let {
+                    romPath = it
+                    selectedSlot = 0
+                }
             }
         }
         return START_STICKY
@@ -119,6 +175,7 @@ class GameOverlayService : Service() {
         }
         ensureOverlayView()
         isShowing = true
+        readTakenSlots()
         overlayView?.visibility = View.VISIBLE
         // Make focusable so D-pad/keys go to overlay and RetroArch loses focus
         params?.let { p ->
@@ -163,6 +220,32 @@ class GameOverlayService : Service() {
 
     fun isOverlayShowing(): Boolean = isShowing
 
+    // Every key the window gets, before the ComposeView sees it. B/BACK is
+    // taken here (a service window has no activity back-dispatch, so
+    // BackHandler cannot be used), on the down like the launcher's B and for
+    // the same latency reason. Left/right on the Save and Load rows step the
+    // slot - taken here rather than by the row so the focus search never
+    // wanders sideways out of it. Everything else flows down to Compose,
+    // which is what moves the highlight and fires A on the focused row.
+    private fun onKey(event: KeyEvent): Boolean {
+        val down = event.action == KeyEvent.ACTION_DOWN
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
+                if (down && event.repeatCount == 0) hide()
+                return true // consume the UP too, so no one sees half a press
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (focusedAction == null) return false
+                if (down) {
+                    val step = if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                    selectedSlot = (selectedSlot + step).coerceIn(0, SaveStates.SLOT_COUNT - 1)
+                }
+                return true
+            }
+        }
+        return false
+    }
+
     private fun ensureOverlayView() {
         if (overlayView != null) return
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -178,33 +261,40 @@ class GameOverlayService : Service() {
                 CompositionLocalProvider(
                     LocalMenuRowHeight provides remember { MenuRowHeight() }
                 ) {
-                    MenuScreen(
-                        title = "MiniLauncher Overlay (Option A)",
-                        entries = entries,
-                        hints = listOf("B" to "BACK", "A" to "OKAY"),
-                    )
+                    MenuScaffold(
+                        title = romPath?.let { File(it).nameWithoutExtension } ?: "MiniLauncher",
+                        footer = {
+                            HintBar(
+                                listOf("B" to "BACK", "A" to "OKAY"),
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                            )
+                        },
+                    ) {
+                        MenuList(menuEntries)
+                        if (focusedAction != null) {
+                            SlotPicker(
+                                taken = takenSlots[selectedSlot],
+                                selected = selectedSlot,
+                                count = SaveStates.SLOT_COUNT,
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .fillMaxWidth(SlotPickerWidth),
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Window focusability is flipped in show()/hide(). Only B/BACK is
-        // intercepted here (a service window has no activity back-dispatch,
-        // so BackHandler cannot be used); everything else flows down to the
-        // ComposeView, where focus navigation drives the menu (MenuList.kt).
+        // Window focusability is flipped in show()/hide(). Keys not taken by
+        // onKey() flow down to the ComposeView, where focus navigation drives
+        // the menu (MenuList.kt).
         //
         // The root must stay NON-focusable: a focusable root fills the window
         // and would hold the view focus itself, and a D-pad focus search from
         // it finds no candidate below (the ComposeView occupies the same
         // rect), so focus could never reach the menu rows.
-        val view = KeyInterceptingFrameLayout(this) { event ->
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
-                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) hide()
-                    true // consume the UP too, so no one sees half a press
-                }
-                else -> false
-            }
-        }.apply {
+        val view = KeyInterceptingFrameLayout(this, ::onKey).apply {
             isFocusable = false
             isFocusableInTouchMode = false
             // The dim over the game must stay on this root: show()/hide()

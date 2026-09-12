@@ -87,7 +87,7 @@ this design was verified against). Anything offered there must also be listed in
 manifest's `<queries>` block, or the core-path lookup below reports RetroArch as not
 installed.
 
-String extras: `ROM`, `LIBRETRO`, `CONFIGFILE`, `DATADIR`, `SDCARD` (plus optional `IME`,
+String extras: `ROM`, `LIBRETRO`, `CONFIGFILE`, `DATADIR` (plus optional `SDCARD`, `IME`,
 `EXTERNAL`, `APK`). As implemented in `MainActivity.launchRetroarch()`:
 
 ```kotlin
@@ -98,52 +98,62 @@ Intent(Intent.ACTION_MAIN).apply {
     putExtra("LIBRETRO", corePath)      // resolved dynamically, see below
     putExtra("CONFIGFILE", CONFIG_PATH) // our config, see §8
     putExtra("DATADIR", dataDir)        // RetroArch's private dir - the installed half, §4.1
-    putExtra("SDCARD", LAUNCHER_DIR)    // our folder - the user-data half, §4.1
     addCategory(Intent.CATEGORY_LAUNCHER)
     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
 }
 ```
 
-### 4.1 `DATADIR` and `SDCARD` — the two anchors, and why both
+### 4.1 `DATADIR` for the installed half; the user directories pinned by key
 
 Launching `RetroActivityFuture` directly skips `MainMenuActivity`, which is where stock
-RetroArch settles its paths — by passing these two extras. `frontend_unix_get_env()` in
-`frontend/drivers/platform_unix.c` (1.22.2) derives the defaults from them in two groups:
+RetroArch settles its paths. `frontend_unix_get_env()` in `frontend/drivers/platform_unix.c`
+(1.22.2) derives the defaults from two intent extras, in two groups:
 
 - **`DATADIR`** → `app_dir`: everything *installed* — `assets`, `shaders`, `overlays`,
   `cores`, `info`, `autoconfig`, `filters`, `database` — each `<DATADIR>/<name>`. The value
-  is RetroArch's private data dir, `retroarchDataDir()`.
+  is RetroArch's private data dir, `retroarchDataDir()`. Passed on **every** launch:
+  RetroArch persists `"default"` for a directory the user has not changed and re-resolves it
+  from `g_defaults` at each start, so a launch without it would find those directories
+  empty again.
 - **`SDCARD`** → `internal_storage_path`: everything the *user* accumulates — `saves`,
   `states`, `system` (BIOS), `screenshots`, `playlists`, `config/remaps`, `cheats`, `temp` —
-  each `<SDCARD>/RetroArch/<name>`, if that path passes `test_permissions()`. The name is
-  RetroArch's, not a physical card: its own launcher passes the shared-storage root. This
-  launcher passes `LAUNCHER_DIR` instead, so the tree is `<shared>/MiniLauncher/RetroArch/`
-  — **isolated** from standalone RetroArch's `<shared>/RetroArch/`, by choice: saves, states
-  and BIOS files of a launched game never mix with those of a standalone session, at the
-  price of a BIOS having to be placed in both `system/` folders.
+  each `<SDCARD>/RetroArch/<name>`. The parent is chosen by a `switch` on which storage is
+  writable: `SDCARD` first, then `EXTERNAL`, then `app_dir` — RetroArch's private storage,
+  unreadable to the user and to this launcher — as the last resort (*verified on-device*).
 
-The second group's parent is chosen by a `switch` on which storage is writable: `SDCARD`
-first, then `EXTERNAL`, then `app_dir` as the last resort. That fallback is the trap:
-**`DATADIR` alone moves saves and states into `<dataDir>/saves`** — RetroArch's private
-storage, unreadable to the user and to this launcher (*verified on-device*, and the reason an
-earlier design passed neither extra). With both, a fresh config resolves to a complete,
-readable set of folders — the installed half shared with standalone RetroArch, the user half
-our own.
+**This launcher does not pass `SDCARD`.** The extra says "put everything *somewhere*
+readable"; what the launcher needs is "this directory is *here*, and a config the user
+saves from RetroArch's menu cannot move it". So the directories the launcher has a stake in
+are pinned by their config key instead — `MainActivity.RETROARCH_DIRS`, re-asserted every
+launch like the rest of §8 — and the private-storage fallback is accepted for the rest:
 
-Both are passed on **every** launch, not just the first. RetroArch persists `"default"` for a
-directory the user has not changed and re-resolves it from `g_defaults` at each start, so a
-launch without the extras would find those directories empty again.
+| Key | Folder | Why the launcher cares |
+|---|---|---|
+| `rgui_config_directory` | `<shared>/MiniLauncher/config` | where Save Core Preset and core options land, and the first place the next launch looks (§8.1) |
+| `system_directory` | `<shared>/MiniLauncher/system` | BIOS files — the user has to be able to put them there |
+| `savefile_directory` | `<shared>/MiniLauncher/saves` | in-game saves (`.srm`) — not read by the launcher, but the user's progress must not live in private storage, where it is invisible and deleted with the app |
+| `savestate_directory` | `<shared>/MiniLauncher/states` | the overlay reads slot files by path (§7.1) |
 
-Two consequences to know:
+Not pinned — playlists and history (unused), remaps and cheats (they still work; RetroArch
+reads its own private dir; the user just cannot see or back them up), cache, logs,
+thumbnails. Screenshots join the table when the slot preview needs them.
 
-- **The touch overlay resolves.** With `DEFAULT_DIR_OVERLAY` populated, RetroArch's default
-  `input_overlay` path exists and `config_overlay_enable_default()` is *on* for mobile builds,
-  so `input_overlay_enable = false` in the generated config (§8) is the only thing keeping the
-  on-screen gamepad off a device with real buttons. A user who wants it can turn it on in
-  RetroArch's menu.
-- **Saves live in `<shared>/MiniLauncher/RetroArch/saves`, not beside the content.** Saves
-  written by an earlier launcher build sit next to the ROM and are not found there until
-  moved — a one-off for the user, not something the launcher does.
+Two things learned on-device that the table depends on:
+
+- **A directory key whose folder does not exist is ignored** and the default takes over
+  (observed for `savestate_directory`, 1.22.2: the state landed in
+  `<SDCARD>/RetroArch/states/<core>/`). `launchGame()` creates every pinned folder before
+  starting RetroArch.
+- **The touch overlay resolves.** With `DEFAULT_DIR_OVERLAY` populated from `DATADIR`,
+  RetroArch's default `input_overlay` path exists and `config_overlay_enable_default()` is
+  *on* for mobile builds, so `input_overlay_enable = false` in the generated config (§8) is
+  the only thing keeping the on-screen gamepad off a device with real buttons. A user who
+  wants it can turn it on in RetroArch's menu.
+
+Saves live in `<shared>/MiniLauncher/saves`, not beside the content; a build that anchored
+the tree through `SDCARD` put them in `<shared>/MiniLauncher/RetroArch/saves`, and BIOS
+files in `.../RetroArch/system`. Moving those is a one-off for the user, not something the
+launcher does.
 
 ### 4.2 What the autoconfig directory buys
 
@@ -344,8 +354,23 @@ queued**. But the gate is narrower than it first looks:
 
 **Menu buttons therefore use `QUIT` and the argument/slot forms** — no hide-first-and-wait
 tricks. Note: older references claim there is no `SAVE_STATE_SLOT`; it exists in current
-RetroArch and pairs with `LOAD_STATE_SLOT`. Nothing reports the current slot back — track
-it in the overlay. `SET_SHADER` takes a file path and is the one way to change a shader
+RetroArch and pairs with `LOAD_STATE_SLOT`. Nothing reports the current slot back — the
+overlay tracks its slots itself (`SaveStates.kt`): eight of them, RetroArch slots 500–507
+so RetroArch's own menu and hotkeys, which walk up from 0, never land on one. MinUI's slot
+panel (`SlotPicker.kt`) — a framed preview box over a row of dots — sits beside the menu
+whenever Save or Load is the highlighted row; left/right pick the slot (taken by the
+service's key interceptor, so the focus search never wanders sideways) and A on the row is
+the confirm. The panel is not focusable (§6.2). The slot is remembered across opens. Whether a
+slot is taken is read off the file system: RetroArch names a state after the content,
+`<savestate_directory>/<content name>.state<slot>` (`.state` alone for slot 0), and §8
+pins that directory flat. The check runs once per overlay open, and both Save and Load
+hide the overlay right after their command — for Load that is what resumes the
+game, and for Save it avoids showing a stale list, since the save runs as a task and the
+file lands a frame or more after the command. Two on-device findings (1.22.2): RetroArch's
+OSD reports "Saved state to slot: 0" for a `SAVE_STATE_SLOT 501` — the message prints the
+menu's current slot setting, not the argument; the file is `.state501` all the same. And a
+`savestate_directory` that does not exist yet is silently ignored in favour of the default,
+so the launcher creates the folder before every launch (§4.1). `SET_SHADER` takes a file path and is the one way to change a shader
 **mid-game**; a bare `SET_SHADER` clears. Nothing in the launcher sends it — the shader is
 the user's to set in RetroArch's menu, saved as a preset RetroArch finds itself (§8.1).
 
@@ -410,6 +435,8 @@ changes it in RetroArch's menu and saves with **Save Current Configuration**:
 | `input_ai_service` | `nul` | keyboard bind explicitly unbound |
 | `input_ai_service_btn` | the Menu Button option's keycode, `4` (Back) by default | the button that opens the overlay (§5) |
 | `input_overlay_enable` | `false` | the on-screen touch gamepad, which `config_overlay_enable_default()` turns **on** for any `RARCH_MOBILE` build. With `DATADIR` passed the overlay dir resolves (§4.1), so this key is the only thing keeping it off. Not `menu_show_overlays`, which only hides the Quick Menu's overlay submenu and draws nothing either way |
+| `rgui_config_directory`, `system_directory`, `savefile_directory`, `savestate_directory` | `<shared-storage>/MiniLauncher/{config,system,saves,states}` | the user directories the launcher has a stake in, pinned instead of anchored through `SDCARD` (§4.1, `RETROARCH_DIRS`) |
+| `sort_savestates_enable`, `sort_savestates_by_content_enable` | `false` | no per-core or per-content subfolder, so the slot file's path is `<states>/<content name>.state<slot>` and nothing else |
 | `input_menu_toggle_gamepad_combo` | `6` (L1+R1) | **debug only** — escape hatch into RetroArch's real menu; remove for release. L1+R1 rather than L2+R2 because the loaded pad profile binds the triggers as axes and the combo tests digital buttons (§4.2) |
 
 **Why the file is kept rather than rewritten.** RetroArch saves settings into the config it
@@ -419,9 +446,8 @@ and saves with Save Current Configuration; the launcher inherits them. The file 
 RetroArch's to fill; what the launcher does on each launch is re-assert its own keys.
 
 **Why saving is explicit rather than on exit.** `config_save_on_exit` makes every QUIT
-rewrite a 3000-line file, and the overlay's Close Game races RetroArch's exit as it is
-(`GameOverlayService.closeGame()` brings the launcher up right after sending `QUIT`); a
-slower exit loses that race more often. The user saves when they mean to.
+rewrite a 3000-line file, and the overlay's Quit races RetroArch's exit as it is; a slower
+exit loses that race more often. The user saves when they mean to.
 
 **Why existing lines for those keys are stripped first, not merely appended over.** On a
 duplicate key RetroArch takes the **first** occurrence (*source-verified, 1.22.2*:
@@ -433,8 +459,8 @@ survive every save. Dropping the lines whose key is ours before appending keeps 
 one copy of each and makes the block's position irrelevant. The `# MiniLauncher` line that
 heads the block is a courtesy for anyone reading the file; RetroArch discards it on save.
 
-A fresh file holds only these keys; every directory RetroArch then saves into it comes from
-the `DATADIR` and `SDCARD` extras (§4.1).
+A fresh file holds only these keys; every other directory RetroArch then saves into it
+comes from the `DATADIR` extra or its private-storage fallback (§4.1).
 
 ### 8.1 Shaders: where a saved preset lands
 
@@ -459,13 +485,13 @@ default), `video_shader_load_auto_shader_preset` in `gfx/video_shader_parse.c` l
 `<core>/<core>.glslp` (and the game- and content-directory variants beside it) in these
 folders, in order, taking the first hit:
 
-1. the menu-config directory, `rgui_config_directory` — with the `SDCARD` extra set to our
-   folder (§4.1) that is `<shared-storage>/MiniLauncher/RetroArch/config`;
+1. the menu-config directory, `rgui_config_directory` — pinned to
+   `<shared-storage>/MiniLauncher/config` (§4.1);
 2. the directory of the config file RetroArch was launched with — `LAUNCHER_DIR`, ours;
 3. `<video_shader_dir>/presets`.
 
 **Save Core Preset writes to the first of those that is set** — so a preset saved from the
-menu lands in `<shared-storage>/MiniLauncher/RetroArch/config/<core>/<core>.glslp`, and is
+menu lands in `<shared-storage>/MiniLauncher/config/<core>/<core>.glslp`, and is
 the first place the next launch looks. Core options (`<core>.opt`) go to the same folder.
 `<core>` is RetroArch's own name for the core (`mGBA` where the file is `mgba`), taken from
 `corename` in `assets/info/<file>_libretro.info`.
@@ -554,11 +580,8 @@ RetroArch's long tail of shaders, overrides, and obscure cores.
 
 ## 12. Next steps
 
-- Write `savefile_directory` / `savestate_directory` explicitly, now that there is a real
-  per-console path to point them at (`Console.romsDir`, §8) — states and saves in a known,
-  launcher-visible place rather than wherever the default leaves them.
-- Multi-slot save/load UI in the overlay (track the current slot in the app — nothing
-  reports it back, §7.1).
+- Write `savefile_directory` explicitly too, as `savestate_directory` now is (§8).
+- Slot screenshots: a preview of the state behind the focused slot, as MinUI shows.
 - Overlay gamepad-navigation polish (focus rings, D-pad traversal on real hardware).
 - Per-game config generation (the §7.2 "recommended split").
 - Remove the `input_menu_toggle_gamepad_combo` debug binding for release (§8).

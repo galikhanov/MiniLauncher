@@ -175,14 +175,15 @@ private fun GameListPreview() {
 private fun OverlayScreenPreview() {
     Box(modifier = Modifier.fillMaxSize().background(MenuColors.Scrim)) {
         MenuScreen(
-            title = "MiniLauncher Overlay (Option A)",
+            title = "Adventure Island",
             entries = listOf(
-                MenuEntry("Resume") {},
-                MenuEntry("Save State (slot 1)") {},
-                MenuEntry("Load State (slot 1)") {},
-                MenuEntry("Close Game") {},
+                MenuEntry("Continue") {},
+                MenuEntry("Save") {},
+                MenuEntry("Load") {},
+                MenuEntry("Quit") {},
             ),
             hints = listOf("B" to "BACK", "A" to "OKAY"),
         )
     }
 }
+

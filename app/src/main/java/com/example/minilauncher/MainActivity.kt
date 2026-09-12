@@ -39,6 +39,22 @@ class MainActivity : AppCompatActivity() {
         val CONFIG_PATH: String
             get() = "$LAUNCHER_DIR/retroarch.cfg"
 
+        // The RetroArch directories the launcher has a stake in, pinned in
+        // the config by key rather than anchored through the SDCARD extra:
+        // the overlay reads the states, the user has to reach the saves and
+        // put a BIOS in system, and RetroArch's menu saves its per-core
+        // overrides and presets into config (doc §8.1). Each is a path the
+        // launcher knows and a config saved from RetroArch's menu cannot
+        // move. Everything not listed - playlists, remaps, cheats, cache -
+        // lands in RetroArch's private storage (doc §4.1).
+        val RETROARCH_DIRS: Map<String, String>
+            get() = mapOf(
+                "rgui_config_directory" to "$LAUNCHER_DIR/config",
+                "system_directory" to "$LAUNCHER_DIR/system",
+                "savefile_directory" to "$LAUNCHER_DIR/saves",
+                "savestate_directory" to SaveStates.DIR,
+            )
+
         // Heads the launcher's block at the end of the config. RetroArch drops
         // it on save, which is fine - the keys are found by name, not by it.
         private const val CONFIG_MARKER = "# MiniLauncher"
@@ -55,7 +71,7 @@ class MainActivity : AppCompatActivity() {
         put("network_cmd_port", NciClient.PORT.toString())
         // Saving is the user's explicit act in RetroArch's menu, not a side
         // effect of every QUIT: an exit that also rewrites a 3000-line file
-        // is a slower one, and the overlay's Close Game races it (doc §8).
+        // is a slower one, and the overlay's Quit races it (doc §8).
         put("config_save_on_exit", "false")
         // QUIT otherwise needs a confirming second press (default-on).
         // confirm_quit is the current key; quit_press_twice its pre-rename
@@ -69,6 +85,11 @@ class MainActivity : AppCompatActivity() {
         put("ai_service_mode", "0")
         put("input_ai_service", "nul") // clear stale keyboard bind from earlier builds
         put("input_ai_service_btn", options.menuButton.padButton.toString())
+        putAll(RETROARCH_DIRS)
+        // The overlay finds a slot's state by path (SaveStates.kt), so
+        // RetroArch's per-core / per-content subfolders are kept out of it
+        put("sort_savestates_enable", "false")
+        put("sort_savestates_by_content_enable", "false")
         // Defaults to true on mobile (config_overlay_enable_default), and with
         // DATADIR passed the overlay dir resolves, so this is the only thing
         // keeping the on-screen gamepad off a device with real buttons
@@ -474,10 +495,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         writeConfig()
+        // RetroArch ignores a directory key whose folder does not exist yet
+        // and falls back to its default (verified on-device, 1.22.2)
+        RETROARCH_DIRS.values.forEach { File(it).mkdirs() }
 
         // Start overlay service so the window and the AI service HTTP server
         // are ready before RetroArch comes up
         val overlayIntent = Intent(this, GameOverlayService::class.java)
+            .putExtra(GameOverlayService.EXTRA_ROM_PATH, romPath)
         startForegroundService(overlayIntent)
 
         // Small delay to let service create window, then launch RetroArch
@@ -530,17 +555,12 @@ class MainActivity : AppCompatActivity() {
             putExtra("ROM", romPath)
             putExtra("LIBRETRO", retroarchCorePath(dataDir, console))
             putExtra("CONFIGFILE", CONFIG_PATH)
-            // The two anchors RetroArch's own launcher passes: DATADIR for what
-            // is installed (assets, shaders, cores, info), SDCARD for the user
-            // data tree RetroArch puts at <SDCARD>/RetroArch (saves, states,
-            // system). Ours rather than the shared-storage root, so a launch
-            // from here keeps its saves and BIOS apart from standalone
-            // RetroArch's. Both, every launch - RetroArch persists "default"
-            // for an untouched directory and re-resolves it from these at
-            // each start. DATADIR alone would put the saves in RetroArch's
-            // private storage (doc §4.1).
+            // Where what is installed lives (assets, shaders, cores, info).
+            // Every launch - RetroArch persists "default" for an untouched
+            // directory and re-resolves it from this at each start. The user
+            // directories are not anchored through the SDCARD extra but pinned
+            // by key in the config, RETROARCH_DIRS (doc §4.1).
             putExtra("DATADIR", dataDir)
-            putExtra("SDCARD", LAUNCHER_DIR)
             putExtra("IME", "com.android.inputmethod.latin/.LatinIME")
             addCategory(Intent.CATEGORY_LAUNCHER)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED

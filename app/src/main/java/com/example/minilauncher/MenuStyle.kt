@@ -77,6 +77,11 @@ object MenuDimens {
     val SectionGap = 12.dp
     val RowGap = 4.dp
 
+    // The overlay's slot panel (SlotPicker.kt)
+    val SlotFrameInset = 10.dp
+    val SlotDot = 8.dp
+    val SlotDotGap = 10.dp
+
     /**
      * Height of a button hint's badge, sized to the text beside it. Taken from
      * the font rather than fixed in dp so it holds up at a system font scale

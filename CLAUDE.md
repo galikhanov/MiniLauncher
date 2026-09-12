@@ -50,7 +50,10 @@ One APK, a handful of loosely coupled pieces (doc §2):
   as a block at the end of the file on every launch, keeping everything RetroArch has saved
   into it and stripping earlier copies of those keys first (RetroArch takes the *first*
   occurrence of a duplicate; doc §8). Built per launch rather than once, because the menu
-  button is an option. Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each one
+  button is an option. `RETROARCH_DIRS` is the part of it that places RetroArch's user
+  directories — config, system, saves, states — under `LAUNCHER_DIR` by key; the launch
+  intent passes `DATADIR` only, no `SDCARD`, and whatever is not in that map lands in
+  RetroArch's private storage (doc §4.1). Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each one
   naming its `parent` so B leaves to where it came from.
 
   The ROM folder is the one setting a picker sets rather than the form: its row hands A to
@@ -108,7 +111,20 @@ One APK, a handful of loosely coupled pieces (doc §2):
 - **[GameOverlayService.kt](app/src/main/java/com/example/minilauncher/GameOverlayService.kt)** —
   foreground service owning the overlay window (`TYPE_APPLICATION_OVERLAY`, added hidden at
   launch) and the trigger HTTP server. Open/close only flips window focusability and
-  visibility.
+  visibility. The overlay is the menu (Continue, Save, Load, Quit) plus the slot panel,
+  shown beside it whenever Save or Load is the highlighted row — the rows report their
+  focus through `MenuEntry.onFocused`. Left/right on those rows step the slot (taken in the
+  service's `onKey`, so the focus search never leaves the row); A on the row is the confirm,
+  through the row's ordinary activation; B hides the overlay. Which slots are taken is read
+  once per open. The launch intent tells the service which ROM is running, which titles the
+  overlay and locates its slot files.
+- **[SlotPicker.kt](app/src/main/java/com/example/minilauncher/SlotPicker.kt)** — the
+  slot panel itself, MinUI's framed preview box over a row of dots. A pure picture of the
+  service's state: it is not focusable and handles no keys.
+- **[SaveStates.kt](app/src/main/java/com/example/minilauncher/SaveStates.kt)** — the
+  overlay's eight save slots: RetroArch slots 500–507, and the file each one is. Nothing
+  reports a slot back from RetroArch, so "Empty Slot" vs "Taken Slot" is a file-exists
+  check against the states folder the generated config pins flat (doc §7.1, §8).
 - **[AiServiceHttpServer.kt](app/src/main/java/com/example/minilauncher/AiServiceHttpServer.kt)**
   (trigger in) + **[NciClient.kt](app/src/main/java/com/example/minilauncher/NciClient.kt)**
   (commands out) — the two loopback channels to RetroArch.

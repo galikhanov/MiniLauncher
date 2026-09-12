@@ -41,10 +41,13 @@ import androidx.compose.ui.unit.Density
 /**
  * One activatable row of a menu screen. A row with [enabled] false is dimmed and
  * drops out of the focus search entirely, so the D-pad steps over it.
+ * [onFocused] reports the row gaining and losing the highlight, for a screen
+ * that shows something beside the highlighted row (the overlay's slot panel).
  */
 data class MenuEntry(
     val label: String,
     val enabled: Boolean = true,
+    val onFocused: (Boolean) -> Unit = {},
     val onSelect: () -> Unit,
 )
 
@@ -93,7 +96,7 @@ private val InstantBringIntoView = object : BringIntoViewSpec {
 fun MenuList(entries: List<MenuEntry>, modifier: Modifier = Modifier) {
     MenuBody(entries.size, modifier) { index ->
         val entry = entries[index]
-        MenuRow(entry.label, entry.enabled, onClick = entry.onSelect)
+        MenuRow(entry.label, entry.enabled, onFocused = entry.onFocused, onClick = entry.onSelect)
     }
 }
 
@@ -150,6 +153,7 @@ fun MenuBody(
 private fun MenuRow(
     label: String,
     enabled: Boolean = true,
+    onFocused: (Boolean) -> Unit = {},
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -158,7 +162,10 @@ private fun MenuRow(
         label,
         focused = focused,
         modifier = modifier
-            .menuRowFocus { focused = it }
+            .menuRowFocus {
+                focused = it
+                onFocused(it)
+            }
             .menuClickable(enabled, onClick),
         enabled = enabled,
     )
