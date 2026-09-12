@@ -245,7 +245,8 @@ class GameOverlayService : Service() {
     // QUIT and nothing more: RetroArch runs in its own task, so its exit
     // returns the launcher to the front by itself. Bringing the launcher up
     // here would cover RetroArch before the command is processed, and an
-    // exit that loses its window stalls until it is fronted again.
+    // exit that loses its window stalls until it is fronted again. The
+    // resume state is RetroArch's own auto-save on the way out (doc §7.1).
     private fun closeGame() {
         hide()
         NciClient.send("QUIT")

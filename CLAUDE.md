@@ -147,8 +147,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
 - **[MetadataScreen.kt](app/src/main/java/com/example/minilauncher/MetadataScreen.kt)** and
   **[GameScreen.kt](app/src/main/java/com/example/minilauncher/GameScreen.kt)** — the two
   screens with nothing to focus: the download's numbers, and one game's box art beside its
-  details. Their A/START/B are taken in `MainActivity.dispatchKeyEvent`, since no row is
-  there to receive a key. The box art is decoded from disk inside the screen
+  details. Their A/START/B — and the game screen's X — are taken in
+  `MainActivity.dispatchKeyEvent`, since no row is there to receive a key. The box art is decoded from disk inside the screen
   (`produceState` on IO) so the screen swap does not wait on a file.
 - **[RomFolder.kt](app/src/main/java/com/example/minilauncher/RomFolder.kt)** — the one place
   SAF appears: the system folder picker answers with a `content://` tree URI, and nothing
@@ -185,7 +185,15 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `savestate_thumbnail_enable` in the generated config has it write beside every state —
   from the core's cached frame, so a save made while the overlay holds focus gets one too
   (doc §7.1). `loadThumbnail()` decodes one, bounded in width; it blocks, so it is the
-  service's worker thread that calls it.
+  service's worker thread that calls it. Also the **resume state**, `<rom>.state.auto` —
+  RetroArch's own auto-save, which `savestate_auto_save` in the generated config has it
+  write on every exit, the overlay's Quit included, and `savestate_auto_load` has it read
+  at content start on a resume launch only (doc §7.1, §8). A game whose file exists gets an
+  X hint at the footer's left end, on its list row and its screen, and X launches it with
+  `resume = true`. Which game is in front — the list's highlighted row
+  (`MenuEntry.onFocused`) or the open game screen — is `MainActivity.focusedGame`, and its
+  resumability is re-read in `onResume`, because the game just quit has a state its list
+  was built without.
 - **[AiServiceHttpServer.kt](app/src/main/java/com/example/minilauncher/AiServiceHttpServer.kt)**
   (trigger in) + **[NciClient.kt](app/src/main/java/com/example/minilauncher/NciClient.kt)**
   (commands out) — the two loopback channels to RetroArch.
@@ -194,7 +202,9 @@ UI: [MenuScreen.kt](app/src/main/java/com/example/minilauncher/MenuScreen.kt) ho
 MinUI-style screen shape — `MenuScaffold` (title, body, footer) and, built on it,
 `MenuScreen`, which serves *every* list screen: launcher home, game list and the in-game
 overlay alike. It also owns the `HintBar`, where a one-letter button gets a circle and a
-named one (SELECT) a pill. `MenuScaffold`'s title is left-aligned by default and centred by
+named one (SELECT) a pill; a screen's footer is two of them (`HintBars`), the row's own
+hints at the right end and, on its own at the left, one that comes and goes with the
+highlighted row (`ResumeHint`) or belongs to the screen rather than a row (home's SELECT). `MenuScaffold`'s title is left-aligned by default and centred by
 the options screens (`titleAlignment`). The scrolling body, `MenuEntry` and the shared
 row-height cache (`MenuRowHeight` / `LocalMenuRowHeight`) live in
 [MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt); `MenuList` is the
@@ -261,10 +271,10 @@ Android's fallback keymap (BUTTON_A → DPAD_CENTER, BUTTON_B → BACK). The ove
 has no activity back-dispatch, so GameOverlayService intercepts B/BACK on its root view
 and lets every other key flow to the focus system.
 
-Five keys sit outside that model. **A and B are there for latency** — every stock Android
+Six keys sit outside that model. **A and B are there for latency** — every stock Android
 path for them fires on the button *release*, which on a handheld means sitting out the
-whole ~100ms hold before anything starts. SELECT, START and D-pad left/right are there for
-dispatch reasons instead:
+whole ~100ms hold before anything starts. SELECT, START, X and D-pad left/right are there
+for dispatch reasons instead:
 
 - **A** activates the focused row from an `onPreviewKeyEvent` in `Modifier.menuClickable`,
   on the key *down*. `Modifier.clickable` is still in the chain for touch, but it runs
@@ -289,6 +299,10 @@ dispatch reasons instead:
   like A. With nothing focused it does nothing, as stock. On the two screens without rows
   (Metadata, Game) `dispatchKeyEvent` takes A, DPAD_CENTER and START itself — on *those
   screens only*, so a list's DPAD_CENTER still reaches Compose.
+- **X** is START's twin: `MenuEntry.onX`, taken by the same preview handler in `MenuRow`
+  (BUTTON_X's fallback is DEL, which only applies to a press nothing handled), and on the
+  Game screen by `dispatchKeyEvent`. It resumes the game in front when it has a resume
+  state (`SaveStates.kt`), and does nothing otherwise.
 - **D-pad left/right** on an option row are consumed by the row itself to step through the
   option's values — otherwise the focus search would wander sideways out of the row. That
   one is a plain `onKeyEvent`, which is safe only because `clickable` passes left/right

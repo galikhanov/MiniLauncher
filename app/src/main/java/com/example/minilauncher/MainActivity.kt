@@ -69,8 +69,8 @@ class MainActivity : AppCompatActivity() {
     // §8). Everything else in that file is RetroArch's own: "Save Current
     // Configuration" in its menu writes the user's settings into the config
     // it was launched with, which is this one. Built per launch rather than
-    // once because the menu button is an option.
-    private fun requiredConfig(): Map<String, String> = buildMap {
+    // once because the menu button is an option and a launch may be a resume.
+    private fun requiredConfig(resume: Boolean): Map<String, String> = buildMap {
         put("network_cmd_enable", "true")
         put("network_cmd_port", NciClient.PORT.toString())
         // Saving is the user's explicit act in RetroArch's menu, not a side
@@ -101,6 +101,12 @@ class MainActivity : AppCompatActivity() {
         // Taken from the core's cached frame, so it works for a save made
         // from the overlay, with RetroArch idle (doc §7.1)
         put("savestate_thumbnail_enable", "true")
+        // The resume state (SaveStates.resumeFile): RetroArch writes
+        // <content name>.state.auto on every exit, and reads it back at content
+        // start on a resume launch alone - a plain launch starts the game from
+        // the beginning and still leaves a fresh one on the way out (doc §7.1)
+        put("savestate_auto_save", "true")
+        put("savestate_auto_load", resume.toString())
         // Defaults to true on mobile (config_overlay_enable_default), and with
         // DATADIR passed the overlay dir resolves, so this is the only thing
         // keeping the on-screen gamepad off a device with real buttons
@@ -187,7 +193,30 @@ class MainActivity : AppCompatActivity() {
         ) : Screen
     }
 
-    private var screen by mutableStateOf<Screen>(Screen.Home)
+    private val currentScreen = mutableStateOf<Screen>(Screen.Home)
+
+    // The game in front - a game list's highlighted row, or the one whose
+    // screen is open - and whether it has a resume state, which is what puts
+    // the X hint on either screen and what X acts on. Read off the file
+    // system per game rather than per list, and again in onResume: the game
+    // just quit has a state its list was built without. Cleared with every
+    // screen swap, which leaves nothing focused.
+    //
+    // Compared by identity, not by value: a row reports its focus lost while
+    // the screen swap that disposes it is being composed, after the game
+    // screen opened from that row has recorded the same game - a report that
+    // must not clear it.
+    private class FocusedGame(val consoleId: String, val romPath: String)
+
+    private var focusedGame: FocusedGame? = null
+    private var focusedGameResumable by mutableStateOf(false)
+
+    private var screen: Screen
+        get() = currentScreen.value
+        set(value) {
+            currentScreen.value = value
+            focusGame(null)
+        }
 
     // Registered at construction: an activity's result launchers have to exist
     // before it reaches STARTED.
@@ -238,12 +267,14 @@ class MainActivity : AppCompatActivity() {
                         Screen.Home -> MenuScreen(
                             title = "MiniLauncher",
                             entries = homeEntries(),
-                            hints = listOf("SELECT" to "OPTIONS", "A" to "OPEN"),
+                            hints = listOf("A" to "OPEN"),
+                            leadingHints = listOf("SELECT" to "OPTIONS"),
                         )
                         is Screen.Menu -> MenuScreen(
                             title = current.title,
                             entries = current.entries,
                             hints = current.hints,
+                            leadingHints = listOfNotNull(ResumeHint.takeIf { focusedGameResumable }),
                             emptyText = current.emptyText,
                         )
                         Screen.Options -> OptionsScreen(
@@ -277,6 +308,7 @@ class MainActivity : AppCompatActivity() {
             overlay = Settings.canDrawOverlays(this),
             storage = hasStoragePermission(),
         )
+        refreshResumable()
     }
 
     // The home button and the home swipe, once this is the default home app
@@ -291,8 +323,8 @@ class MainActivity : AppCompatActivity() {
     // so the focus system never sees it. B is taken here because the back
     // dispatch BackHandler listens on runs on the release; this runs before
     // ViewRootImpl routes BACK to that dispatcher, and catches BUTTON_B before
-    // the fallback keymap turns it into BACK. A and START are taken here only
-    // on the two screens with no row to focus (Metadata, Game); everywhere
+    // the fallback keymap turns it into BACK. A, START and X are taken here
+    // only on the two screens with no row to focus (Metadata, Game); everywhere
     // else they reach the focused row through Compose (MenuList.kt).
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
@@ -319,6 +351,12 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     else -> {}
+                }
+            }
+            KeyEvent.KEYCODE_BUTTON_X -> {
+                if (current is Screen.Game) {
+                    if (pressed) resumeFocusedGame()
+                    return true
                 }
             }
         }
@@ -564,10 +602,18 @@ class MainActivity : AppCompatActivity() {
                 .map { rom -> rom to (titles[rom.name]?.displayTitle ?: rom.nameWithoutExtension) }
                 .sortedBy { (_, label) -> label.lowercase() }
                 .map { (rom, label) ->
+                    val game = FocusedGame(typeId, rom.absolutePath)
                     MenuEntry(
                         label,
-                        onStart = { launchGame(typeId, rom.absolutePath) },
-                        onSelect = { openGame(typeId, rom.absolutePath) },
+                        // Lost and gained arrive in either order when the
+                        // highlight moves, hence the check before clearing
+                        onFocused = { focused ->
+                            if (focused) focusGame(game)
+                            else if (focusedGame === game) focusGame(null)
+                        },
+                        onStart = { launchGame(typeId, game.romPath) },
+                        onX = { resumeFocusedGame() },
+                        onSelect = { openGame(typeId, game.romPath) },
                     )
                 },
             // SELECT and START go unhinted here: four pairs overrun the target
@@ -589,6 +635,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun openGame(typeId: String, romPath: String) {
         screen = Screen.Game(typeId, romPath, parent = screen)
+        focusGame(FocusedGame(typeId, romPath))
+    }
+
+    private fun focusGame(game: FocusedGame?) {
+        focusedGame = game
+        refreshResumable()
+    }
+
+    // The console is looked up here rather than kept with the game: the core,
+    // which the resume state is filed under, is a setting the user can change
+    // from the list
+    private fun refreshResumable() {
+        val game = focusedGame
+        val core = game?.let { consoles.find(it.consoleId) }?.let(::coreName)
+        focusedGameResumable = core != null && SaveStates.resumeFile(core, game.romPath).isFile
+    }
+
+    private fun resumeFocusedGame() {
+        val game = focusedGame ?: return
+        if (focusedGameResumable) launchGame(game.consoleId, game.romPath, resume = true)
     }
 
     @Composable
@@ -606,8 +672,12 @@ class MainActivity : AppCompatActivity() {
                     it.genre?.let { genre -> "Genre" to genre },
                 )
             }.orEmpty(),
+            resumable = focusedGameResumable,
         )
     }
+
+    /** The folder RetroArch files this console's states under (SaveStates.kt); null for a core the catalogue lacks. */
+    private fun coreName(console: Console): String? = console.type?.core(console.core)?.name
 
     // Status is debug info - kept off the MinUI-style screen, shown on demand
     private fun showStatus() {
@@ -640,7 +710,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun launchGame(typeId: String, romPath: String) {
+    // [resume] starts the game where its last session ended (SaveStates.kt)
+    // instead of from the beginning
+    private fun launchGame(typeId: String, romPath: String, resume: Boolean = false) {
         val console = consoles.find(typeId) ?: return
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Grant overlay permission first", Toast.LENGTH_LONG).show()
@@ -648,7 +720,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        writeConfig()
+        writeConfig(resume)
         // RetroArch ignores a directory key whose folder does not exist yet
         // and falls back to its default (verified on-device, 1.22.2)
         RETROARCH_DIRS.values.forEach { File(it).mkdirs() }
@@ -657,7 +729,7 @@ class MainActivity : AppCompatActivity() {
         // are ready before RetroArch comes up
         val overlayIntent = Intent(this, GameOverlayService::class.java)
             .putExtra(GameOverlayService.EXTRA_ROM_PATH, romPath)
-            .putExtra(GameOverlayService.EXTRA_CORE_NAME, console.type?.core(console.core)?.name)
+            .putExtra(GameOverlayService.EXTRA_CORE_NAME, coreName(console))
         startForegroundService(overlayIntent)
 
         // Small delay to let service create window, then launch RetroArch
@@ -669,8 +741,8 @@ class MainActivity : AppCompatActivity() {
     // duplicate key RetroArch takes the *first* occurrence, and its save
     // writes every key it knows, sorted - so from the second launch on a plain
     // append would sit below RetroArch's own copy and lose (doc §8).
-    private fun writeConfig() {
-        val config = requiredConfig()
+    private fun writeConfig(resume: Boolean) {
+        val config = requiredConfig(resume)
         val file = File(CONFIG_PATH)
         file.parentFile?.mkdirs()
         val kept = if (file.exists()) {

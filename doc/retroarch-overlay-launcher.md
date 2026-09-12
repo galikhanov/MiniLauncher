@@ -65,7 +65,9 @@ or commanded accidentally. The constants live in `GameOverlayService.AI_SERVICE_
    `RUNLOOP_FLAG_PAUSED | RUNLOOP_FLAG_IDLE`. **The focus grab is the one and only pause
    mechanism** (*verified*, §6.3).
 3. **Menu actions.** Buttons send NCI commands that RetroArch processes even while idle:
-   `SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, `QUIT` (*verified*, §7).
+   `SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, `QUIT` (*verified*, §7). RetroArch's own
+   auto-save runs on the way out, and the launcher offers to start the game from it next
+   time (§7.1, *Resume*).
 4. **Close.** Hiding the overlay is the entire close path: RetroArch regains focus,
    `APP_CMD_GAINED_FOCUS` clears `PAUSED | IDLE`, the game resumes. **No resume command is
    sent** — any toggle-style command would race the focus transition (§6.3).
@@ -403,6 +405,40 @@ would be dropped while the overlay is up. One side effect worth knowing: with th
 `task_push_save_state` delays OSD messages by 12 frames so they stay out of the picture,
 so RetroArch's "Saved state" notice appears only once the game resumes.
 
+**Resume.** The resume state is RetroArch's own auto-save, `<content name>.state.auto`
+(`SaveStates.resumeFile`), and both halves of it are config keys the generated config pins
+(§8). `savestate_auto_save = "true"` has `command_event_save_auto_state()` write the file
+on every exit — from `retroarch_main_quit()` (the overlay's `QUIT`) and from
+`CMD_EVENT_UNLOAD_CORE` (Close Content or Quit in RetroArch's own menu) alike — as a direct
+`content_auto_save_state()` write, not a task, so there is nothing for the exit to race.
+The overlay's Quit stays a bare `QUIT`. Its `.png` lands beside it like any slot's
+(*verified on-device*, 1.22.2 store build, mGBA). The launcher reads whether that file
+exists to decide whether a game can be resumed — per game in front, re-read in `onResume`,
+since the game just quit has a state its list was built without — and shows an X hint at
+the footer's left end, on its list row and its own screen.
+
+Loading it is the one thing the intent cannot ask for. At content start RetroArch loads a
+state from exactly two places (`runloop.c`, after `content_load`): the *entry* slot,
+`<state>N.entry` or slot N itself, set only by the `--entryslot` command-line option, which
+the Android launch path never builds (`frontend_unix_get_env` reads `ROM`, `LIBRETRO`,
+`CONFIGFILE`, `DATADIR`, `SDCARD`, `IME`, `APK`, `EXTERNAL` and no slot; `entryslot` in the
+binary is only the option's name); and, with `savestate_auto_load` set, the `.auto` file
+(`command_event_load_auto_state`). So `savestate_auto_load` is the per-launch half:
+`"true"` on a resume launch, `"false"` on any other — the game starts from the beginning
+and still leaves a fresh auto-save on the way out, so the next resume is the last session,
+whichever way it was started. The state is in before the first frame (*verified
+on-device*: a resume opens on the frame after the one Quit was pressed at, where a cold
+start is still on the publisher's logo).
+
+Two alternatives were built or considered and dropped. A launcher-owned slot
+(`SAVE_STATE_SLOT 550` then `QUIT`, the file copied to `.state.auto` before a resume launch)
+works — `SAVE_STATE_SLOT` exists in the store build though not in the v1.22.2 tag, and
+`retroarch_main_quit()` waits for the save task — but it needs the two packets kept in
+order, a copy per resume launch and a delete per launch, and it only covers the overlay's
+own Quit. The NCI route — poll `GET_STATUS` until content is up, then `LOAD_STATE_SLOT` —
+shows the game's first frames before the load and needs a reply path the fire-and-forget
+client does not have.
+
 The dropped commands aren't useless — they work whenever RetroArch has focus (i.e. sent
 while the game is being played) — they just can't back overlay menu buttons.
 
@@ -468,6 +504,8 @@ changes it in RetroArch's menu and saves with **Save Current Configuration**:
 | `sort_savestates_enable` | `true` | one subfolder per core: the slot file's path is `<states>/<core name>/<content name>.state<slot>`, and a state made by another core is not offered (§7.1) |
 | `sort_savestates_by_content_enable` | `false` | no further level for the content's folder — pinned so a config saved from RetroArch's menu cannot add one |
 | `savestate_thumbnail_enable` | `true` | RetroArch writes `<state file>.png` — the frame it was showing — beside every state it saves; the slot panel's preview (§7.1). Off by default on every build but x86-64 (`config.def.h`), and a config saved from RetroArch's menu carries its own copy of the key, which is why it is in the re-asserted block rather than left to the default |
+| `savestate_auto_save` | `true` | RetroArch writes `<content name>.state.auto` on every exit — the resume state (§7.1, *Resume*) |
+| `savestate_auto_load` | `true` on a resume launch, `false` otherwise | loads that file at content start. Off on a plain launch, which starts from the beginning and overwrites the file on its own exit |
 | `input_menu_toggle_gamepad_combo` | `6` (L1+R1) | **debug only** — escape hatch into RetroArch's real menu; remove for release. L1+R1 rather than L2+R2 because the loaded pad profile binds the triggers as axes and the combo tests digital buttons (§4.2) |
 
 **Why the file is kept rather than rewritten.** RetroArch saves settings into the config it

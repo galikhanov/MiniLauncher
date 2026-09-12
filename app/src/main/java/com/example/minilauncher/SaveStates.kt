@@ -6,11 +6,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 
 /*
- * The overlay's save-state slots: where the launcher has RetroArch keep its
- * states, which file a slot is, and the picture of the game RetroArch saves
- * beside it. RetroArch reports nothing about a slot back (doc §7.1), so the
- * overlay tells an empty slot from a taken one by looking for the file
- * itself - which is why the config pins the folder
+ * The overlay's save-state slots and the resume state: where the launcher
+ * has RetroArch keep its states, which file a slot is, and the picture of
+ * the game RetroArch saves beside it. RetroArch reports nothing about a slot
+ * back (doc §7.1), so the overlay tells an empty slot from a taken one by
+ * looking for the file itself - which is why the config pins the folder
  * (MainActivity.RETROARCH_DIRS) and its layout (requiredConfig).
  */
 object SaveStates {
@@ -29,7 +29,20 @@ object SaveStates {
      * core name is [Core.name], not [Core.file].
      */
     fun slotFile(coreName: String, romPath: String, slot: Int): File =
-        File(DIR, "$coreName/${File(romPath).nameWithoutExtension}.state${SLOT_BASE + slot}")
+        stateFile(coreName, romPath, "${SLOT_BASE + slot}")
+
+    /**
+     * The resume state, `<content name>.state.auto`: RetroArch's own auto-save,
+     * written on every exit with `savestate_auto_save` set and loaded at content
+     * start with `savestate_auto_load` - the one name it loads at start, and the
+     * one way in, since the launch intent cannot name a slot (doc §7.1). Present
+     * means the game can be resumed, from wherever its last session ended.
+     */
+    fun resumeFile(coreName: String, romPath: String): File =
+        stateFile(coreName, romPath, ".auto")
+
+    private fun stateFile(coreName: String, romPath: String, suffix: String): File =
+        File(DIR, "$coreName/${File(romPath).nameWithoutExtension}.state$suffix")
 
     /**
      * The frame RetroArch was showing when the slot was saved, `<state file>.png` -

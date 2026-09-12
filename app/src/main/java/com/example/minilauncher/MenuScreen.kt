@@ -85,18 +85,25 @@ fun MenuScaffold(
     }
 }
 
+/**
+ * [hints] sit at the footer's right end, as on every screen; [leadingHints] at
+ * its left, on their own - a hint that comes and goes with the highlighted row
+ * (the game list's X), so the ones that stay do not shift when it does, or one
+ * for the screen rather than a row (home's SELECT).
+ */
 @Composable
 fun MenuScreen(
     title: String,
     entries: List<MenuEntry>,
     hints: List<Pair<String, String>>,
     modifier: Modifier = Modifier,
+    leadingHints: List<Pair<String, String>> = emptyList(),
     emptyText: String = "Empty",
 ) {
     MenuScaffold(
         title = title,
         modifier = modifier,
-        footer = { HintBar(hints, modifier = Modifier.align(Alignment.CenterEnd)) },
+        footer = { HintBars(leadingHints, hints) },
     ) {
         if (entries.isEmpty()) {
             MenuText(
@@ -108,6 +115,16 @@ fun MenuScreen(
             MenuList(entries)
         }
     }
+}
+
+/** The X hint a game with a resume state gets, on its list row and its own screen alike. */
+val ResumeHint = "X" to "RESUME"
+
+/** The footer's two bars, [leading] at the left end and [trailing] at the right; an empty list draws nothing. */
+@Composable
+fun BoxScope.HintBars(leading: List<Pair<String, String>>, trailing: List<Pair<String, String>>) {
+    if (leading.isNotEmpty()) HintBar(leading, modifier = Modifier.align(Alignment.CenterStart))
+    if (trailing.isNotEmpty()) HintBar(trailing, modifier = Modifier.align(Alignment.CenterEnd))
 }
 
 // Legend only - the presses themselves are handled by focus navigation (and
@@ -166,7 +183,8 @@ private fun HomeScreenPreview() {
             MenuEntry("Grant Overlay Permission") {},
             MenuEntry("Check Status") {},
         ),
-        hints = listOf("SELECT" to "OPTIONS", "A" to "OPEN"),
+        hints = listOf("A" to "OPEN"),
+        leadingHints = listOf("SELECT" to "OPTIONS"),
     )
 }
 
@@ -183,6 +201,7 @@ private fun GameListPreview() {
             MenuEntry(label) {}
         },
         hints = listOf("B" to "BACK", "A" to "OPEN"),
+        leadingHints = listOf(ResumeHint),
     )
 }
 

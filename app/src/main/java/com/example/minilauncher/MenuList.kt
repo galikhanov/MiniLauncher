@@ -49,13 +49,15 @@ import androidx.compose.ui.unit.Density
  * [onFocused] reports the row gaining and losing the highlight, for a screen
  * that shows something beside the highlighted row (the overlay's slot panel).
  * [onStart] is the row's second action, on the START button - a game list
- * launches the game from it while A opens the game's screen.
+ * launches the game from it while A opens the game's screen - and [onX] its
+ * third, on X, which a game with a resume state resumes from.
  */
 data class MenuEntry(
     val label: String,
     val enabled: Boolean = true,
     val onFocused: (Boolean) -> Unit = {},
     val onStart: (() -> Unit)? = null,
+    val onX: (() -> Unit)? = null,
     val onSelect: () -> Unit,
 )
 
@@ -109,6 +111,7 @@ fun MenuList(entries: List<MenuEntry>, modifier: Modifier = Modifier) {
             entry.enabled,
             onFocused = entry.onFocused,
             onStart = entry.onStart,
+            onX = entry.onX,
             onClick = entry.onSelect,
         )
     }
@@ -169,6 +172,7 @@ private fun MenuRow(
     enabled: Boolean = true,
     onFocused: (Boolean) -> Unit = {},
     onStart: (() -> Unit)? = null,
+    onX: (() -> Unit)? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -181,14 +185,18 @@ private fun MenuRow(
                 focused = it
                 onFocused(it)
             }
-            // START has no fallback keymap, so it reaches the focused row as
-            // itself; taken on the down like A (MenuStyle.menuClickable)
+            // START and X reach the focused row as themselves (a fallback
+            // keymap only applies to a key nothing handled); taken on the
+            // down like A (MenuStyle.menuClickable)
             .onPreviewKeyEvent { event ->
-                if (onStart == null || !enabled || event.key != Key.ButtonStart) {
-                    return@onPreviewKeyEvent false
+                val action = when (event.key) {
+                    Key.ButtonStart -> onStart
+                    Key.ButtonX -> onX
+                    else -> null
                 }
+                if (action == null || !enabled) return@onPreviewKeyEvent false
                 if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-                    onStart()
+                    action()
                 }
                 true
             }

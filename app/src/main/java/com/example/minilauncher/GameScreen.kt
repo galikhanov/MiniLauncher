@@ -28,22 +28,31 @@ import java.io.File
 /*
  * One game, as the game list's A opens it: what the metadata store knows -
  * year, developer, publisher, genre - with the box art to its right. Nothing
- * on it is focusable; A and START launch the game and B leaves, all taken by
+ * on it is focusable; A and START launch the game, X resumes it where the
+ * overlay's Quit left it, and B leaves, all taken by
  * MainActivity.dispatchKeyEvent. The box art is read from disk here rather
  * than handed in decoded, so the screen swap does not wait on a file.
  */
 
-/** [details] are label/value pairs, in the order shown; a game nothing is known about shows just its title. */
+/**
+ * [details] are label/value pairs, in the order shown; a game nothing is known
+ * about shows just its title. [resumable] adds the X hint at the footer's left
+ * end - the key itself is the activity's to take.
+ */
 @Composable
 fun GameScreen(
     title: String,
     boxArt: File?,
     details: List<Pair<String, String>>,
+    resumable: Boolean = false,
 ) {
     MenuScaffold(
         title = title,
         footer = {
-            HintBar(listOf("B" to "BACK", "A" to "PLAY"), modifier = Modifier.align(Alignment.CenterEnd))
+            HintBars(
+                leading = listOfNotNull(ResumeHint.takeIf { resumable }),
+                trailing = listOf("B" to "BACK", "A" to "PLAY"),
+            )
         },
     ) {
         Row(modifier = Modifier.fillMaxSize()) {
@@ -102,6 +111,7 @@ private fun GameScreenPreview() {
             "Publisher" to "Nintendo",
             "Genre" to "Action / Adventure",
         ),
+        resumable = true,
     )
 }
 
