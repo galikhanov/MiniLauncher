@@ -136,7 +136,8 @@ launch like the rest of §8 — and the private-storage fallback is accepted for
 
 Not pinned — playlists and history (unused), remaps and cheats (they still work; RetroArch
 reads its own private dir; the user just cannot see or back them up), cache, logs,
-thumbnails. Screenshots join the table when the slot preview needs them.
+thumbnails, screenshots. The slot preview does not need `screenshot_directory`: the picture
+of a state is written beside the state itself, in the pinned states folder (§7.1).
 
 Two things learned on-device that the table depends on:
 
@@ -374,6 +375,30 @@ so the launcher creates the folder before every launch (§4.1). `SET_SHADER` tak
 **mid-game**; a bare `SET_SHADER` clears. Nothing in the launcher sends it — the shader is
 the user's to set in RetroArch's menu, saved as a preset RetroArch finds itself (§8.1).
 
+**The slot preview is RetroArch's own savestate thumbnail.** With
+`savestate_thumbnail_enable` on (§8), the save task's completion callback
+(`save_state_cb` in `tasks/task_save.c`) calls `take_screenshot()` with the state's path
+and `savestate = true`, and in that mode the file is simply `<state path>.png` —
+`screenshot_directory` is never consulted, so it stays unpinned (§4.1). This works for a
+state saved from the overlay, with RetroArch idle (*verified on-device*, 1.22.2, mGBA): the
+save runs anyway (§7.1 table), and for a software-rendered core the picture comes from
+`take_screenshot_raw`, which reads `video_st->frame_cache_data` — the last frame the core
+handed over — without touching the GL viewport. The result is the core's raw frame
+(240×160 for a GBA), the game alone: no RetroArch OSD, and not the overlay, which is another
+window. A hardware-context core takes the other branch, `read_viewport`, which has not been
+tried idle. The overlay decodes the pictures of the taken slots when it opens, off the main
+thread (`GameOverlayService.readSlots()`, `SaveStates.loadThumbnail()`), and the panel
+shapes its box after the picture, so the frame fills it exactly. A slot without a picture
+borrows the shape of any picture the game has — one core's frames share it, so the box
+holds still while stepping across the slots (a core that switches resolution mid-game is
+the exception, and there the box follows the slot it is on) — and 4:3 stands in when there
+is none. Note that this is the raw frame's shape, not the screen's: 3:2 for a GBA, but 8:7
+for a SNES and 16:15 for a NES, which RetroArch displays at 4:3. A state without a picture (saved before the key was set) shows
+"Taken Slot". The argument-less `SCREENSHOT` command was never needed: it is hotkey-injected and
+would be dropped while the overlay is up. One side effect worth knowing: with the key on,
+`task_push_save_state` delays OSD messages by 12 frames so they stay out of the picture,
+so RetroArch's "Saved state" notice appears only once the game resumes.
+
 The dropped commands aren't useless — they work whenever RetroArch has focus (i.e. sent
 while the game is being played) — they just can't back overlay menu buttons.
 
@@ -437,6 +462,7 @@ changes it in RetroArch's menu and saves with **Save Current Configuration**:
 | `input_overlay_enable` | `false` | the on-screen touch gamepad, which `config_overlay_enable_default()` turns **on** for any `RARCH_MOBILE` build. With `DATADIR` passed the overlay dir resolves (§4.1), so this key is the only thing keeping it off. Not `menu_show_overlays`, which only hides the Quick Menu's overlay submenu and draws nothing either way |
 | `rgui_config_directory`, `system_directory`, `savefile_directory`, `savestate_directory` | `<shared-storage>/MiniLauncher/{config,system,saves,states}` | the user directories the launcher has a stake in, pinned instead of anchored through `SDCARD` (§4.1, `RETROARCH_DIRS`) |
 | `sort_savestates_enable`, `sort_savestates_by_content_enable` | `false` | no per-core or per-content subfolder, so the slot file's path is `<states>/<content name>.state<slot>` and nothing else |
+| `savestate_thumbnail_enable` | `true` | RetroArch writes `<state file>.png` — the frame it was showing — beside every state it saves; the slot panel's preview (§7.1). Off by default on every build but x86-64 (`config.def.h`), and a config saved from RetroArch's menu carries its own copy of the key, which is why it is in the re-asserted block rather than left to the default |
 | `input_menu_toggle_gamepad_combo` | `6` (L1+R1) | **debug only** — escape hatch into RetroArch's real menu; remove for release. L1+R1 rather than L2+R2 because the loaded pad profile binds the triggers as axes and the combo tests digital buttons (§4.2) |
 
 **Why the file is kept rather than rewritten.** RetroArch saves settings into the config it

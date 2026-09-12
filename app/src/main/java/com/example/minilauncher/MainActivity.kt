@@ -90,6 +90,11 @@ class MainActivity : AppCompatActivity() {
         // RetroArch's per-core / per-content subfolders are kept out of it
         put("sort_savestates_enable", "false")
         put("sort_savestates_by_content_enable", "false")
+        // Has RetroArch keep the frame it was showing beside every state it
+        // saves, <state file>.png - the slot panel's preview (SaveStates.kt).
+        // Taken from the core's cached frame, so it works for a save made
+        // from the overlay, with RetroArch idle (doc §7.1)
+        put("savestate_thumbnail_enable", "true")
         // Defaults to true on mobile (config_overlay_enable_default), and with
         // DATADIR passed the overlay dir resolves, so this is the only thing
         // keeping the on-screen gamepad off a device with real buttons

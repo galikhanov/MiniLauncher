@@ -116,15 +116,26 @@ One APK, a handful of loosely coupled pieces (doc §2):
   focus through `MenuEntry.onFocused`. Left/right on those rows step the slot (taken in the
   service's `onKey`, so the focus search never leaves the row); A on the row is the confirm,
   through the row's ordinary activation; B hides the overlay. Which slots are taken is read
-  once per open. The launch intent tells the service which ROM is running, which titles the
-  overlay and locates its slot files.
+  once per open, and the taken slots' pictures are decoded right after on a worker thread
+  (`readSlots()`), a batch overtaken by the next open being dropped. The launch intent tells
+  the service which ROM is running, which titles the overlay and locates its slot files.
 - **[SlotPicker.kt](app/src/main/java/com/example/minilauncher/SlotPicker.kt)** — the
-  slot panel itself, MinUI's framed preview box over a row of dots. A pure picture of the
-  service's state: it is not focusable and handles no keys.
+  slot panel itself, MinUI's framed preview box over a row of dots. The box shows the frame
+  the slot was saved at, drawn nearest-neighbour, or "Empty Slot" / "Taken Slot" when
+  there is no picture. Its shape is the caller's to give (`aspect`): the service passes
+  the selected picture's own, so it fills the box exactly, and for a slot without one the
+  shape of any picture the game has, `SlotPreviewAspect` (4:3) failing that — so the box
+  holds still while stepping across the slots (doc §7.1). A pure picture of the service's state: it is
+  handed an `ImageBitmap`, does no file IO, is not focusable and handles no keys.
 - **[SaveStates.kt](app/src/main/java/com/example/minilauncher/SaveStates.kt)** — the
-  overlay's eight save slots: RetroArch slots 500–507, and the file each one is. Nothing
-  reports a slot back from RetroArch, so "Empty Slot" vs "Taken Slot" is a file-exists
-  check against the states folder the generated config pins flat (doc §7.1, §8).
+  overlay's eight save slots: RetroArch slots 500–507, the file each one is, and its
+  picture. Nothing reports a slot back from RetroArch, so "Empty Slot" vs "Taken Slot" is a
+  file-exists check against the states folder the generated config pins flat (doc §7.1,
+  §8). The picture is RetroArch's own savestate thumbnail, `<state file>.png`, which
+  `savestate_thumbnail_enable` in the generated config has it write beside every state —
+  from the core's cached frame, so a save made while the overlay holds focus gets one too
+  (doc §7.1). `loadThumbnail()` decodes one, bounded in width; it blocks, so it is the
+  service's worker thread that calls it.
 - **[AiServiceHttpServer.kt](app/src/main/java/com/example/minilauncher/AiServiceHttpServer.kt)**
   (trigger in) + **[NciClient.kt](app/src/main/java/com/example/minilauncher/NciClient.kt)**
   (commands out) — the two loopback channels to RetroArch.

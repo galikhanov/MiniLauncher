@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
@@ -36,6 +37,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import java.io.File
+import java.util.concurrent.Executors
 
 /*
  * Foreground service holding the in-game overlay menu and the AI-service
@@ -79,6 +81,9 @@ class GameOverlayService : Service() {
     private var focusedAction by mutableStateOf<SlotAction?>(null)
     private var selectedSlot by mutableIntStateOf(0)
     private var takenSlots by mutableStateOf(List(SaveStates.SLOT_COUNT) { false })
+    private var slotImages by mutableStateOf(List<ImageBitmap?>(SaveStates.SLOT_COUNT) { null })
+    private val thumbnailLoader = Executors.newSingleThreadExecutor()
+    private var slotsRead = 0
 
     private val menuEntries = listOf(
         MenuEntry("Continue") { hide() },
@@ -103,16 +108,39 @@ class GameOverlayService : Service() {
         hide()
     }
 
-    // Whether a slot is taken is read off the file system once per open: a
+    // Which slots are taken is read off the file system once per open: a
     // save lands a frame or more after its command (RetroArch runs it as a
     // task), so a panel that refreshed itself would still show the old state.
     // Hiding right after the command sidesteps that and, for Load, is what
-    // resumes the game.
-    private fun readTakenSlots() {
+    // resumes the game. The pictures follow from a worker thread - decoding
+    // eight files is not for the frame that shows the menu - and a batch
+    // still in flight when the overlay is next opened is dropped.
+    private fun readSlots() {
         val rom = romPath
-        takenSlots = List(SaveStates.SLOT_COUNT) { slot ->
+        val read = ++slotsRead
+        val taken = List(SaveStates.SLOT_COUNT) { slot ->
             rom != null && SaveStates.slotFile(rom, slot).exists()
         }
+        takenSlots = taken
+        slotImages = List(SaveStates.SLOT_COUNT) { null }
+        if (rom == null) return
+        val maxWidth = (resources.displayMetrics.widthPixels * SlotPickerWidth).toInt()
+        thumbnailLoader.execute {
+            val images = List(SaveStates.SLOT_COUNT) { slot ->
+                if (taken[slot]) SaveStates.loadThumbnail(SaveStates.thumbnailFile(rom, slot), maxWidth)
+                else null
+            }
+            mainHandler.post { if (read == slotsRead) slotImages = images }
+        }
+    }
+
+    // The shape of the selected slot's picture; without one, that of any
+    // picture the game has, since one core's frames share it - a core that
+    // switches resolution mid-game is the exception, and then the box
+    // follows the slot it is on
+    private fun slotAspect(): Float {
+        val image = slotImages[selectedSlot] ?: slotImages.firstNotNullOfOrNull { it }
+        return if (image != null) image.width.toFloat() / image.height else SlotPreviewAspect
     }
 
     override fun onCreate() {
@@ -133,6 +161,7 @@ class GameOverlayService : Service() {
     override fun onDestroy() {
         httpServer?.stop()
         httpServer = null
+        thumbnailLoader.shutdownNow()
         hide()
         overlayLifecycleOwner?.destroy()
         overlayLifecycleOwner = null
@@ -175,7 +204,7 @@ class GameOverlayService : Service() {
         }
         ensureOverlayView()
         isShowing = true
-        readTakenSlots()
+        readSlots()
         overlayView?.visibility = View.VISIBLE
         // Make focusable so D-pad/keys go to overlay and RetroArch loses focus
         params?.let { p ->
@@ -274,6 +303,8 @@ class GameOverlayService : Service() {
                         if (focusedAction != null) {
                             SlotPicker(
                                 taken = takenSlots[selectedSlot],
+                                image = slotImages[selectedSlot],
+                                aspect = slotAspect(),
                                 selected = selectedSlot,
                                 count = SaveStates.SLOT_COUNT,
                                 modifier = Modifier
