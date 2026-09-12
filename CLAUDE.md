@@ -42,7 +42,9 @@ generated-config keys, restart it: `adb shell am force-stop com.retroarch.aarch6
 One APK, a handful of loosely coupled pieces (doc §2):
 
 - **[MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt)** —
-  launcher home screen (the added consoles, then the three debug rows), a console's game list
+  launcher home screen (the added consoles, then Apps, the setup rows — Set As Home and the
+  two permission grants, each shown only while it is still to do, re-checked in `onResume`
+  since all three are granted on another activity — and Check Status), a console's game list
   (`Console.games()`: scanned from that console's own ROM folder, filtered by its
   extensions, each row titled from the metadata store where it has an entry), a game's own
   screen, the options screen, the console picker, a console's own settings and the metadata
@@ -73,6 +75,16 @@ One APK, a handful of loosely coupled pieces (doc §2):
   the edit one, and no draft state anywhere — every row writes through to the store on the
   press. A system already on the home screen stays in the catalogue as a **disabled** row,
   so the list keeps one stable order to scroll through however much has been added.
+
+  The activity is also a **home app**: its intent filter carries `HOME`, so the home button
+  and the home swipe land on it once the user makes it the default — Set As Home asks
+  through `RoleManager`'s dialog (the default-apps settings screen below Android 10);
+  nothing an app does for itself can take the role. `launchMode="singleTask"` makes a home
+  press reach the running instance as `onNewIntent`, which resets to `Screen.Home` the way
+  a stock launcher returns to its first page. The Apps row is that home app's app list: every
+  `MAIN`/`LAUNCHER` activity from `queryIntentActivities` (the manifest's `<queries>` names
+  that intent, so Android 11+ package visibility lets it through), built when the screen opens
+  like a game list is, one row per activity rather than per package.
 - **[ConsoleTypes.kt](app/src/main/java/com/example/minilauncher/ConsoleTypes.kt)** — the
   console catalogue: name, libretro cores and ROM extensions for the ~100 systems that have
   a RetroArch player. **Generated** from the [Daijishou platform

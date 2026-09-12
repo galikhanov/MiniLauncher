@@ -23,6 +23,13 @@
         <package android:name="com.retroarch" />
         <package android:name="com.retroarch.ra32" />
         <package android:name="com.retroarch.aarch64" />
+        <!-- The Apps screen: every app with a launcher activity, as any home
+             app sees them. The intent form rather than QUERY_ALL_PACKAGES, which
+             is a Play policy exception to justify -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
@@ -35,12 +42,27 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MiniLauncher">
 
+        <!-- A home app: HOME is what the home button and the home swipe
+             resolve to once the user picks this launcher as the default (the
+             home screen's Set As Home row). singleTask, so that press reaches
+             the running instance as onNewIntent instead of stacking a second
+             one; the other three attributes are what stock launchers set -
+             not in Recents, no saved state to restore, and resumed before the
+             app being left has finished pausing so the switch is not seen
+             waiting on it. LAUNCHER stays so the app is still openable from
+             any other home app. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:stateNotNeeded="true"
+            android:resumeWhilePausing="true"
             android:theme="@style/Theme.MiniLauncher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>

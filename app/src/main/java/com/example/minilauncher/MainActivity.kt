@@ -1,8 +1,10 @@
 package com.example.minilauncher
 
+import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -192,6 +194,19 @@ class MainActivity : AppCompatActivity() {
     private val romsDirPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::onRomsDirPicked)
 
+    // The system's "use as home app" dialog; the answer is read back from the
+    // package manager in onResume, not from the result
+    private val homeRolePicker =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+
+    // The one-time setup steps still to do, each a home screen row until it is
+    // done. Snapshot state refreshed in onResume rather than read in
+    // composition: every one of them is granted on another activity, and
+    // nothing else would recompose the home screen on the way back.
+    private data class Setup(val homeApp: Boolean, val overlay: Boolean, val storage: Boolean)
+
+    private var setup by mutableStateOf(Setup(homeApp = false, overlay = false, storage = false))
+
     // Which console the open picker is for - the picker brings back a folder
     // and nothing else.
     private var pickingRomsDirFor: String? = null
@@ -255,6 +270,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        setup = Setup(
+            homeApp = isHomeApp(),
+            overlay = Settings.canDrawOverlays(this),
+            storage = hasStoragePermission(),
+        )
+    }
+
+    // The home button and the home swipe, once this is the default home app
+    // (manifest): singleTask delivers them here, and the answer is the home
+    // screen, whatever was open - as a stock launcher returns to its first page
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) goHome()
+    }
+
     // SELECT has no fallback keymapping and can be pressed with nothing focused,
     // so the focus system never sees it. B is taken here because the back
     // dispatch BackHandler listens on runs on the release; this runs before
@@ -301,6 +333,11 @@ class MainActivity : AppCompatActivity() {
         screen = current.parent ?: Screen.Home
     }
 
+    private fun goHome() {
+        if (screen === Screen.Metadata) scraper.cancel()
+        screen = Screen.Home
+    }
+
     // SELECT opens whatever settings the current screen has: the global options
     // from home, a console's own form from that console's game list. Keeping
     // the game list as the form's parent is what lets B land back on it with
@@ -317,11 +354,44 @@ class MainActivity : AppCompatActivity() {
     private fun homeEntries(): List<MenuEntry> =
         consoles.consoles.mapNotNull { console ->
             console.type?.let { type -> MenuEntry(type.name) { openGameList(console) } }
-        } + listOf(
-            MenuEntry("Grant Overlay Permission") { requestOverlayPermission() },
-            MenuEntry("Grant Storage Permission") { requestStoragePermission() },
+        } + listOfNotNull(
+            MenuEntry("Apps") { openApps() },
+            MenuEntry("Set As Home") { requestHomeRole() }.takeUnless { setup.homeApp },
+            MenuEntry("Grant Overlay Permission") { requestOverlayPermission() }.takeUnless { setup.overlay },
+            MenuEntry("Grant Storage Permission") { requestStoragePermission() }.takeUnless { setup.storage },
             MenuEntry("Check Status") { showStatus() },
         )
+
+    // Every app a home screen would list, built when the screen opens like a
+    // game list is. Resolved to a component rather than a package so an app
+    // with two launcher activities gets two rows, as on any other launcher.
+    private fun appsScreen(): Screen.Menu {
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(launcherIntent, 0)
+            .filter { it.activityInfo.packageName != packageName }
+            .map { it.loadLabel(packageManager).toString() to it.activityInfo }
+            .sortedBy { (label, _) -> label.lowercase() }
+        return Screen.Menu(
+            title = "Apps",
+            entries = apps.map { (label, activity) ->
+                MenuEntry(label) {
+                    startActivity(
+                        Intent(Intent.ACTION_MAIN).apply {
+                            addCategory(Intent.CATEGORY_LAUNCHER)
+                            component = ComponentName(activity.packageName, activity.name)
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                        }
+                    )
+                }
+            },
+            hints = listOf("B" to "BACK", "A" to "OPEN"),
+            emptyText = "No apps found",
+        )
+    }
+
+    private fun openApps() {
+        screen = appsScreen()
+    }
 
     private fun optionEntries(): List<OptionEntry> = listOf(
         OptionEntry(
@@ -549,6 +619,7 @@ class MainActivity : AppCompatActivity() {
         val configExists = File(CONFIG_PATH).exists()
 
         return buildString {
+            appendLine("Home app: ${if (isHomeApp()) "OK" else "NOT SET"}")
             appendLine("Overlay permission: ${if (overlayOk) "OK" else "MISSING"}")
             appendLine("Storage permission: ${if (hasStoragePermission()) "OK" else "MISSING"}")
             appendLine("Config: $CONFIG_PATH -> ${if (configExists) "exists" else "MISSING (will create)"}")
@@ -656,11 +727,28 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestOverlayPermission() {
-        if (Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Overlay permission already granted", Toast.LENGTH_SHORT).show()
-            return
+    private fun isHomeApp(): Boolean {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName == packageName
+    }
+
+    // The home button and the home swipe go to whichever app holds the home
+    // role; nothing an app does for itself can take it, only the user through
+    // the system's dialog. Below Android 10 there is no role, only the
+    // default-apps settings screen.
+    private fun requestHomeRole() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roles = getSystemService(RoleManager::class.java)
+            if (roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                homeRolePicker.launch(roles.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                return
+            }
         }
+        startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+    }
+
+    private fun requestOverlayPermission() {
         val intent = Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:$packageName")
@@ -672,10 +760,6 @@ class MainActivity : AppCompatActivity() {
     // writing the config) takes on stock Android 11+ - the target handheld's
     // firmware happens not to enforce it, but nothing else does (doc §8).
     private fun requestStoragePermission() {
-        if (hasStoragePermission()) {
-            Toast.makeText(this, "Storage permission already granted", Toast.LENGTH_SHORT).show()
-            return
-        }
         // Not a runtime permission dialog: this one is granted on a settings
         // screen. Builds without the per-app screen get the list of every app
         // that asks for it.
