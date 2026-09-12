@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,6 +90,13 @@ object MenuDimens {
      */
     val HintKeySize: Dp
         @Composable get() = with(LocalDensity.current) { MenuTextSize.Menu.toDp() * 1.15f }
+
+    /** The battery icon (BatteryIcon.kt), sized to the title beside it for the same reason. */
+    val BatteryIconSize: DpSize
+        @Composable get() = with(LocalDensity.current) {
+            val height = MenuTextSize.Menu.toDp() * 0.7f
+            DpSize(height * 1.75f, height)
+        }
 }
 
 object MenuColors {
@@ -101,6 +109,9 @@ object MenuColors {
      * through the glyphs on the overlay.
      */
     val ContentDisabled = Color(0xFF666666)
+
+    /** The charging bolt, laid over the battery icon's white fill. */
+    val BatteryBolt = Color(0xFF4D4D4D)
 
     val PillFocused = Color.White
     val PillIdle = Color.Transparent

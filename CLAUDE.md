@@ -216,6 +216,15 @@ each end, both edges fading over what is still hidden — rather than being trun
 travels from the measure block to the animation in a plain field for the same reason
 `MenuRowHeight` does. The game list still just clips.
 
+[BatteryIcon.kt](app/src/main/java/com/example/minilauncher/BatteryIcon.kt) is the battery
+indicator at the right end of every `MenuScaffold` title row — launcher and overlay alike,
+since both hosts are plain Contexts to the sticky `ACTION_BATTERY_CHANGED` broadcast it
+reads. A Canvas drawing, not an asset: an outline filled to the level from its base (terminal
+on the left), a grey bolt over the fill while plugged in. The status is a `State` read in the draw block, so a
+level change repaints the icon without recomposing anything. The title is single-line and
+takes the width the icon leaves, fading like a row does; a centred title keeps the icon's
+width free on its other side too, so it stays centred on the screen.
+
 [MenuStyle.kt](app/src/main/java/com/example/minilauncher/MenuStyle.kt) is the design
 system — there is no MaterialTheme in this app (no `compose-material*` dependency at all),
 so it is plain objects: `MenuTextSize` (a scale derived from one base font size),

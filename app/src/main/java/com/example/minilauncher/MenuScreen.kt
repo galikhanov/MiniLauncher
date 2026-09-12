@@ -19,8 +19,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
 /*
- * MinUI-style screens: title top-left, a body that fills what's left, button
- * hints bottom-right. MenuScreen serves every launcher level (home,
+ * MinUI-style screens: title top-left with the battery on its right, a body
+ * that fills what's left, button hints bottom-right. MenuScreen serves every launcher level (home,
  * per-console game list) and the in-game overlay hosted by GameOverlayService
  * (doc/retroarch-overlay-launcher.md §6.4) alike; MenuScaffold is the chrome
  * on its own, for screens whose body is not a menu (OptionsMenu.kt).
@@ -44,17 +44,32 @@ fun MenuScaffold(
             .fillMaxSize()
             .padding(MenuDimens.ScreenPadding)
     ) {
-        // The pill is drawn on every screen, not just the overlay: against the
-        // launcher's black background it is invisible, and over a game it is
-        // what keeps the title readable.
-        MenuText(
-            title,
-            color = MenuColors.Content,
+        Row(
             modifier = Modifier
-                .align(titleAlignment)
-                .padding(bottom = MenuDimens.SectionGap)
-                .pill(MenuColors.PillSolid),
-        )
+                .fillMaxWidth()
+                .padding(bottom = MenuDimens.SectionGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // A centred title is centred on the screen, not on the room left
+            // beside the battery: as much is kept free on its other side
+            if (titleAlignment == Alignment.CenterHorizontally) {
+                Spacer(Modifier.width(MenuDimens.BatteryIconSize.width + MenuDimens.PillInsetH * 2))
+            }
+            // The pills are drawn on every screen, not just the overlay: against
+            // the launcher's black background they are invisible, and over a
+            // game they are what keeps the title and the battery readable.
+            Column(modifier = Modifier.weight(1f)) {
+                MenuText(
+                    title,
+                    color = MenuColors.Content,
+                    modifier = Modifier
+                        .align(titleAlignment)
+                        .pill(MenuColors.PillSolid),
+                    singleLine = true,
+                )
+            }
+            BatteryIcon(modifier = Modifier.pill(MenuColors.PillSolid))
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
