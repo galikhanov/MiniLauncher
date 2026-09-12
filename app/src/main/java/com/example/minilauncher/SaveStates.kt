@@ -11,7 +11,7 @@ import java.io.File
  * beside it. RetroArch reports nothing about a slot back (doc §7.1), so the
  * overlay tells an empty slot from a taken one by looking for the file
  * itself - which is why the config pins the folder
- * (MainActivity.RETROARCH_DIRS) and its flat layout (requiredConfig).
+ * (MainActivity.RETROARCH_DIRS) and its layout (requiredConfig).
  */
 object SaveStates {
     const val SLOT_COUNT = 8
@@ -23,17 +23,21 @@ object SaveStates {
     val DIR: String
         get() = "${MainActivity.LAUNCHER_DIR}/states"
 
-    /** RetroArch names a state after the content: `<name>.state<slot>` (doc §7.1). */
-    fun slotFile(romPath: String, slot: Int): File =
-        File(DIR, "${File(romPath).nameWithoutExtension}.state${SLOT_BASE + slot}")
+    /**
+     * `<core name>/<content name>.state<slot>` (doc §7.1): RetroArch files states
+     * under the core that made them, and only that core can load them. The
+     * core name is [Core.name], not [Core.file].
+     */
+    fun slotFile(coreName: String, romPath: String, slot: Int): File =
+        File(DIR, "$coreName/${File(romPath).nameWithoutExtension}.state${SLOT_BASE + slot}")
 
     /**
      * The frame RetroArch was showing when the slot was saved, `<state file>.png` -
      * written by `savestate_thumbnail_enable` (doc §7.1). Absent for a state saved
      * before the key was set, or one RetroArch failed to picture.
      */
-    fun thumbnailFile(romPath: String, slot: Int): File =
-        File(slotFile(romPath, slot).path + ".png")
+    fun thumbnailFile(coreName: String, romPath: String, slot: Int): File =
+        File(slotFile(coreName, romPath, slot).path + ".png")
 
     /**
      * Decodes a thumbnail no wider than [maxWidth] pixels, or null when there is

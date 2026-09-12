@@ -86,9 +86,11 @@ class MainActivity : AppCompatActivity() {
         put("input_ai_service", "nul") // clear stale keyboard bind from earlier builds
         put("input_ai_service_btn", options.menuButton.padButton.toString())
         putAll(RETROARCH_DIRS)
-        // The overlay finds a slot's state by path (SaveStates.kt), so
-        // RetroArch's per-core / per-content subfolders are kept out of it
-        put("sort_savestates_enable", "false")
+        // The overlay finds a slot's state by path (SaveStates.kt): one
+        // subfolder per core - a state loads only in the core that made it -
+        // and no per-content-folder level. Pinned rather than left at the
+        // defaults so a config saved from RetroArch's menu cannot move them.
+        put("sort_savestates_enable", "true")
         put("sort_savestates_by_content_enable", "false")
         // Has RetroArch keep the frame it was showing beside every state it
         // saves, <state file>.png - the slot panel's preview (SaveStates.kt).
@@ -508,6 +510,7 @@ class MainActivity : AppCompatActivity() {
         // are ready before RetroArch comes up
         val overlayIntent = Intent(this, GameOverlayService::class.java)
             .putExtra(GameOverlayService.EXTRA_ROM_PATH, romPath)
+            .putExtra(GameOverlayService.EXTRA_CORE_NAME, console.type?.core(console.core)?.name)
         startForegroundService(overlayIntent)
 
         // Small delay to let service create window, then launch RetroArch

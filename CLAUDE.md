@@ -77,7 +77,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   do not patch it. A `Core` carries both names RetroArch knows it by: `file` (the
   `<file>_libretro_android.so` id, and the half persisted in a console) and `name` (`mGBA`
   against a file called `mgba`), which is the folder RetroArch saves a core's preset and
-  options in (doc §8.1). Nothing in the code reads `name` today. The names come
+  options in (doc §8.1), and the folder it files save states under — which is how the
+  overlay finds a slot's file (`SaveStates.kt`). The names come
   from a second source the generator has to merge in — `corename` in
   `assets/info/<file>_libretro.info` inside RetroArch's own APK.
 - **[Consoles.kt](app/src/main/java/com/example/minilauncher/Consoles.kt)** — the consoles
@@ -128,10 +129,11 @@ One APK, a handful of loosely coupled pieces (doc §2):
   holds still while stepping across the slots (doc §7.1). A pure picture of the service's state: it is
   handed an `ImageBitmap`, does no file IO, is not focusable and handles no keys.
 - **[SaveStates.kt](app/src/main/java/com/example/minilauncher/SaveStates.kt)** — the
-  overlay's eight save slots: RetroArch slots 500–507, the file each one is, and its
-  picture. Nothing reports a slot back from RetroArch, so "Empty Slot" vs "Taken Slot" is a
-  file-exists check against the states folder the generated config pins flat (doc §7.1,
-  §8). The picture is RetroArch's own savestate thumbnail, `<state file>.png`, which
+  overlay's eight save slots: RetroArch slots 500–507, the file each one is —
+  `<states>/<core name>/<rom>.state<n>`, per core because only the core that made a state
+  can load it — and its picture. Nothing reports a slot back from RetroArch, so "Empty
+  Slot" vs "Taken Slot" is a file-exists check against that path, which the generated
+  config pins (doc §7.1, §8). The picture is RetroArch's own savestate thumbnail, `<state file>.png`, which
   `savestate_thumbnail_enable` in the generated config has it write beside every state —
   from the core's cached frame, so a save made while the overlay holds focus gets one too
   (doc §7.1). `loadThumbnail()` decodes one, bounded in width; it blocks, so it is the

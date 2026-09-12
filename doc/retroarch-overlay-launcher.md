@@ -362,9 +362,13 @@ panel (`SlotPicker.kt`) — a framed preview box over a row of dots — sits bes
 whenever Save or Load is the highlighted row; left/right pick the slot (taken by the
 service's key interceptor, so the focus search never wanders sideways) and A on the row is
 the confirm. The panel is not focusable (§6.2). The slot is remembered across opens. Whether a
-slot is taken is read off the file system: RetroArch names a state after the content,
-`<savestate_directory>/<content name>.state<slot>` (`.state` alone for slot 0), and §8
-pins that directory flat. The check runs once per overlay open, and both Save and Load
+slot is taken is read off the file system: RetroArch names a state after the content and
+files it under the core that made it — `<savestate_directory>/<core name>/<content
+name>.state<slot>` (`.state` alone for slot 0) — and §8 pins that directory and layout. The
+core level matters: a state is the core's serialized memory and loads only in that core, and
+the console's core is a setting the user can change, so a slot filled under one core has to
+read as empty under another. `<core name>` is `Core.name` (`mGBA`), not the file id
+(`mgba`); the launcher passes it to the overlay service with the ROM path. The check runs once per overlay open, and both Save and Load
 hide the overlay right after their command — for Load that is what resumes the
 game, and for Save it avoids showing a stale list, since the save runs as a task and the
 file lands a frame or more after the command. Two on-device findings (1.22.2): RetroArch's
@@ -461,7 +465,8 @@ changes it in RetroArch's menu and saves with **Save Current Configuration**:
 | `input_ai_service_btn` | the Menu Button option's keycode, `4` (Back) by default | the button that opens the overlay (§5) |
 | `input_overlay_enable` | `false` | the on-screen touch gamepad, which `config_overlay_enable_default()` turns **on** for any `RARCH_MOBILE` build. With `DATADIR` passed the overlay dir resolves (§4.1), so this key is the only thing keeping it off. Not `menu_show_overlays`, which only hides the Quick Menu's overlay submenu and draws nothing either way |
 | `rgui_config_directory`, `system_directory`, `savefile_directory`, `savestate_directory` | `<shared-storage>/MiniLauncher/{config,system,saves,states}` | the user directories the launcher has a stake in, pinned instead of anchored through `SDCARD` (§4.1, `RETROARCH_DIRS`) |
-| `sort_savestates_enable`, `sort_savestates_by_content_enable` | `false` | no per-core or per-content subfolder, so the slot file's path is `<states>/<content name>.state<slot>` and nothing else |
+| `sort_savestates_enable` | `true` | one subfolder per core: the slot file's path is `<states>/<core name>/<content name>.state<slot>`, and a state made by another core is not offered (§7.1) |
+| `sort_savestates_by_content_enable` | `false` | no further level for the content's folder — pinned so a config saved from RetroArch's menu cannot add one |
 | `savestate_thumbnail_enable` | `true` | RetroArch writes `<state file>.png` — the frame it was showing — beside every state it saves; the slot panel's preview (§7.1). Off by default on every build but x86-64 (`config.def.h`), and a config saved from RetroArch's menu carries its own copy of the key, which is why it is in the re-asserted block rather than left to the default |
 | `input_menu_toggle_gamepad_combo` | `6` (L1+R1) | **debug only** — escape hatch into RetroArch's real menu; remove for release. L1+R1 rather than L2+R2 because the loaded pad profile binds the triggers as axes and the combo tests digital buttons (§4.2) |
 

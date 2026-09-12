@@ -49,8 +49,9 @@ class GameOverlayService : Service() {
     companion object {
         const val TAG = "GameOverlayService"
         const val ACTION_HIDE = "com.example.minilauncher.HIDE_OVERLAY"
-        /** The ROM being launched - what the overlay is titled and where its slots' files are. */
+        /** The ROM being launched and the core running it (Core.name): the overlay's title and its slot files. */
         const val EXTRA_ROM_PATH = "rom_path"
+        const val EXTRA_CORE_NAME = "core_name"
         // Non-default port (RetroArch's default ai_service_url uses 4404) so a
         // stock RetroArch with the AI service enabled never hits our trigger
         const val AI_SERVICE_PORT = 53716
@@ -68,6 +69,7 @@ class GameOverlayService : Service() {
     // Snapshot state: the service outlives a launch, and the title is read
     // in composition
     private var romPath by mutableStateOf<String?>(null)
+    private var coreName: String? = null
 
     private enum class SlotAction(val command: String) {
         Save("SAVE_STATE_SLOT"),
@@ -117,17 +119,18 @@ class GameOverlayService : Service() {
     // still in flight when the overlay is next opened is dropped.
     private fun readSlots() {
         val rom = romPath
+        val core = coreName
         val read = ++slotsRead
         val taken = List(SaveStates.SLOT_COUNT) { slot ->
-            rom != null && SaveStates.slotFile(rom, slot).exists()
+            rom != null && core != null && SaveStates.slotFile(core, rom, slot).exists()
         }
         takenSlots = taken
         slotImages = List(SaveStates.SLOT_COUNT) { null }
-        if (rom == null) return
+        if (rom == null || core == null) return
         val maxWidth = (resources.displayMetrics.widthPixels * SlotPickerWidth).toInt()
         thumbnailLoader.execute {
             val images = List(SaveStates.SLOT_COUNT) { slot ->
-                if (taken[slot]) SaveStates.loadThumbnail(SaveStates.thumbnailFile(rom, slot), maxWidth)
+                if (taken[slot]) SaveStates.loadThumbnail(SaveStates.thumbnailFile(core, rom, slot), maxWidth)
                 else null
             }
             mainHandler.post { if (read == slotsRead) slotImages = images }
@@ -179,6 +182,7 @@ class GameOverlayService : Service() {
                 // RetroArch, and note which game the overlay is for
                 intent?.getStringExtra(EXTRA_ROM_PATH)?.let {
                     romPath = it
+                    coreName = intent.getStringExtra(EXTRA_CORE_NAME)
                     selectedSlot = 0
                 }
             }
