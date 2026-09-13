@@ -41,8 +41,11 @@ import androidx.compose.ui.unit.Density
  * (MenuStyle.menuClickable); BUTTON_B becomes BACK, handled by the host (key
  * interception in MainActivity and in OverlayService).
  *
- * Nothing is focused until the first D-pad press - deliberately: no
- * preselected row, and no state to restore after window focus loss.
+ * A window gaining focus lands the default focus on the first row (the
+ * launcher at start, the overlay on open); a screen swapped in within a
+ * focused window has nothing focused until the first D-pad press. Both are
+ * stock behaviour, left alone - there is no selection state of our own to
+ * keep or restore.
  */
 
 /**

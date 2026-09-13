@@ -8,14 +8,13 @@ import java.net.ServerSocket
 import java.net.Socket
 import kotlin.concurrent.thread
 
-/**
- * Minimal HTTP server for Option A (doc/retroarch-overlay-launcher.md §5.1).
- *
- * RetroArch's AI Service hotkey pauses the game (ai_service_mode=0 +
- * ai_service_pause=true) and POSTs a JSON body with a base64 screenshot to
- * ai_service_url, appending its own query params. The POST is the menu
- * trigger; the body is consumed and discarded. The response must be JSON
- * that makes RetroArch display nothing — "{}" is the current experiment.
+/*
+ * The overlay's trigger (doc/retroarch-overlay-launcher.md §5): RetroArch's
+ * AI Service hotkey POSTs the current frame, as JSON with a base64 image, to
+ * ai_service_url with its own query params appended. The POST is the whole
+ * signal - the body is read to its end and dropped - and the reply is "{}",
+ * which RetroArch logs as an invalid response and draws nothing for. It does
+ * not pause the game; the overlay taking window focus does (doc §6.3).
  */
 class AiServiceHttpServer(
     private val port: Int,
@@ -30,7 +29,7 @@ class AiServiceHttpServer(
 
     fun start() {
         if (serverSocket != null) return
-        // Bind loopback only — never expose the trigger on the network
+        // Loopback only - the trigger is never exposed on the network
         val socket = ServerSocket(port, 1, InetAddress.getByName("127.0.0.1"))
         serverSocket = socket
         thread(isDaemon = true, name = "AiServiceHttp") {

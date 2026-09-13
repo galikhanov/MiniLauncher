@@ -18,7 +18,7 @@ package com.example.minilauncher
  *
  * The libretro system names are the `LIBRETRO:<name>` entries of a platform's
  * `scraperSourceList`, in the order Daijishou lists them. A platform with none
- * gets an empty list and cannot be scraped (Metadata.kt).
+ * gets an empty list and cannot be scraped (MetadataScraper.kt).
  *
  * Which of these the user has actually configured lives in Consoles.kt.
  */
@@ -28,9 +28,9 @@ package com.example.minilauncher
  *
  * [file] is the libretro id: the core is `<file>_libretro_android.so`, and this
  * is the half that gets persisted in a console. [name] is what RetroArch calls
- * it - "mGBA" against a file called `mgba` - which is the name of the folder it
- * reads a shader preset from, so the two cannot be derived from one another
- * (ShaderPresets, doc §8.1).
+ * it - "mGBA" against a file called `mgba` - and the folder it files the core's
+ * presets, options (doc §8.1) and save states (SaveStates.kt) under. The two
+ * cannot be derived from one another.
  */
 data class Core(val file: String, val name: String)
 

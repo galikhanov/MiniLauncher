@@ -39,7 +39,7 @@ import java.util.concurrent.Executors
 /*
  * Foreground service holding the in-game overlay menu and the AI-service
  * trigger HTTP server. The overlay's window focus is what stops and resumes
- * the game - see doc/retroarch-overlay-launcher.md §6.4 for the model.
+ * the game - see doc/retroarch-overlay-launcher.md §6 for the model.
  */
 class OverlayService : Service() {
 
@@ -107,13 +107,13 @@ class OverlayService : Service() {
         hide()
     }
 
-    // Which slots are taken is read off the file system once per open: a
-    // save lands a frame or more after its command (RetroArch runs it as a
-    // task), so a panel that refreshed itself would still show the old state.
-    // Hiding right after the command sidesteps that and, for Load, is what
-    // resumes the game. The pictures follow from a worker thread - decoding
-    // eight files is not for the frame that shows the menu - and a batch
-    // still in flight when the overlay is next opened is dropped.
+    // Which slots are taken is read off the file system once per open, never
+    // after a command: a save lands a frame or more after its command
+    // (RetroArch runs it as a task), so a panel that refreshed itself would
+    // still show the slot as empty - which is one reason slotEntry() hides
+    // the overlay right after sending. The pictures follow from a worker
+    // thread - decoding eight files is not for the frame that shows the menu -
+    // and a batch still in flight when the overlay is next opened is dropped.
     private fun readSlots() {
         val rom = romPath
         val core = coreName
@@ -216,8 +216,8 @@ class OverlayService : Service() {
                 Log.e(TAG, "updateViewLayout show failed", e)
             }
         }
-        // No requestFocus() here: nothing is focused until the first D-pad
-        // press, same as the launcher screens (MenuList.kt)
+        // No requestFocus(): the window gaining focus lands the default focus
+        // on the first row by itself (doc §6.2)
         Log.d(TAG, "overlay shown (focusable)")
     }
 

@@ -20,11 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /*
- * MinUI-style screens: title top-left with the battery on its right, a body
- * that fills what's left, button hints bottom-right. MenuScreen serves every launcher level (home,
- * per-console game list) and the in-game overlay hosted by OverlayService
- * (doc/retroarch-overlay-launcher.md §6.4) alike; MenuScaffold is the chrome
- * on its own, for screens whose body is not a menu (OptionsMenu.kt).
+ * MinUI-style screens: title top-left with the battery at the right end of
+ * its row, a body that fills what is left, button hints along the bottom.
+ * MenuScreen serves every launcher level (home, per-console game list) and
+ * the in-game overlay hosted by OverlayService alike; MenuScaffold is the
+ * chrome on its own, for screens whose body is not a menu (OptionsMenu.kt,
+ * GameScreen.kt, MetadataScreen.kt).
  */
 
 /**

@@ -51,15 +51,16 @@ One APK, a handful of loosely coupled pieces (doc §2):
   download; generates the RetroArch config file and fires the launch intent at
   `RetroActivityFuture`. In a game list A opens the game's screen and START launches it;
   on that screen A and START both launch. Holds
-  `requiredConfig(console)` — the launcher's essential keys, which `writeConfig()` re-asserts
+  `requiredConfig(resume)` — the launcher's essential keys, which `writeConfig()` re-asserts
   as a block at the end of the file on every launch, keeping everything RetroArch has saved
   into it and stripping earlier copies of those keys first (RetroArch takes the *first*
   occurrence of a duplicate; doc §8). Built per launch rather than once, because the menu
-  button is an option. `RETROARCH_DIRS` is the part of it that places RetroArch's user
-  directories — config, system, saves, states — under `LAUNCHER_DIR` by key; the launch
-  intent passes `DATADIR` only, no `SDCARD`, and whatever is not in that map lands in
-  RetroArch's private storage (doc §4.1). Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each one
-  naming its `parent` so B leaves to where it came from.
+  button is an option and `savestate_auto_load` is set on a resume launch only.
+  `RETROARCH_DIRS` is the part of it that places RetroArch's user directories — config,
+  system, saves, states — under `LAUNCHER_DIR` by key; the launch intent passes `DATADIR`
+  only, no `SDCARD`, and whatever is not in that map lands in RetroArch's private storage
+  (doc §4.1). Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each
+  one naming its `parent` so B leaves to where it came from.
 
   The ROM folder is the one setting a picker sets rather than the form: its row hands A to
   the system folder dialog (`ACTION_OPEN_DOCUMENT_TREE`), and `RomFolder.kt` turns what comes

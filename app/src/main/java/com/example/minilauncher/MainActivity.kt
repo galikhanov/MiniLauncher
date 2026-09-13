@@ -65,7 +65,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // What the launcher needs from RetroArch and nothing else - the keys
-    // writeConfig() re-asserts in CONFIG_PATH on every launch (doc §4, §5.1,
+    // writeConfig() re-asserts in CONFIG_PATH on every launch (doc §4, §5,
     // §8). Everything else in that file is RetroArch's own: "Save Current
     // Configuration" in its menu writes the user's settings into the config
     // it was launched with, which is this one. Built per launch rather than
@@ -77,9 +77,7 @@ class MainActivity : AppCompatActivity() {
         // effect of every QUIT: an exit that also rewrites a 3000-line file
         // is a slower one, and the overlay's Quit races it (doc §8).
         put("config_save_on_exit", "false")
-        // QUIT otherwise needs a confirming second press (default-on).
-        // confirm_quit is the current key; quit_press_twice its pre-rename
-        // form, still read by older builds - set both
+        // QUIT otherwise needs a confirming second press (default-on)
         put("confirm_quit", "false")
         put("ai_service_enable", "true")
         // trailing slash matters; RetroArch appends its own query params
@@ -87,7 +85,7 @@ class MainActivity : AppCompatActivity() {
         // image mode; the default is 1 (speech), which works too but would
         // stop in-flight audio on the next press instead of posting
         put("ai_service_mode", "0")
-        put("input_ai_service", "nul") // clear stale keyboard bind from earlier builds
+        put("input_ai_service", "nul") // the keyboard bind; only the pad button opens the menu
         put("input_ai_service_btn", options.menuButton.padButton.toString())
         putAll(RETROARCH_DIRS)
         // The overlay finds a slot's state by path (SaveStates.kt): one
@@ -118,16 +116,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    // The consoles the user has added (Consoles.kt) - the home screen's list
     private val consoles by lazy { ConsoleStore(this) }
-
-    // The launcher's own settings (Options.kt) - the options screen's rows
     private val options by lazy { OptionsStore(this) }
-
-    // What is known about the games (Metadata.kt) and the download that fills
-    // it (MetadataScraper.kt); the job dies with the activity's scope
     private val metadata by lazy { MetadataStore() }
+    // On lifecycleScope, so a download dies with the activity
     private val scraper by lazy { MetadataScraper(metadata, lifecycleScope) }
 
     // One level of the launcher menu. Navigation is just swapping the current
@@ -218,8 +210,6 @@ class MainActivity : AppCompatActivity() {
             focusGame(null)
         }
 
-    // Registered at construction: an activity's result launchers have to exist
-    // before it reaches STARTED.
     private val romsDirPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::onRomsDirPicked)
 
@@ -585,10 +575,9 @@ class MainActivity : AppCompatActivity() {
 
     // The catalogue stores bare libretro ids (Daijishou's convention); Android
     // cores are <id>_libretro_android.so, and LIBRETRO must be an absolute path
-    // since the 2025-01-17 nightly.
+    // (doc §4.3).
     private fun retroarchCorePath(dataDir: String, console: Console) =
         "$dataDir/cores/${console.core}_libretro_android.so"
-
 
     // Rows carry the downloaded title where there is one, sorted by what they
     // show rather than by file name so the two orders never disagree on screen
@@ -679,7 +668,6 @@ class MainActivity : AppCompatActivity() {
     /** The folder RetroArch files this console's states under (SaveStates.kt); null for a core the catalogue lacks. */
     private fun coreName(console: Console): String? = console.type?.core(console.core)?.name
 
-    // Status is debug info - kept off the MinUI-style screen, shown on demand
     private fun showStatus() {
         Toast.makeText(this, buildStatusText(), Toast.LENGTH_LONG).show()
     }
@@ -725,14 +713,12 @@ class MainActivity : AppCompatActivity() {
         // and falls back to its default (verified on-device, 1.22.2)
         RETROARCH_DIRS.values.forEach { File(it).mkdirs() }
 
-        // Start overlay service so the window and the AI service HTTP server
-        // are ready before RetroArch comes up
+        // The overlay window and the trigger server have to be up before
+        // RetroArch is; the delay is what gives the service time to add the window
         val overlayIntent = Intent(this, OverlayService::class.java)
             .putExtra(OverlayService.EXTRA_ROM_PATH, romPath)
             .putExtra(OverlayService.EXTRA_CORE_NAME, coreName(console))
         startForegroundService(overlayIntent)
-
-        // Small delay to let service create window, then launch RetroArch
         mainHandler.postDelayed({ launchRetroarch(console, romPath) }, 300)
     }
 
@@ -782,11 +768,10 @@ class MainActivity : AppCompatActivity() {
             putExtra("ROM", romPath)
             putExtra("LIBRETRO", retroarchCorePath(dataDir, console))
             putExtra("CONFIGFILE", CONFIG_PATH)
-            // Where what is installed lives (assets, shaders, cores, info).
-            // Every launch - RetroArch persists "default" for an untouched
-            // directory and re-resolves it from this at each start. The user
-            // directories are not anchored through the SDCARD extra but pinned
-            // by key in the config, RETROARCH_DIRS (doc §4.1).
+            // Where what is installed lives (assets, shaders, cores, info),
+            // re-resolved by RetroArch at every start. Deliberately no SDCARD:
+            // the user directories are pinned by key in the config instead,
+            // RETROARCH_DIRS (doc §4.1).
             putExtra("DATADIR", dataDir)
             putExtra("IME", "com.android.inputmethod.latin/.LatinIME")
             addCategory(Intent.CATEGORY_LAUNCHER)

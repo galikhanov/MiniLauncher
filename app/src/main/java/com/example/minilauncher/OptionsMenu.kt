@@ -80,11 +80,9 @@ data class OptionEntry(
     val enabled: Boolean = true,
 )
 
-// The gap a value keeps from its label. The value column is what the row has
-// left after the two of them, so it is the screen and the option's own name
-// that decide how much room a value gets, not a number chosen here - and since
-// values end on the row's right edge, they line up down the screen however much
-// of it each row hands them.
+// The gap a value keeps from its label. There is no value column width: the
+// label takes what it needs and the value the rest, ending on the row's right
+// edge, which is what lines the values up down the screen.
 private val OptionLabelValueGutter = 24.dp
 
 // How long a value that does not fit its column holds still at each end of its
@@ -95,12 +93,9 @@ private val OptionLabelValueGutter = 24.dp
 private const val ValueScrollHoldMillis = 1000
 private const val ValueScrollMillis = 1500
 
-// The table spans the screen rather than sizing itself to its widest row, so
-// its edges - and with them the value column - stay put whatever options the
-// caller passes; this inset is what keeps the rows off the screen's own
-// padding. It sits on the row and not on the list around it, so the list is
-// still measured at the width every other screen's is and shares the cached
-// row height (MenuList.kt).
+// Applied per row, not on the list around them: the list has to be measured
+// at the same width as every other screen's to share the cached row height
+// (MenuList.kt).
 private val OptionTableInset = 80.dp
 
 @Composable
@@ -136,8 +131,6 @@ fun OptionsScreen(title: String, options: List<OptionEntry>) {
     }
 }
 
-// The focus target is the whole row, not the pill-shaped label inside it, so a
-// press anywhere along the row cycles the value.
 @Composable
 private fun OptionRow(option: OptionEntry, onFocused: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
@@ -303,9 +296,8 @@ private fun OptionsScreenPreview() {
     )
 }
 
-// The console catalogue: valueless rows with no description line, and the
-// systems already on the home screen are the disabled ones. Long enough here to
-// overflow the screen, which is what the centred arrangement gives way to.
+// The console catalogue: valueless rows, no description line, and the systems
+// already on the home screen disabled. Long enough to overflow the screen.
 @Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 private fun ConsolePickerPreview() {
@@ -326,9 +318,8 @@ private fun ConsolePickerPreview() {
     )
 }
 
-// Previewed with the longest core id an N64 row can be set to and a ROM folder
-// deep enough to overrun its column, so how close a real value comes to running
-// out of room - and what happens past it - is visible without a device
+// The longest core id an N64 row can show, and a ROM folder deep enough to
+// overrun its column
 @Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 private fun ConsoleOptionsPreview() {

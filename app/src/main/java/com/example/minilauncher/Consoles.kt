@@ -9,14 +9,14 @@ import java.io.File
 
 /*
  * The consoles the user has added - the launcher home screen's list, and the
- * values behind the console form (OptionsMenu.kt renders both).
+ * values behind a console's settings screen (MainActivity builds both).
  *
  * A console is a ConsoleType from the generated catalogue (ConsoleTypes.kt)
  * plus the choices that catalogue cannot make: which RetroArch build to launch
  * into, which of the type's cores to run, and where its games are kept. The
- * list is Compose state as well as a SharedPreferences entry:
- * reading it inside composition makes the home screen redraw when a console is
- * added or removed, writing it persists the list for the next launch.
+ * list is Compose state as well as a SharedPreferences entry: reading it
+ * inside composition makes the home screen redraw when a console is added or
+ * removed, writing it persists the list for the next launch.
  */
 
 /**
@@ -66,15 +66,11 @@ class ConsoleStore(context: Context) {
         private const val FIELD_CORE = "core"
         private const val FIELD_ROMS_DIR = "roms"
 
-        // The RetroArch builds we can launch into, keyed by the label the
-        // console form shows - the package names themselves are too long for a
-        // menu row, so the row's description names the selected one instead.
-        // Libretro's own suffix convention: no suffix = universal build,
-        // ra32 = 32-bit, aarch64 = 64-bit (the Play Store's "RetroArch Plus"
-        // listing). Same three the Daijishō launcher offers.
-        // Every package here must also be in the manifest's <queries> block -
-        // one missing from there looks "not installed" to us even when it is
-        // (Android 11+ visibility).
+        // The RetroArch builds we can launch into (doc §4), keyed by the label
+        // the settings row shows - the package names are too long for a row,
+        // so its description names the selected one instead. Every package
+        // here must also be in the manifest's <queries> block, or it looks
+        // "not installed" to us even when it is (Android 11+ visibility).
         val RETROARCH_BUILDS = mapOf(
             "Universal" to "com.retroarch",
             "AArch32" to "com.retroarch.ra32",

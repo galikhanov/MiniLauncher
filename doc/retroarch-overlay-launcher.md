@@ -199,9 +199,11 @@ The wider point, since it will recur: **a loaded profile can rebind anything**, 
 naming a *button* is only as stable as the profile behind it. Keys that pick a physical button
 belong on ones the profile binds digitally.
 
-**Core path resolution.** `LIBRETRO` must be an **absolute path** to the core `.so` (since
-the 2025-01-17 nightly; a bare filename no longer resolves). Cores live in RetroArch's
-private storage, whose location must not be hardcoded:
+### 4.3 Core path resolution
+
+`LIBRETRO` must be an **absolute path** to the core `.so` (since the 2025-01-17 nightly; a
+bare filename no longer resolves). Cores live in RetroArch's private storage, whose location
+must not be hardcoded:
 
 - The base dir comes from `packageManager.getApplicationInfo(pkg, 0).dataDir` — correct
   even on secondary user profiles where `/data/user/0/` would be wrong. Requires a
@@ -641,7 +643,7 @@ RetroArch's long tail of shaders, overrides, and obscure cores.
 | …and does the game stay paused? | Moot — the design pauses via focus, not via the AI call (§6.3) |
 | Is the AI Service path compiled into the Play Store build? | Yes (verified, 1.22.2) |
 | Does focus change disturb immersive mode on the device? | Not observed; kept as a watch item (§6.3) |
-| Usable menu button — analog possible? | Yes — button 4 (Back) via `input_ai_service_btn`, now one of five choices on the options screen; analog would use `input_ai_service_axis` (§5) |
+| Usable menu button — analog possible? | Yes — button 4 (Back) via `input_ai_service_btn`, one of five choices on the options screen; analog would use `input_ai_service_axis` (§5) |
 | Is NCI honoured reliably, including while the overlay is up? | Yes, with the idle-gate rules of §7.1 |
 | Is relaunch-with-new-content reliable? | Works on the installed build; config changes still need a RetroArch restart (§4) |
 
@@ -649,8 +651,5 @@ RetroArch's long tail of shaders, overrides, and obscure cores.
 
 ## 12. Next steps
 
-- Write `savefile_directory` explicitly too, as `savestate_directory` now is (§8).
-- Slot screenshots: a preview of the state behind the focused slot, as MinUI shows.
-- Overlay gamepad-navigation polish (focus rings, D-pad traversal on real hardware).
 - Per-game config generation (the §7.2 "recommended split").
 - Remove the `input_menu_toggle_gamepad_combo` debug binding for release (§8).
