@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 
 /*
  * Options > Download Metadata: a screen with nothing to focus, just what the
@@ -68,7 +67,7 @@ private fun Line(text: String, caption: Boolean = false) {
 
 private fun plural(count: Int, noun: String) = "$count $noun${if (count == 1) "" else "s"}"
 
-@Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
+@ScreenPreviews
 @Composable
 private fun MetadataScreenPreview() {
     MetadataScreen(
@@ -78,7 +77,7 @@ private fun MetadataScreenPreview() {
     )
 }
 
-@Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
+@ScreenPreviews
 @Composable
 private fun MetadataScreenRunningPreview() {
     MetadataScreen(

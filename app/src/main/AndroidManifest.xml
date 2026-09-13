@@ -68,7 +68,7 @@
         </activity>
 
         <service
-            android:name=".GameOverlayService"
+            android:name=".OverlayService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="specialUse">

@@ -83,7 +83,7 @@ class MainActivity : AppCompatActivity() {
         put("confirm_quit", "false")
         put("ai_service_enable", "true")
         // trailing slash matters; RetroArch appends its own query params
-        put("ai_service_url", "http://localhost:${GameOverlayService.AI_SERVICE_PORT}/")
+        put("ai_service_url", "http://localhost:${OverlayService.AI_SERVICE_PORT}/")
         // image mode; the default is 1 (speech), which works too but would
         // stop in-flight audio on the next press instead of posting
         put("ai_service_mode", "0")
@@ -666,7 +666,7 @@ class MainActivity : AppCompatActivity() {
             boxArt = metadata.boxArt(game.consoleId, rom).takeIf { entry != null },
             details = entry?.let {
                 listOfNotNull(
-                    it.year?.let { year -> "Year" to year.toString() },
+                    it.year?.let { year -> null to year.toString() },
                     it.developer?.let { developer -> "Developer" to developer },
                     it.publisher?.let { publisher -> "Publisher" to publisher },
                     it.genre?.let { genre -> "Genre" to genre },
@@ -727,9 +727,9 @@ class MainActivity : AppCompatActivity() {
 
         // Start overlay service so the window and the AI service HTTP server
         // are ready before RetroArch comes up
-        val overlayIntent = Intent(this, GameOverlayService::class.java)
-            .putExtra(GameOverlayService.EXTRA_ROM_PATH, romPath)
-            .putExtra(GameOverlayService.EXTRA_CORE_NAME, coreName(console))
+        val overlayIntent = Intent(this, OverlayService::class.java)
+            .putExtra(OverlayService.EXTRA_ROM_PATH, romPath)
+            .putExtra(OverlayService.EXTRA_CORE_NAME, coreName(console))
         startForegroundService(overlayIntent)
 
         // Small delay to let service create window, then launch RetroArch

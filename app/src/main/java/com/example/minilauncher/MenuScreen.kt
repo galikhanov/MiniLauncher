@@ -15,13 +15,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
 /*
  * MinUI-style screens: title top-left with the battery on its right, a body
  * that fills what's left, button hints bottom-right. MenuScreen serves every launcher level (home,
- * per-console game list) and the in-game overlay hosted by GameOverlayService
+ * per-console game list) and the in-game overlay hosted by OverlayService
  * (doc/retroarch-overlay-launcher.md §6.4) alike; MenuScaffold is the chrome
  * on its own, for screens whose body is not a menu (OptionsMenu.kt).
  */
@@ -171,8 +170,7 @@ private fun HintKey(label: String) {
     }
 }
 
-// Previews set a background because the screens themselves do not paint one.
-@Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
+@ScreenPreviews
 @Composable
 private fun HomeScreenPreview() {
     MenuScreen(
@@ -188,7 +186,7 @@ private fun HomeScreenPreview() {
     )
 }
 
-@Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
+@ScreenPreviews
 @Composable
 private fun GameListPreview() {
     MenuScreen(
@@ -203,23 +201,5 @@ private fun GameListPreview() {
         hints = listOf("B" to "BACK", "A" to "OPEN"),
         leadingHints = listOf(ResumeHint),
     )
-}
-
-// Background approximates the greenish Game Boy screen the overlay dims
-@Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF8B9A6D)
-@Composable
-private fun OverlayScreenPreview() {
-    Box(modifier = Modifier.fillMaxSize().background(MenuColors.Scrim)) {
-        MenuScreen(
-            title = "Adventure Island",
-            entries = listOf(
-                MenuEntry("Continue") {},
-                MenuEntry("Save") {},
-                MenuEntry("Load") {},
-                MenuEntry("Quit") {},
-            ),
-            hints = listOf("B" to "BACK", "A" to "OKAY"),
-        )
-    }
 }
 

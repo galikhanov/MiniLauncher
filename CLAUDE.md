@@ -157,7 +157,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   persistable URI permission is taken — reading the folder later is All Files Access's job.
   A tree with no file behind it (Downloads, Drive, another app's provider) returns null and
   the pick is refused.
-- **[GameOverlayService.kt](app/src/main/java/com/example/minilauncher/GameOverlayService.kt)** —
+- **[OverlayService.kt](app/src/main/java/com/example/minilauncher/OverlayService.kt)** —
   foreground service owning the overlay window (`TYPE_APPLICATION_OVERLAY`, added hidden at
   launch) and the trigger HTTP server. Open/close only flips window focusability and
   visibility. The overlay is the menu (Continue, Save, Load, Quit) plus the slot panel,
@@ -168,6 +168,11 @@ One APK, a handful of loosely coupled pieces (doc §2):
   once per open, and the taken slots' pictures are decoded right after on a worker thread
   (`readSlots()`), a batch overtaken by the next open being dropped. The launch intent tells
   the service which ROM is running, which titles the overlay and locates its slot files.
+- **[OverlayScreen.kt](app/src/main/java/com/example/minilauncher/OverlayScreen.kt)** — the
+  overlay as drawn: `MenuScaffold` with the game's title and the B/A hints, `MenuList` of the
+  service's entries, and the slot panel beside the rows when the service hands it a
+  `SlotPanel` (what the picker shows for the selected slot). A pure picture of the service's
+  state, which is what lets it have a preview; the scrim stays on the window root.
 - **[SlotPicker.kt](app/src/main/java/com/example/minilauncher/SlotPicker.kt)** — the
   slot panel itself, MinUI's framed preview box over a row of dots. The box shows the frame
   the slot was saved at, drawn nearest-neighbour, or "Empty Slot" / "Taken Slot" when
@@ -260,7 +265,7 @@ the font, so they track a non-default system font scale); `ScreenPadding`, `Sect
 
 No composable paints a screen background. The launcher gets black from the activity's
 `android:windowBackground` (res/values/themes.xml) and the overlay gets its scrim from the
-root view in `GameOverlayService.ensureOverlayView()` — it must stay on that root, because
+root view in `OverlayService.ensureOverlayView()` — it must stay on that root, because
 that is the view `show()`/`hide()` toggle, and on the ComposeView the dim would linger over
 the running game. The title pill is drawn unconditionally: invisible against the launcher's
 black, legible against a game.
@@ -268,7 +273,7 @@ black, legible against a game.
 Navigation is Compose's stock focus traversal, not a custom selection model: rows are
 focusable, the focused row is the highlighted one, and gamepad buttons arrive via
 Android's fallback keymap (BUTTON_A → DPAD_CENTER, BUTTON_B → BACK). The overlay window
-has no activity back-dispatch, so GameOverlayService intercepts B/BACK on its root view
+has no activity back-dispatch, so OverlayService intercepts B/BACK on its root view
 and lets every other key flow to the focus system.
 
 Six keys sit outside that model. **A and B are there for latency** — every stock Android
@@ -342,7 +347,7 @@ is likewise swallowed. No wrap-around at list ends. All accepted as stock behavi
 
 - Both ports are deliberately non-default (NCI 53715, AI service 53716) so a stock
   RetroArch instance is never triggered or commanded accidentally. The generated config
-  derives from `NciClient.PORT` and `GameOverlayService.AI_SERVICE_PORT` — never let
+  derives from `NciClient.PORT` and `OverlayService.AI_SERVICE_PORT` — never let
   config and code drift apart.
 - The generated config lives in launcher-owned shared storage
   (`<shared-storage>/MiniLauncher/retroarch.cfg`); the user's own RetroArch config is never

@@ -31,7 +31,7 @@ One APK, three loosely coupled pieces:
 | Component | Role | Permission needed |
 |---|---|---|
 | `MainActivity` | Generates the RetroArch config, lists each console's ROM folder, fires the launch intent | `MANAGE_EXTERNAL_STORAGE` (see §8) |
-| `GameOverlayService` | Foreground service holding the menu window; owns the trigger server | `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE*`, `POST_NOTIFICATIONS` |
+| `OverlayService` | Foreground service holding the menu window; owns the trigger server | `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE*`, `POST_NOTIFICATIONS` |
 | `AiServiceHttpServer` + `NciClient` | Trigger in (HTTP POST from RetroArch), commands out (UDP to RetroArch) | `INTERNET` |
 
 Two channels connect us to RetroArch, both loopback-only:
@@ -43,7 +43,7 @@ Two channels connect us to RetroArch, both loopback-only:
 
 Both ports are non-default on purpose (RetroArch defaults: NCI 55355, AI service URL port
 4404) so a stock RetroArch instance that wasn't launched by MiniLauncher is never triggered
-or commanded accidentally. The constants live in `GameOverlayService.AI_SERVICE_PORT` and
+or commanded accidentally. The constants live in `OverlayService.AI_SERVICE_PORT` and
 `NciClient.PORT`; the generated config derives from them, so code and config can't drift.
 
 > **There is no RetroArch plugin API.** No scripting layer, no extension hooks. A libretro
@@ -56,7 +56,7 @@ or commanded accidentally. The constants live in `GameOverlayService.AI_SERVICE_
 ## 3. How it works — the verified loop
 
 1. **Launch.** `MainActivity.writeConfig()` re-asserts the required keys in our own config
-   file, keeping whatever RetroArch has saved into it (§8), starts `GameOverlayService` (which brings up the overlay window,
+   file, keeping whatever RetroArch has saved into it (§8), starts `OverlayService` (which brings up the overlay window,
    hidden, and the HTTP server), then fires the launch intent at RetroArch (§4).
 2. **Open menu.** The user presses the bound gamepad button → RetroArch's AI service grabs
    a frame and POSTs it to our server → the server replies `200 {}` and signals the
@@ -294,7 +294,7 @@ receives `onWindowFocusChanged(false)`. Closing reverses it: set `FLAG_NOT_FOCUS
 hide the view, and Android returns focus to the next focusable window — you cannot hand
 focus *to* an app, only relinquish it.
 
-Implementation notes (as built in `GameOverlayService`):
+Implementation notes (as built in `OverlayService`):
 
 - **The view is added up front** — attached non-focusable and `GONE` for the whole game
   session; open/close only flips flags and visibility. Adding a window costs a
@@ -393,7 +393,7 @@ handed over — without touching the GL viewport. The result is the core's raw f
 (240×160 for a GBA), the game alone: no RetroArch OSD, and not the overlay, which is another
 window. A hardware-context core takes the other branch, `read_viewport`, which has not been
 tried idle. The overlay decodes the pictures of the taken slots when it opens, off the main
-thread (`GameOverlayService.readSlots()`, `SaveStates.loadThumbnail()`), and the panel
+thread (`OverlayService.readSlots()`, `SaveStates.loadThumbnail()`), and the panel
 shapes its box after the picture, so the frame fills it exactly. A slot without a picture
 borrows the shape of any picture the game has — one core's frames share it, so the box
 holds still while stepping across the slots (a core that switches resolution mid-game is

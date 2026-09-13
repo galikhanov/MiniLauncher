@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
  * one whatever shape the other slots' pictures have, so the box holds still
  * while stepping across them. Shown beside the menu while Save or Load is
  * the highlighted row. Purely a picture of the state - left/right are
- * handled by GameOverlayService, which owns the selected index and decodes
+ * handled by OverlayService, which owns the selected index and decodes
  * the pictures, and A is the row's own activation; nothing here is
  * focusable.
  */
@@ -105,16 +105,6 @@ private const val SlotDotIdleAlpha = 0.25f
 @Composable
 private fun SlotPickerPreview() {
     Box(modifier = Modifier.fillMaxSize().background(MenuColors.Scrim)) {
-        MenuScreen(
-            title = "Adventure Island",
-            entries = listOf(
-                MenuEntry("Continue") {},
-                MenuEntry("Save") {},
-                MenuEntry("Load") {},
-                MenuEntry("Quit") {},
-            ),
-            hints = listOf("B" to "BACK", "A" to "OKAY"),
-        )
         SlotPicker(
             taken = false,
             image = null,

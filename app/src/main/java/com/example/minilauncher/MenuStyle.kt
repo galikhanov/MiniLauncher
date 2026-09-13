@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.sp
 /*
  * Nothing here paints a screen background: the launcher gets black from the
  * activity's android:windowBackground (res/values/themes.xml) and the overlay
- * gets its scrim from the service's root view (GameOverlayService).
+ * gets its scrim from the service's root view (OverlayService).
  */
 
 private val MenuFont = FontFamily(Font(R.font.mplus_rounded1c_extrabold))

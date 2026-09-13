@@ -15,39 +15,57 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.tooling.preview.Preview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /*
- * One game, as the game list's A opens it: what the metadata store knows -
- * year, developer, publisher, genre - with the box art to its right. Nothing
- * on it is focusable; A and START launch the game, X resumes it where the
- * overlay's Quit left it, and B leaves, all taken by
+ * One game, as the game list's A opens it: its title heading what the
+ * metadata store knows - year, developer, publisher, genre - with the box art
+ * to the right. The title is a row of the content rather than the screen's
+ * title, since a game's full name wraps where the title row would fade it,
+ * and the title row is left empty so the body starts where it does on every
+ * other screen. Nothing on it is focusable; A and START launch the game, X
+ * resumes it where the overlay's Quit left it, and B leaves, all taken by
  * MainActivity.dispatchKeyEvent. The box art is read from disk here rather
  * than handed in decoded, so the screen swap does not wait on a file.
  */
 
 /**
- * [details] are label/value pairs, in the order shown; a game nothing is known
- * about shows just its title. [resumable] adds the X hint at the footer's left
- * end - the key itself is the activity's to take.
+ * [details] are label/value pairs, in the order shown, a null label being a
+ * value shown on its own; a game nothing is known about shows just its title.
+ * [resumable] adds the X hint at the footer's left end - the key itself is
+ * the activity's to take.
  */
 @Composable
 fun GameScreen(
     title: String,
     boxArt: File?,
-    details: List<Pair<String, String>>,
+    details: List<Pair<String?, String>>,
     resumable: Boolean = false,
 ) {
+    GameScreen(title, boxArt?.let { loadBitmap(it) }, details, resumable)
+}
+
+@Composable
+private fun GameScreen(
+    title: String,
+    art: ImageBitmap?,
+    details: List<Pair<String?, String>>,
+    resumable: Boolean,
+) {
     MenuScaffold(
-        title = title,
+        title = "",
         footer = {
             HintBars(
                 leading = listOfNotNull(ResumeHint.takeIf { resumable }),
@@ -62,12 +80,13 @@ fun GameScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(MenuDimens.PillInsets),
             ) {
-                for ((label, value) in details) {
-                    MenuText(label, color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
+                for ((label, value) in listOf(null to title) + details) {
+                    if (label != null) {
+                        MenuText(label, color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
+                    }
                     MenuText(value, color = MenuColors.Content, modifier = Modifier.padding(bottom = MenuDimens.SectionGap))
                 }
             }
-            val art = boxArt?.let { loadBitmap(it) }
             if (art != null) {
                 Spacer(modifier = Modifier.width(MenuDimens.SectionGap))
                 Image(
@@ -99,14 +118,14 @@ private fun loadBitmap(file: File): ImageBitmap? {
     return bitmap
 }
 
-@Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
+@ScreenPreviews
 @Composable
 private fun GameScreenPreview() {
     GameScreen(
         title = "Legend of Zelda, The - A Link to the Past",
-        boxArt = null,
+        art = remember { placeholderBoxArt() },
         details = listOf(
-            "Year" to "1992",
+            null to "1992",
             "Developer" to "Nintendo",
             "Publisher" to "Nintendo",
             "Genre" to "Action / Adventure",
@@ -115,12 +134,23 @@ private fun GameScreenPreview() {
     )
 }
 
-@Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
+@ScreenPreviews
 @Composable
 private fun GameScreenWithoutMetadataPreview() {
     GameScreen(
         title = "homebrew-demo",
-        boxArt = null,
+        art = null,
         details = emptyList(),
+        resumable = false,
     )
+}
+
+// A portrait cover in two flat colours, standing in for a box the preview has
+// no file to read
+private fun placeholderBoxArt(): ImageBitmap {
+    val image = ImageBitmap(300, 420)
+    val canvas = Canvas(image)
+    canvas.drawRect(Rect(0f, 0f, 300f, 420f), Paint().apply { color = Color(0xFF2E4A7A) })
+    canvas.drawRect(Rect(24f, 24f, 276f, 396f), Paint().apply { color = Color(0xFF8FB0DC) })
+    return image
 }

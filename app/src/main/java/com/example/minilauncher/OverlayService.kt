@@ -17,15 +17,12 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
@@ -44,10 +41,10 @@ import java.util.concurrent.Executors
  * trigger HTTP server. The overlay's window focus is what stops and resumes
  * the game - see doc/retroarch-overlay-launcher.md §6.4 for the model.
  */
-class GameOverlayService : Service() {
+class OverlayService : Service() {
 
     companion object {
-        const val TAG = "GameOverlayService"
+        const val TAG = "OverlayService"
         const val ACTION_HIDE = "com.example.minilauncher.HIDE_OVERLAY"
         /** The ROM being launched and the core running it (Core.name): the overlay's title and its slot files. */
         const val EXTRA_ROM_PATH = "rom_path"
@@ -55,7 +52,7 @@ class GameOverlayService : Service() {
         // Non-default port (RetroArch's default ai_service_url uses 4404) so a
         // stock RetroArch with the AI service enabled never hits our trigger
         const val AI_SERVICE_PORT = 53716
-        var instance: GameOverlayService? = null
+        var instance: OverlayService? = null
             private set
     }
 
@@ -295,29 +292,16 @@ class GameOverlayService : Service() {
                 CompositionLocalProvider(
                     LocalMenuRowHeight provides remember { MenuRowHeight() }
                 ) {
-                    MenuScaffold(
+                    OverlayScreen(
                         title = romPath?.let { File(it).nameWithoutExtension } ?: "MiniLauncher",
-                        footer = {
-                            HintBar(
-                                listOf("B" to "BACK", "A" to "OKAY"),
-                                modifier = Modifier.align(Alignment.CenterEnd),
-                            )
-                        },
-                    ) {
-                        MenuList(menuEntries)
-                        if (focusedAction != null) {
-                            SlotPicker(
-                                taken = takenSlots[selectedSlot],
-                                image = slotImages[selectedSlot],
-                                aspect = slotAspect(),
-                                selected = selectedSlot,
-                                count = SaveStates.SLOT_COUNT,
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .fillMaxWidth(SlotPickerWidth),
-                            )
-                        }
-                    }
+                        entries = menuEntries,
+                        slots = if (focusedAction == null) null else SlotPanel(
+                            taken = takenSlots[selectedSlot],
+                            image = slotImages[selectedSlot],
+                            aspect = slotAspect(),
+                            selected = selectedSlot,
+                        ),
+                    )
                 }
             }
         }

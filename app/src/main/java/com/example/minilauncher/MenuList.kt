@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.Density
  * needed). Gamepad buttons arrive via Android's fallback keymap: an unhandled
  * BUTTON_A is re-dispatched as DPAD_CENTER, which the row takes on the key down
  * (MenuStyle.menuClickable); BUTTON_B becomes BACK, handled by the host (key
- * interception in MainActivity and in GameOverlayService).
+ * interception in MainActivity and in OverlayService).
  *
  * Nothing is focused until the first D-pad press - deliberately: no
  * preselected row, and no state to restore after window focus loss.
