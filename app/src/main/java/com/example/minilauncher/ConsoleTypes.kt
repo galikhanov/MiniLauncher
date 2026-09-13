@@ -4,11 +4,12 @@ package com.example.minilauncher
  * The console catalogue: every system MiniLauncher can be pointed at, with the
  * libretro cores that run it and the file extensions its ROMs use.
  *
- * GENERATED FILE - do not hand-edit. Built from the Daijishou platform
- * definitions (https://github.com/TapiocaFox/Daijishou/tree/main/platforms,
- * databaseVersion 14, fetched 2026-08-14), keeping the platforms
- * that have a RetroArch player and only what a launch needs of them. Regenerate
- * rather than patch, so a Daijishou update does not have to be merged by hand.
+ * Transcribed from the Daijishou platform definitions
+ * (https://github.com/TapiocaFox/Daijishou/tree/main/platforms,
+ * databaseVersion 14, as of 2026-08-14): the platforms that have a RetroArch
+ * player, and only what a launch needs of them. A type's [ConsoleType.id] is
+ * what a stored console is keyed by, so an entry may be edited but its id must
+ * not change.
  *
  * Core *names* come from a second source: the `corename` field of
  * `assets/info/<file>_libretro.info` in RetroArch's own APK, which is
@@ -36,8 +37,7 @@ data class Core(val file: String, val name: String)
 
 /**
  * One system. [cores] is ordered, most appropriate first - a new console starts
- * on cores.first(). [id] is Daijishou's uniqueId and is what gets persisted, so
- * it has to stay stable across regenerations.
+ * on cores.first(). [id] is Daijishou's uniqueId and is what gets persisted.
  */
 data class ConsoleType(
     val id: String,
@@ -55,7 +55,7 @@ data class ConsoleType(
      */
     val libretroNames: List<String>,
 ) {
-    /** The stored core of a console, or null once a regeneration drops it. */
+    /** The stored core of a console, or null once the catalogue drops it. */
     fun core(file: String): Core? = cores.find { it.file == file }
 }
 

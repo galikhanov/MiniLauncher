@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -99,21 +100,24 @@ class OverlayService : Service() {
             if (focused) focusedAction = action
             else if (focusedAction == action) focusedAction = null
         },
-    ) {
-        // Slot commands are the argument-taking form, the kind RetroArch
-        // executes while the overlay holds focus (doc §7.1)
-        if (action == SlotAction.Load && !takenSlots[selectedSlot]) return@MenuEntry
+    ) { runSlotAction(action) }
+
+    // Slot commands are the argument-taking form, the kind RetroArch executes
+    // while the overlay holds focus (doc §7.1). The overlay hides in the same
+    // step: for Load that is what resumes the game, and for Save it keeps a
+    // stale panel off screen - RetroArch runs the save as a task and the file
+    // lands a frame or more after the command, so a panel that stayed up would
+    // still show the slot as empty.
+    private fun runSlotAction(action: SlotAction) {
+        if (action == SlotAction.Load && !takenSlots[selectedSlot]) return
         NciClient.send("${action.command} ${SaveStates.SLOT_BASE + selectedSlot}")
         hide()
     }
 
-    // Which slots are taken is read off the file system once per open, never
-    // after a command: a save lands a frame or more after its command
-    // (RetroArch runs it as a task), so a panel that refreshed itself would
-    // still show the slot as empty - which is one reason slotEntry() hides
-    // the overlay right after sending. The pictures follow from a worker
-    // thread - decoding eight files is not for the frame that shows the menu -
-    // and a batch still in flight when the overlay is next opened is dropped.
+    // Which slots are taken is read off the file system once per open. The
+    // pictures follow from a worker thread - decoding eight files is not for
+    // the frame that shows the menu - and a batch still in flight when the
+    // overlay is next opened is dropped.
     private fun readSlots() {
         val rom = romPath
         val core = coreName
@@ -169,7 +173,10 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    // Bound as a readiness signal alone (MainActivity.launchGame): the window
+    // and the HTTP server are up once onCreate has run, and the binder carries
+    // nothing
+    override fun onBind(intent: Intent?): IBinder = Binder()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {

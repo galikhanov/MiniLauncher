@@ -30,7 +30,7 @@ One APK, three loosely coupled pieces:
 
 | Component | Role | Permission needed |
 |---|---|---|
-| `MainActivity` | Generates the RetroArch config, lists each console's ROM folder, fires the launch intent | `MANAGE_EXTERNAL_STORAGE` (see §8) |
+| `MainActivity` + `RetroArchLaunch` | Lists each console's ROM folder; generates the RetroArch config and fires the launch intent | `MANAGE_EXTERNAL_STORAGE` (see §8) |
 | `OverlayService` | Foreground service holding the menu window; owns the trigger server | `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE*`, `POST_NOTIFICATIONS` |
 | `AiServiceHttpServer` + `NciClient` | Trigger in (HTTP POST from RetroArch), commands out (UDP to RetroArch) | `INTERNET` |
 
@@ -55,9 +55,11 @@ or commanded accidentally. The constants live in `OverlayService.AI_SERVICE_PORT
 
 ## 3. How it works — the verified loop
 
-1. **Launch.** `MainActivity.writeConfig()` re-asserts the required keys in our own config
-   file, keeping whatever RetroArch has saved into it (§8), starts `OverlayService` (which brings up the overlay window,
-   hidden, and the HTTP server), then fires the launch intent at RetroArch (§4).
+1. **Launch.** `RetroArchLaunch.writeConfig()` re-asserts the required keys in our own
+   config file, keeping whatever RetroArch has saved into it (§8); `MainActivity` starts
+   `OverlayService` (which brings up the overlay window, hidden, and the HTTP server) and
+   binds to it, and fires the launch intent at RetroArch (§4) once the binding connects —
+   the service's `onCreate` has run by then, so window and server are up first.
 2. **Open menu.** The user presses the bound gamepad button → RetroArch's AI service grabs
    a frame and POSTs it to our server → the server replies `200 {}` and signals the
    service → the overlay becomes visible and focusable → RetroArch loses window focus →
@@ -90,7 +92,7 @@ manifest's `<queries>` block, or the core-path lookup below reports RetroArch as
 installed.
 
 String extras: `ROM`, `LIBRETRO`, `CONFIGFILE`, `DATADIR` (plus optional `SDCARD`, `IME`,
-`EXTERNAL`, `APK`). As implemented in `MainActivity.launchRetroarch()`:
+`EXTERNAL`, `APK`). As implemented in `RetroArchLaunch.start()`:
 
 ```kotlin
 Intent(Intent.ACTION_MAIN).apply {
@@ -113,7 +115,7 @@ RetroArch settles its paths. `frontend_unix_get_env()` in `frontend/drivers/plat
 
 - **`DATADIR`** → `app_dir`: everything *installed* — `assets`, `shaders`, `overlays`,
   `cores`, `info`, `autoconfig`, `filters`, `database` — each `<DATADIR>/<name>`. The value
-  is RetroArch's private data dir, `retroarchDataDir()`. Passed on **every** launch:
+  is RetroArch's private data dir, `RetroArchLaunch.dataDir()`. Passed on **every** launch:
   RetroArch persists `"default"` for a directory the user has not changed and re-resolves it
   from `g_defaults` at each start, so a launch without it would find those directories
   empty again.
@@ -126,7 +128,7 @@ RetroArch settles its paths. `frontend_unix_get_env()` in `frontend/drivers/plat
 **This launcher does not pass `SDCARD`.** The extra says "put everything *somewhere*
 readable"; what the launcher needs is "this directory is *here*, and a config the user
 saves from RetroArch's menu cannot move it". So the directories the launcher has a stake in
-are pinned by their config key instead — `MainActivity.RETROARCH_DIRS`, re-asserted every
+are pinned by their config key instead — `RetroArchLaunch.RETROARCH_DIRS`, re-asserted every
 launch like the rest of §8 — and the private-storage fallback is accepted for the rest:
 
 | Key | Folder | Why the launcher cares |
@@ -145,8 +147,8 @@ Two things learned on-device that the table depends on:
 
 - **A directory key whose folder does not exist is ignored** and the default takes over
   (observed for `savestate_directory`, 1.22.2: the state landed in
-  `<SDCARD>/RetroArch/states/<core>/`). `launchGame()` creates every pinned folder before
-  starting RetroArch.
+  `<SDCARD>/RetroArch/states/<core>/`). `writeConfig()` creates every pinned folder before
+  RetroArch starts.
 - **The touch overlay resolves.** With `DEFAULT_DIR_OVERLAY` populated from `DATADIR`,
   RetroArch's default `input_overlay` path exists and `config_overlay_enable_default()` is
   *on* for mobile builds, so `input_overlay_enable = false` in the generated config (§8) is
@@ -237,7 +239,7 @@ it as JSON to the configured endpoint. We run a small HTTP server inside the app
 **Response handling** (*verified*): the server ignores the request body and query params
 (RetroArch appends `?source_lang=…&output=…` — keep the trailing slash on the URL), replies
 `200` with body `{}` *before* signalling the overlay so RetroArch's HTTP task never waits
-on UI work. Inside RetroArch, `{}` takes the "Invalid JSON body" path — logged, dropped,
+on UI work; anything but a POST gets a `405` and triggers nothing. Inside RetroArch, `{}` takes the "Invalid JSON body" path — logged, dropped,
 nothing displayed. Exactly the display-nothing behaviour we want.
 
 **Single-shot by construction** (*verified*): continuation ("auto-translate" mode) is
@@ -485,7 +487,7 @@ The root comes from `Environment.getExternalStorageDirectory()` (correct across 
 profiles), not a hardcoded `/storage/emulated/0`. The user's own RetroArch config stays
 untouched — launching RetroArch normally leaves none of this machinery active.
 
-`MainActivity.writeConfig()` keeps the file as RetroArch last saved it and re-asserts these
+`RetroArchLaunch.writeConfig()` keeps the file as RetroArch last saved it and re-asserts these
 keys — the launcher's essentials — as a block at the end, every launch. On a fresh install
 the file is that block alone; everything else is RetroArch's own default until the user
 changes it in RetroArch's menu and saves with **Save Current Configuration**:

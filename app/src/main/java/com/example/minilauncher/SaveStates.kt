@@ -11,7 +11,7 @@ import java.io.File
  * the game RetroArch saves beside it. RetroArch reports nothing about a slot
  * back (doc §7.1), so the overlay tells an empty slot from a taken one by
  * looking for the file itself - which is why the config pins the folder
- * (MainActivity.RETROARCH_DIRS) and its layout (requiredConfig).
+ * and its layout (RetroArchLaunch.kt).
  */
 object SaveStates {
     const val SLOT_COUNT = 8
@@ -21,7 +21,7 @@ object SaveStates {
     const val SLOT_BASE = 500
 
     val DIR: String
-        get() = "${MainActivity.LAUNCHER_DIR}/states"
+        get() = "$LAUNCHER_DIR/states"
 
     /**
      * `<core name>/<content name>.state<slot>` (doc §7.1): RetroArch files states

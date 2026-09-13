@@ -35,7 +35,7 @@ class MetadataStore {
 
     companion object {
         val DIR: String
-            get() = "${MainActivity.LAUNCHER_DIR}/metadata"
+            get() = "$LAUNCHER_DIR/metadata"
 
         private const val FIELD_NAME = "name"
         private const val FIELD_SYSTEM = "system"

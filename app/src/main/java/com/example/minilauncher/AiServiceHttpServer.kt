@@ -75,21 +75,23 @@ class AiServiceHttpServer(
         val consumed = consume(input, contentLength)
         Log.d(TAG, "$requestLine (body $consumed bytes)")
 
+        val post = requestLine.startsWith("POST ")
         // Respond before triggering any UI work so RetroArch's HTTP task never waits on us
-        val body = "{}".toByteArray()
-        val headers = "HTTP/1.1 200 OK\r\n" +
+        respond(client, if (post) "200 OK" else "405 Method Not Allowed", if (post) "{}" else "")
+        if (post) onAiServicePost()
+    }
+
+    private fun respond(client: Socket, status: String, body: String) {
+        val bytes = body.toByteArray()
+        val headers = "HTTP/1.1 $status\r\n" +
             "Content-Type: application/json\r\n" +
-            "Content-Length: ${body.size}\r\n" +
+            "Content-Length: ${bytes.size}\r\n" +
             "Connection: close\r\n" +
             "\r\n"
         client.getOutputStream().apply {
             write(headers.toByteArray())
-            write(body)
+            write(bytes)
             flush()
-        }
-
-        if (requestLine.startsWith("POST")) {
-            onAiServicePost()
         }
     }
 

@@ -27,8 +27,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 - Build: `./gradlew assembleDebug`
 - Install on connected device: `./gradlew installDebug`
 - Unit tests: `./gradlew test`
-- Single test class: `./gradlew :app:testDebugUnitTest --tests "com.example.minilauncher.ExampleUnitTest"`
-- Instrumented tests (device required): `./gradlew connectedAndroidTest`
+- Single test class: `./gradlew :app:testDebugUnitTest --tests "com.example.minilauncher.LibretroDatabaseTest"`
 
 There is no emulator workflow — the app only makes sense against real RetroArch on a real
 device (loopback HTTP/UDP, overlay windows, gamepad input). Verification is manual on the
@@ -48,19 +47,13 @@ One APK, a handful of loosely coupled pieces (doc §2):
   (`Console.games()`: scanned from that console's own ROM folder, filtered by its
   extensions, each row titled from the metadata store where it has an entry), a game's own
   screen, the options screen, the console picker, a console's own settings and the metadata
-  download; generates the RetroArch config file and fires the launch intent at
-  `RetroActivityFuture`. In a game list A opens the game's screen and START launches it;
-  on that screen A and START both launch. Holds
-  `requiredConfig(resume)` — the launcher's essential keys, which `writeConfig()` re-asserts
-  as a block at the end of the file on every launch, keeping everything RetroArch has saved
-  into it and stripping earlier copies of those keys first (RetroArch takes the *first*
-  occurrence of a duplicate; doc §8). Built per launch rather than once, because the menu
-  button is an option and `savestate_auto_load` is set on a resume launch only.
-  `RETROARCH_DIRS` is the part of it that places RetroArch's user directories — config,
-  system, saves, states — under `LAUNCHER_DIR` by key; the launch intent passes `DATADIR`
-  only, no `SDCARD`, and whatever is not in that map lands in RetroArch's private storage
-  (doc §4.1). Screens are a `Screen` sealed interface swapped in one `mutableStateOf`, each
-  one naming its `parent` so B leaves to where it came from.
+  download. In a game list A opens the game's screen and START launches it; on that screen
+  A and START both launch. `launchGame()` writes the config, starts `OverlayService` and
+  binds to it, and starts RetroArch from `onServiceConnected` — the service's `onCreate`
+  has added the overlay window and started the trigger server by then, and the binding is
+  dropped right there; it is only a readiness signal. Screens are a `Screen` sealed
+  interface swapped in one `mutableStateOf`, each one naming its `parent` so B leaves to
+  where it came from.
 
   The ROM folder is the one setting a picker sets rather than the form: its row hands A to
   the system folder dialog (`ACTION_OPEN_DOCUMENT_TREE`), and `RomFolder.kt` turns what comes
@@ -86,17 +79,30 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `MAIN`/`LAUNCHER` activity from `queryIntentActivities` (the manifest's `<queries>` names
   that intent, so Android 11+ package visibility lets it through), built when the screen opens
   like a game list is, one row per activity rather than per package.
+- **[RetroArchLaunch.kt](app/src/main/java/com/example/minilauncher/RetroArchLaunch.kt)** —
+  the RetroArch half of a launch, with no screen in it: `writeConfig()` re-asserts
+  `requiredConfig(menuButton, resume)` — the launcher's essential keys — as a block at the
+  end of the config file on every launch, keeping everything RetroArch has saved into it and
+  stripping earlier copies of those keys first (RetroArch takes the *first* occurrence of a
+  duplicate; doc §8), then creates the folders those keys name. Built per launch rather than
+  once, because the menu button is an option and `savestate_auto_load` is set on a resume
+  launch only. `RETROARCH_DIRS` is the part of it that places RetroArch's user directories —
+  config, system, saves, states — under `LAUNCHER_DIR` by key; `start()` fires the intent at
+  `RetroActivityFuture` with `DATADIR` only, no `SDCARD`, and whatever is not in that map
+  lands in RetroArch's private storage (doc §4.1). It answers with the message to show when
+  RetroArch could not be started, and null when it was.
 - **[ConsoleTypes.kt](app/src/main/java/com/example/minilauncher/ConsoleTypes.kt)** — the
   console catalogue: name, libretro cores and ROM extensions for the ~100 systems that have
-  a RetroArch player. **Generated** from the [Daijishou platform
-  definitions](https://github.com/TapiocaFox/Daijishou/tree/main/platforms) — regenerate it,
-  do not patch it. A `Core` carries both names RetroArch knows it by: `file` (the
+  a RetroArch player. Transcribed from the [Daijishou platform
+  definitions](https://github.com/TapiocaFox/Daijishou/tree/main/platforms); a type's `id`
+  is what a stored console is keyed by, so entries may change but ids must not. A `Core`
+  carries both names RetroArch knows it by: `file` (the
   `<file>_libretro_android.so` id, and the half persisted in a console) and `name` (`mGBA`
   against a file called `mgba`), which is the folder RetroArch saves a core's preset and
   options in (doc §8.1), and the folder it files save states under — which is how the
-  overlay finds a slot's file (`SaveStates.kt`). The names come
-  from a second source the generator has to merge in — `corename` in
-  `assets/info/<file>_libretro.info` inside RetroArch's own APK. A type's `libretroNames`
+  overlay finds a slot's file (`SaveStates.kt`). The names come from a second source —
+  `corename` in `assets/info/<file>_libretro.info` inside RetroArch's own APK. A type's
+  `libretroNames`
   are the `LIBRETRO:<name>` entries of the definition's `scraperSourceList` — the system as
   libretro-database and the thumbnail server name it, several where a system's games are
   split across databases, empty for the two dozen platforms libretro has no data for.

@@ -4,13 +4,13 @@ import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
+import android.os.IBinder
 import android.provider.Settings
 import android.view.KeyEvent
 import android.widget.Toast
@@ -33,89 +33,6 @@ import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
-    companion object {
-        // Our folder in shared storage: writable by us, readable by RetroArch
-        // (our Android/data would be unreadable to it). Root derived, not
-        // hardcoded - it differs per Android user profile.
-        val LAUNCHER_DIR: String
-            get() = "${Environment.getExternalStorageDirectory()}/MiniLauncher"
-
-        val CONFIG_PATH: String
-            get() = "$LAUNCHER_DIR/retroarch.cfg"
-
-        // The RetroArch directories the launcher has a stake in, pinned in
-        // the config by key rather than anchored through the SDCARD extra:
-        // the overlay reads the states, the user has to reach the saves and
-        // put a BIOS in system, and RetroArch's menu saves its per-core
-        // overrides and presets into config (doc §8.1). Each is a path the
-        // launcher knows and a config saved from RetroArch's menu cannot
-        // move. Everything not listed - playlists, remaps, cheats, cache -
-        // lands in RetroArch's private storage (doc §4.1).
-        val RETROARCH_DIRS: Map<String, String>
-            get() = mapOf(
-                "rgui_config_directory" to "$LAUNCHER_DIR/config",
-                "system_directory" to "$LAUNCHER_DIR/system",
-                "savefile_directory" to "$LAUNCHER_DIR/saves",
-                "savestate_directory" to SaveStates.DIR,
-            )
-
-        // Heads the launcher's block at the end of the config. RetroArch drops
-        // it on save, which is fine - the keys are found by name, not by it.
-        private const val CONFIG_MARKER = "# MiniLauncher"
-    }
-
-    // What the launcher needs from RetroArch and nothing else - the keys
-    // writeConfig() re-asserts in CONFIG_PATH on every launch (doc §4, §5,
-    // §8). Everything else in that file is RetroArch's own: "Save Current
-    // Configuration" in its menu writes the user's settings into the config
-    // it was launched with, which is this one. Built per launch rather than
-    // once because the menu button is an option and a launch may be a resume.
-    private fun requiredConfig(resume: Boolean): Map<String, String> = buildMap {
-        put("network_cmd_enable", "true")
-        put("network_cmd_port", NciClient.PORT.toString())
-        // Saving is the user's explicit act in RetroArch's menu, not a side
-        // effect of every QUIT: an exit that also rewrites a 3000-line file
-        // is a slower one, and the overlay's Quit races it (doc §8).
-        put("config_save_on_exit", "false")
-        // QUIT otherwise needs a confirming second press (default-on)
-        put("confirm_quit", "false")
-        put("ai_service_enable", "true")
-        // trailing slash matters; RetroArch appends its own query params
-        put("ai_service_url", "http://localhost:${OverlayService.AI_SERVICE_PORT}/")
-        // image mode; the default is 1 (speech), which works too but would
-        // stop in-flight audio on the next press instead of posting
-        put("ai_service_mode", "0")
-        put("input_ai_service", "nul") // the keyboard bind; only the pad button opens the menu
-        put("input_ai_service_btn", options.menuButton.padButton.toString())
-        putAll(RETROARCH_DIRS)
-        // The overlay finds a slot's state by path (SaveStates.kt): one
-        // subfolder per core - a state loads only in the core that made it -
-        // and no per-content-folder level. Pinned rather than left at the
-        // defaults so a config saved from RetroArch's menu cannot move them.
-        put("sort_savestates_enable", "true")
-        put("sort_savestates_by_content_enable", "false")
-        // Has RetroArch keep the frame it was showing beside every state it
-        // saves, <state file>.png - the slot panel's preview (SaveStates.kt).
-        // Taken from the core's cached frame, so it works for a save made
-        // from the overlay, with RetroArch idle (doc §7.1)
-        put("savestate_thumbnail_enable", "true")
-        // The resume state (SaveStates.resumeFile): RetroArch writes
-        // <content name>.state.auto on every exit, and reads it back at content
-        // start on a resume launch alone - a plain launch starts the game from
-        // the beginning and still leaves a fresh one on the way out (doc §7.1)
-        put("savestate_auto_save", "true")
-        put("savestate_auto_load", resume.toString())
-        // Defaults to true on mobile (config_overlay_enable_default), and with
-        // DATADIR passed the overlay dir resolves, so this is the only thing
-        // keeping the on-screen gamepad off a device with real buttons
-        // (doc §4.1).
-        put("input_overlay_enable", "false")
-        // L1 + R1, not L2 + R2: the combo tests digital buttons, and the pad
-        // profile binds the triggers as axes (doc §4.2)
-        put("input_menu_toggle_gamepad_combo", "6")
-    }
-
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val consoles by lazy { ConsoleStore(this) }
     private val options by lazy { OptionsStore(this) }
     private val metadata by lazy { MetadataStore() }
@@ -230,6 +147,9 @@ class MainActivity : AppCompatActivity() {
     // and nothing else.
     private var pickingRomsDirFor: String? = null
 
+    // Held from a launch until the overlay service has come up (launchGame)
+    private var overlayConnection: ServiceConnection? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Fullscreen like a launcher: draw behind the system bars and hide
@@ -289,6 +209,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        unbindOverlay()
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -562,23 +487,6 @@ class MainActivity : AppCompatActivity() {
         current.parent = gameListScreen(console) ?: return
     }
 
-    // RetroArch's data dir as the system knows it (e.g. /data/user/0/<pkg>),
-    // instead of assuming the primary-user path. Null if not installed, which
-    // doubles as the "is RetroArch there" check.
-    private fun retroarchDataDir(console: Console): String? =
-        try {
-            @Suppress("DEPRECATION")
-            packageManager.getApplicationInfo(console.retroarchPkg, 0).dataDir
-        } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
-            null
-        }
-
-    // The catalogue stores bare libretro ids (Daijishou's convention); Android
-    // cores are <id>_libretro_android.so, and LIBRETRO must be an absolute path
-    // (doc §4.3).
-    private fun retroarchCorePath(dataDir: String, console: Console) =
-        "$dataDir/cores/${console.core}_libretro_android.so"
-
     // Rows carry the downloaded title where there is one, sorted by what they
     // show rather than by file name so the two orders never disagree on screen
     private fun gameListScreen(console: Console): Screen.Menu? {
@@ -674,20 +582,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildStatusText(): String {
         val overlayOk = Settings.canDrawOverlays(this)
-        val configExists = File(CONFIG_PATH).exists()
+        val configPath = RetroArchLaunch.CONFIG_PATH
+        val configExists = File(configPath).exists()
 
         return buildString {
             appendLine("Home app: ${if (isHomeApp()) "OK" else "NOT SET"}")
             appendLine("Overlay permission: ${if (overlayOk) "OK" else "MISSING"}")
             appendLine("Storage permission: ${if (hasStoragePermission()) "OK" else "MISSING"}")
-            appendLine("Config: $CONFIG_PATH -> ${if (configExists) "exists" else "MISSING (will create)"}")
+            appendLine("Config: $configPath -> ${if (configExists) "exists" else "MISSING (will create)"}")
             if (consoles.consoles.isEmpty()) appendLine("Consoles: none added")
             for (console in consoles.consoles) {
                 val type = console.type ?: continue
                 // Core lives in RetroArch's private storage - unreadable from
                 // other apps, so existence can't be checked here; RetroArch
                 // validates it
-                val corePath = retroarchDataDir(console)?.let { retroarchCorePath(it, console) }
+                val corePath = RetroArchLaunch.dataDir(packageManager, console)
+                    ?.let { RetroArchLaunch.corePath(it, console) }
                     ?: "RETROARCH NOT INSTALLED (${console.retroarchPkg})"
                 val folder = console.romsDir.ifEmpty { "no folder set" }
                 appendLine("${type.name}: ${console.games().size} games in $folder, $corePath")
@@ -708,79 +618,36 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        writeConfig(resume)
-        // RetroArch ignores a directory key whose folder does not exist yet
-        // and falls back to its default (verified on-device, 1.22.2)
-        RETROARCH_DIRS.values.forEach { File(it).mkdirs() }
+        RetroArchLaunch.writeConfig(options.menuButton, resume)
 
-        // The overlay window and the trigger server have to be up before
-        // RetroArch is; the delay is what gives the service time to add the window
+        // The overlay window and the trigger server go up in the service's
+        // onCreate, so a connection to it is the signal that RetroArch may
+        // start; the binding is dropped as soon as it has served that purpose,
+        // and the started service carries on without it.
         val overlayIntent = Intent(this, OverlayService::class.java)
             .putExtra(OverlayService.EXTRA_ROM_PATH, romPath)
             .putExtra(OverlayService.EXTRA_CORE_NAME, coreName(console))
         startForegroundService(overlayIntent)
-        mainHandler.postDelayed({ launchRetroarch(console, romPath) }, 300)
-    }
-
-    // Keeps what RetroArch saved and re-asserts our keys under it. Existing
-    // lines for those keys are dropped rather than merely appended over: on a
-    // duplicate key RetroArch takes the *first* occurrence, and its save
-    // writes every key it knows, sorted - so from the second launch on a plain
-    // append would sit below RetroArch's own copy and lose (doc §8).
-    private fun writeConfig(resume: Boolean) {
-        val config = requiredConfig(resume)
-        val file = File(CONFIG_PATH)
-        file.parentFile?.mkdirs()
-        val kept = if (file.exists()) {
-            file.readLines().filterNot { line ->
-                line == CONFIG_MARKER || line.substringBefore('=').trim() in config
+        unbindOverlay()
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, service: IBinder) {
+                if (overlayConnection !== this) return
+                unbindOverlay()
+                RetroArchLaunch.start(this@MainActivity, console, romPath)?.let {
+                    Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show()
+                }
             }
-        } else {
-            emptyList()
+
+            override fun onServiceDisconnected(name: ComponentName) {}
         }
-        file.writeText(
-            (kept + CONFIG_MARKER + config.map { "${it.key} = \"${it.value}\"" })
-                .joinToString(separator = "\n", postfix = "\n")
-        )
+        overlayConnection = connection
+        bindService(overlayIntent, connection, BIND_AUTO_CREATE)
     }
 
-    private fun launchRetroarch(console: Console, romPath: String) {
-        val romFile = File(romPath)
-        if (!romFile.exists()) {
-            Toast.makeText(this, "ROM not found: $romPath", Toast.LENGTH_LONG).show()
-            return
-        }
-        val dataDir = retroarchDataDir(console)
-        if (dataDir == null) {
-            Toast.makeText(
-                this,
-                "RetroArch (${console.retroarchPkg}) is not installed",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
-        val intent = Intent(Intent.ACTION_MAIN).apply {
-            component = ComponentName(
-                console.retroarchPkg,
-                "com.retroarch.browser.retroactivity.RetroActivityFuture"
-            )
-            putExtra("ROM", romPath)
-            putExtra("LIBRETRO", retroarchCorePath(dataDir, console))
-            putExtra("CONFIGFILE", CONFIG_PATH)
-            // Where what is installed lives (assets, shaders, cores, info),
-            // re-resolved by RetroArch at every start. Deliberately no SDCARD:
-            // the user directories are pinned by key in the config instead,
-            // RETROARCH_DIRS (doc §4.1).
-            putExtra("DATADIR", dataDir)
-            putExtra("IME", "com.android.inputmethod.latin/.LatinIME")
-            addCategory(Intent.CATEGORY_LAUNCHER)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-        }
-        try {
-            startActivity(intent)
-        } catch (e: Exception) {
-            Toast.makeText(this, "Failed to start RetroArch: ${e.message}", Toast.LENGTH_LONG).show()
+    private fun unbindOverlay() {
+        overlayConnection?.let {
+            unbindService(it)
+            overlayConnection = null
         }
     }
 

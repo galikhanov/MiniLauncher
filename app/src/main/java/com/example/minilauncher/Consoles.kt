@@ -34,7 +34,7 @@ data class Console(
      */
     val romsDir: String,
 ) {
-    /** Null once a regenerated catalogue no longer carries the stored type. */
+    /** Null once the catalogue no longer carries the stored type. */
     val type: ConsoleType?
         get() = consoleType(typeId)
 
@@ -119,7 +119,7 @@ class ConsoleStore(context: Context) {
             Console(
                 typeId = typeId,
                 // A build or core that is no longer offered (renamed package,
-                // regenerated catalogue) falls back rather than dropping the
+                // edited catalogue) falls back rather than dropping the
                 // console: the user keeps the entry and can re-pick in the form
                 retroarchPkg = entry.optString(FIELD_PKG)
                     .takeIf { it in RETROARCH_BUILDS.values } ?: DEFAULT_RETROARCH_PKG,
