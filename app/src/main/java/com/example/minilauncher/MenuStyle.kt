@@ -78,10 +78,17 @@ object MenuDimens {
     val SectionGap = 12.dp
     val RowGap = 4.dp
 
-    // The overlay's slot panel (SlotPicker.kt)
+    // The overlay's slot panel (SlotPicker.kt). The caps are what stop a
+    // savestate thumbnail, drawn at the core's few hundred pixels, from being
+    // blown up across a large phone's screen.
     val SlotFrameInset = 10.dp
     val SlotDot = 8.dp
     val SlotDotGap = 10.dp
+    val SlotPanelMaxWidth = 360.dp
+    val SlotPanelMaxHeight = 300.dp
+
+    /** Below this body width the overlay stacks the slot panel under the menu (OverlayScreen.kt). */
+    val OverlayColumnsMinWidth = 600.dp
 
     /**
      * Height of a button hint's badge, sized to the text beside it. Taken from

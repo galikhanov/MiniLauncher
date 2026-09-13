@@ -169,17 +169,24 @@ One APK, a handful of loosely coupled pieces (doc §2):
   (`readSlots()`), a batch overtaken by the next open being dropped. The launch intent tells
   the service which ROM is running, which titles the overlay and locates its slot files.
 - **[OverlayScreen.kt](app/src/main/java/com/example/minilauncher/OverlayScreen.kt)** — the
-  overlay as drawn: `MenuScaffold` with the game's title and the B/A hints, `MenuList` of the
-  service's entries, and the slot panel beside the rows when the service hands it a
-  `SlotPanel` (what the picker shows for the selected slot). A pure picture of the service's
-  state, which is what lets it have a preview; the scrim stays on the window root.
+  overlay as drawn: `MenuScaffold` with the game's title and the B/A hints, and a body of
+  two columns — `MenuList` of the service's entries on the left, and on the right the slot
+  panel when the service hands it a `SlotPanel` (what the picker shows for the selected
+  slot). The panel's column is reserved whether or not the panel is up, so the rows never
+  reflow as the highlight moves. A body narrower than `MenuDimens.OverlayColumnsMinWidth`
+  (600dp — a phone held upright) stacks the two instead, each block as tall as its content.
+  A pure picture of the service's state, which is what lets it have a preview; the scrim
+  stays on the window root.
 - **[SlotPicker.kt](app/src/main/java/com/example/minilauncher/SlotPicker.kt)** — the
   slot panel itself, MinUI's framed preview box over a row of dots. The box shows the frame
   the slot was saved at, drawn nearest-neighbour, or "Empty Slot" / "Taken Slot" when
   there is no picture. Its shape is the caller's to give (`aspect`): the service passes
   the selected picture's own, so it fills the box exactly, and for a slot without one the
   shape of any picture the game has, `SlotPreviewAspect` (4:3) failing that — so the box
-  holds still while stepping across the slots (doc §7.1). A pure picture of the service's state: it is
+  holds still while stepping across the slots (doc §7.1). Its size is the most its room and
+  `MenuDimens.SlotPanelMaxWidth`/`MaxHeight` allow in both directions — the caps in dp,
+  so a savestate thumbnail is not blown up across a large phone — and the service's
+  thumbnail decode is bounded by that same max width. A pure picture of the service's state: it is
   handed an `ImageBitmap`, does no file IO, is not focusable and handles no keys.
 - **[SaveStates.kt](app/src/main/java/com/example/minilauncher/SaveStates.kt)** — the
   overlay's eight save slots: RetroArch slots 500–507, the file each one is —
@@ -214,7 +221,9 @@ the options screens (`titleAlignment`). The scrolling body, `MenuEntry` and the 
 row-height cache (`MenuRowHeight` / `LocalMenuRowHeight`) live in
 [MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt); `MenuList` is the
 `MenuEntry` list, `MenuBody` the lazy scroller under it, taken directly by any screen whose
-rows are not `MenuEntry` rows. A `MenuEntry` with
+rows are not `MenuEntry` rows. A body that does not fill its viewport is only as tall as its
+rows (which is what lets the overlay stack its slot panel right under the menu), unless it is
+`centred`, when it holds the viewport to centre in it. A `MenuEntry` with
 `enabled = false` is `clickable`'s own disabled state rather than a grey paint job: the row
 leaves the focus search, so the D-pad steps over it in one press, and it reports itself
 disabled to accessibility. `MenuColors.ContentDisabled` is the matching colour, opaque

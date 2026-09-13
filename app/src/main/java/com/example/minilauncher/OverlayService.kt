@@ -124,7 +124,7 @@ class OverlayService : Service() {
         takenSlots = taken
         slotImages = List(SaveStates.SLOT_COUNT) { null }
         if (rom == null || core == null) return
-        val maxWidth = (resources.displayMetrics.widthPixels * SlotPickerWidth).toInt()
+        val maxWidth = (MenuDimens.SlotPanelMaxWidth.value * resources.displayMetrics.density).toInt()
         thumbnailLoader.execute {
             val images = List(SaveStates.SLOT_COUNT) { slot ->
                 if (taken[slot]) SaveStates.loadThumbnail(SaveStates.thumbnailFile(core, rom, slot), maxWidth)

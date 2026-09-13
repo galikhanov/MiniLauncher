@@ -121,9 +121,11 @@ fun MenuList(entries: List<MenuEntry>, modifier: Modifier = Modifier) {
 
 /**
  * The scrolling body on its own, for a screen whose rows are not [MenuEntry]
- * rows - the options screens draw a label/value table through it. [centred]
- * gathers a list that does not fill the viewport around the middle of it
- * instead of at the top; a list that overflows scrolls either way.
+ * rows - the options screens draw a label/value table through it. A list
+ * that does not fill the viewport is only as tall as its rows, so what is
+ * laid out under it (the overlay's stacked slot panel) starts right after
+ * them; [centred] instead holds the whole viewport and gathers the rows
+ * around the middle of it. A list that overflows scrolls either way.
  *
  * The viewport is rounded down to a whole number of rows (row height measured
  * off a throwaway probe row), so scrolling lands on row boundaries and never
@@ -159,8 +161,13 @@ fun MenuBody(
                     items(count) { index -> row(index) }
                 }
             }
-        }.first().measure(constraints.copy(minHeight = listHeight, maxHeight = listHeight))
-        layout(maxOf(list.width, constraints.minWidth), constraints.maxHeight) {
+        }.first().measure(
+            constraints.copy(minHeight = if (centred) listHeight else 0, maxHeight = listHeight)
+        )
+        layout(
+            maxOf(list.width, constraints.minWidth),
+            if (centred) constraints.maxHeight else list.height,
+        ) {
             // A centred list splits the rounded-off fraction of a row between
             // top and bottom, so its middle really is the viewport's
             list.place(0, if (centred) (constraints.maxHeight - listHeight) / 2 else 0)

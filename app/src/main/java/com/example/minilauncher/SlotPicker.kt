@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -31,8 +33,10 @@ import androidx.compose.ui.unit.dp
  * slot, the selected one filled. The box takes the shape the caller gives
  * it: the picture's own, so it fills the box exactly, and for a slot without
  * one whatever shape the other slots' pictures have, so the box holds still
- * while stepping across them. Shown beside the menu while Save or Load is
- * the highlighted row. Purely a picture of the state - left/right are
+ * while stepping across them. The panel is as large as its room and
+ * MenuDimens' caps allow in both directions, so a wide, short screen bounds
+ * it by height and a narrow one by width. Shown beside the menu while Save
+ * or Load is the highlighted row. Purely a picture of the state - left/right are
  * handled by OverlayService, which owns the selected index and decodes
  * the pictures, and A is the row's own activation; nothing here is
  * focusable.
@@ -46,11 +50,21 @@ fun SlotPicker(
     selected: Int,
     count: Int,
     modifier: Modifier = Modifier,
-) {
+) = BoxWithConstraints(modifier) {
+    val inset = MenuDimens.SlotFrameInset
+    // What the frame adds to the box's height: the inset above and below it,
+    // and the dots with their own inset
+    val chrome = inset * 3 + MenuDimens.SlotDot
+    val width = minOf(
+        maxWidth,
+        MenuDimens.SlotPanelMaxWidth,
+        (minOf(maxHeight, MenuDimens.SlotPanelMaxHeight) - chrome) * aspect + inset * 2,
+    )
     Column(
-        modifier = modifier
+        modifier = Modifier
+            .width(width)
             .background(MenuColors.PillFocused, SlotPickerShape)
-            .padding(MenuDimens.SlotFrameInset),
+            .padding(inset),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -76,7 +90,7 @@ fun SlotPicker(
             }
         }
         Row(
-            modifier = Modifier.padding(top = MenuDimens.SlotFrameInset),
+            modifier = Modifier.padding(top = inset),
             horizontalArrangement = Arrangement.spacedBy(MenuDimens.SlotDotGap),
         ) {
             repeat(count) { slot ->
@@ -91,7 +105,7 @@ fun SlotPicker(
     }
 }
 
-/** The panel's share of the screen width; the menu keeps the rest. */
+/** The panel's column's share of the overlay body's width; the menu's column takes the rest. */
 const val SlotPickerWidth = 0.6f
 
 private val SlotPickerShape = RoundedCornerShape(12.dp)
@@ -113,8 +127,7 @@ private fun SlotPickerPreview() {
             count = 8,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .padding(MenuDimens.ScreenPadding)
-                .fillMaxWidth(SlotPickerWidth),
+                .padding(MenuDimens.ScreenPadding),
         )
     }
 }
