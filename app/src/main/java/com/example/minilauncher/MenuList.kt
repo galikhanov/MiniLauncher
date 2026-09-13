@@ -8,6 +8,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -177,10 +179,14 @@ private fun MenuRow(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-    PillLabel(
-        label,
-        focused = focused,
-        modifier = modifier
+    // The focusable spans the row rather than the pill: the D-pad search
+    // weighs the horizontal offset between centres against the vertical
+    // distance, and with a 4dp gap between rows a short name between two
+    // long ones would lose to the row beyond it. Equal widths make every
+    // centre the same, so the nearest row always wins.
+    Box(
+        modifier
+            .fillMaxWidth()
             .menuRowFocus {
                 focused = it
                 onFocused(it)
@@ -200,7 +206,9 @@ private fun MenuRow(
                 }
                 true
             }
-            .menuClickable(enabled, onClick),
-        enabled = enabled,
-    )
+            .menuClickable(enabled, onClick)
+            .menuRowGap(),
+    ) {
+        PillLabel(label, focused = focused, enabled = enabled)
+    }
 }

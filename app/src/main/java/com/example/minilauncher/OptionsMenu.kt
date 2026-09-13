@@ -164,7 +164,8 @@ private fun OptionRow(option: OptionEntry, onFocused: () -> Unit, modifier: Modi
             .menuClickable(option.enabled) {
                 val select = option.onSelect
                 if (select != null) select() else if (option.value != null) option.onCycle(1)
-            },
+            }
+            .menuRowGap(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PillLabel(option.label, focused = focused, enabled = option.enabled)

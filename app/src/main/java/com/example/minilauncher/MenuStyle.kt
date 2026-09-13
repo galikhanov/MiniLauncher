@@ -131,8 +131,14 @@ fun Modifier.pill(background: Color): Modifier = this
     .padding(MenuDimens.PillInsets)
 
 fun Modifier.menuRowFocus(onFocused: (Boolean) -> Unit): Modifier = this
-    .padding(top = MenuDimens.RowGap)
     .onFocusChanged { onFocused(it.isFocused) }
+
+/**
+ * The gap above a row. Applied after [menuClickable], inside the focus target:
+ * what the list scrolls into view is the focusable's rect, and a gap outside it
+ * would leave a scrolled list one gap short of a row boundary.
+ */
+fun Modifier.menuRowGap(): Modifier = this.padding(top = MenuDimens.RowGap)
 
 /**
  * Makes a row focusable for the D-pad focus search and activatable on
