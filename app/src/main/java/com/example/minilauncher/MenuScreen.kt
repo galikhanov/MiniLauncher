@@ -4,8 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,9 +45,12 @@ fun MenuScaffold(
             .fillMaxSize()
             .padding(MenuDimens.ScreenPadding)
     ) {
+        // Min intrinsic height so the battery's pill can fill to the title's:
+        // the title is the taller, and the icon is shorter than a text line
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(IntrinsicSize.Min)
                 .padding(bottom = MenuDimens.SectionGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -67,7 +72,12 @@ fun MenuScaffold(
                     singleLine = true,
                 )
             }
-            BatteryIcon(modifier = Modifier.pill(MenuColors.PillSolid))
+            Box(
+                modifier = Modifier.fillMaxHeight().pill(MenuColors.PillSolid),
+                contentAlignment = Alignment.Center,
+            ) {
+                BatteryIcon()
+            }
         }
         Box(
             modifier = Modifier
@@ -132,6 +142,7 @@ fun BoxScope.HintBars(leading: List<Pair<String, String>>, trailing: List<Pair<S
 fun HintBar(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
+            .padding(horizontal = MenuDimens.HintBarOffset)
             .background(MenuColors.PillSolid, PillShape)
             .padding(MenuDimens.HintBarInsets),
         verticalAlignment = Alignment.CenterVertically,
@@ -142,7 +153,7 @@ fun HintBar(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(MenuDimens.HintKeyGap))
             // A hint never wraps: a bar too wide for the screen runs off its
             // edge rather than folding a word in two
-            MenuText(label, color = MenuColors.Content, singleLine = true)
+            MenuText(label, color = MenuColors.Content, fontSize = MenuTextSize.Hint, singleLine = true)
         }
     }
 }

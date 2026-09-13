@@ -51,9 +51,11 @@ object MenuTextSize {
     val Menu = BaseFontSize
     val Caption = BaseFontSize * 0.7f
 
-    // Sizes for a button hint's badge: one letter (A, B) or a whole word (SELECT)
-    val KeyLetter = BaseFontSize * 0.85f
-    val KeyWord = BaseFontSize * 0.5f
+    // A button hint's label, and the sizes of the badge beside it: one letter
+    // (A, B) or a whole word (SELECT)
+    val Hint = BaseFontSize * 0.7f
+    val KeyLetter = Hint * 0.85f
+    val KeyWord = Hint * 0.5f
 }
 
 object MenuDimens {
@@ -62,17 +64,15 @@ object MenuDimens {
     val PillInsetV = 3.dp
     val PillInsets = PaddingValues(horizontal = PillInsetH, vertical = PillInsetV)
 
-    // The hint bar is a pill too, but its start inset is halved: the round
-    // badge that follows already carries about that much padding of its own.
+    // The hint bar is a pill too, tighter around its smaller badges. It is
+    // set in from the footer's edge by what that takes off, so a badge at the
+    // left end still starts where the rows' text does.
+    val HintBarInsetH = 6.dp
+    val HintBarInsets = PaddingValues(horizontal = HintBarInsetH, vertical = PillInsetV)
+    val HintBarOffset = PillInsetH - HintBarInsetH
     val HintKeyGap = PillInsetH / 2
     val HintGroupGap = HintKeyGap * 2
     val HintKeyWordInset = PillInsetH / 2
-    val HintBarInsets = PaddingValues(
-        start = HintKeyGap,
-        top = PillInsetV,
-        end = PillInsetH,
-        bottom = PillInsetV,
-    )
 
     val ScreenPadding = 20.dp
     val SectionGap = 12.dp
@@ -89,7 +89,7 @@ object MenuDimens {
      * other than 1; 1.15 approximates this font's line box.
      */
     val HintKeySize: Dp
-        @Composable get() = with(LocalDensity.current) { MenuTextSize.Menu.toDp() * 1.15f }
+        @Composable get() = with(LocalDensity.current) { MenuTextSize.Hint.toDp() * 1.15f }
 
     /** The battery icon (BatteryIcon.kt), sized to the title beside it for the same reason. */
     val BatteryIconSize: DpSize
