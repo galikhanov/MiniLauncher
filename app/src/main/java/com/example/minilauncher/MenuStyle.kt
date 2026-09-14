@@ -88,7 +88,7 @@ object MenuDimens {
     val SlotPanelMaxHeight = 300.dp
 
     /** Below this body width the overlay stacks the slot panel under the menu (OverlayScreen.kt). */
-    val OverlayColumnsMinWidth = 600.dp
+    val OverlayColumnsMinWidth = 500.dp
 
     /**
      * Height of a button hint's badge, sized to the text beside it. Taken from

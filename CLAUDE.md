@@ -181,7 +181,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   panel when the service hands it a `SlotPanel` (what the picker shows for the selected
   slot). The panel's column is reserved whether or not the panel is up, so the rows never
   reflow as the highlight moves. A body narrower than `MenuDimens.OverlayColumnsMinWidth`
-  (600dp — a phone held upright) stacks the two instead, each block as tall as its content.
+  (500dp — a phone held upright) stacks the two instead, each block as tall as its content.
   A pure picture of the service's state, which is what lets it have a preview; the scrim
   stays on the window root.
 - **[SlotPicker.kt](app/src/main/java/com/example/minilauncher/SlotPicker.kt)** — the
