@@ -167,7 +167,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
 - **[OverlayService.kt](app/src/main/java/com/example/minilauncher/OverlayService.kt)** —
   foreground service owning the overlay window (`TYPE_APPLICATION_OVERLAY`, added hidden at
   launch) and the trigger HTTP server. Open/close only flips window focusability and
-  visibility. The overlay is the menu (Continue, Save, Load, Quit) plus the slot panel,
+  visibility. The overlay is the menu (Continue, Save, Load, Settings, Quit) plus the slot panel,
   shown beside it whenever Save or Load is the highlighted row — the rows report their
   focus through `MenuEntry.onFocused`. Left/right on those rows step the slot (taken in the
   service's `onKey`, so the focus search never leaves the row); A on the row is the confirm,
@@ -354,9 +354,13 @@ is likewise swallowed. No wrap-around at list ends. All accepted as stock behavi
    **window focus is the pause system** — no pause command exists in this design, and
    sending one introduces races (doc §6.3).
 4. Menu actions go over **NCI** (UDP text to `127.0.0.1:53715`). While the overlay is
-   visible RetroArch is idle and only `QUIT` and argument-taking forms
-   (`SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, …) get through; hotkey-injected forms
-   (`PAUSE_TOGGLE`, argument-less `SAVE_STATE`, …) are dropped (doc §7.1).
+   visible RetroArch is idle and only what is checked before its idle early-out gets
+   through: `QUIT`, `MENU_TOGGLE` and the argument-taking forms (`SAVE_STATE_SLOT <n>`,
+   `LOAD_STATE_SLOT <n>`, …); the rest of the hotkey-injected forms (`PAUSE_TOGGLE`,
+   argument-less `SAVE_STATE`, …) are dropped (doc §7.1). Settings is hide + `MENU_TOGGLE`
+   with nothing waited for between — the toggle is honoured while idle, so there is no race
+   to sequence around (doc §7.2). RetroArch's menu is left its own way; the trigger button
+   is dead while it is up.
 5. Close: hide the overlay, send nothing — focus returns, game resumes.
 
 ### Invariants to preserve
@@ -376,8 +380,6 @@ is likewise swallowed. No wrap-around at list ends. All accepted as stock behavi
   enters the menu — the overlay renders but ignores the D-pad (doc §6.2).
 - The AI Service hook is a side door, not an API — when bumping the supported RetroArch
   version, re-verify the findings in doc §5–§7.
-- `input_menu_toggle_gamepad_combo` in the generated config is a debug escape hatch into
-  RetroArch's real menu; it must be removed for release.
 
 ## Code comments
 

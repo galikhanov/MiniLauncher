@@ -89,8 +89,19 @@ class OverlayService : Service() {
         MenuEntry("Continue") { hide() },
         slotEntry("Save", SlotAction.Save),
         slotEntry("Load", SlotAction.Load),
+        MenuEntry("Settings") { openRetroArchMenu() },
         MenuEntry("Quit") { closeGame() },
     )
+
+    // The door into RetroArch's own menu, for the settings the launcher has
+    // none of (doc §7.2). MENU_TOGGLE is honoured while RetroArch is idle -
+    // the menu toggle check sits before the idle early-out, like the quit
+    // check (doc §7.1) - so no wait for the focus regain is needed. Hidden
+    // first all the same, so every leaving action starts the same way.
+    private fun openRetroArchMenu() {
+        hide()
+        NciClient.send("MENU_TOGGLE")
+    }
 
     // Focus lost and gained can arrive in either order when the highlight
     // moves between the two rows, hence the check before clearing

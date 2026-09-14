@@ -90,9 +90,6 @@ object RetroArchLaunch {
         // keeping the on-screen gamepad off a device with real buttons
         // (doc §4.1).
         put("input_overlay_enable", "false")
-        // L1 + R1, not L2 + R2: the combo tests digital buttons, and the pad
-        // profile binds the triggers as axes (doc §4.2)
-        put("input_menu_toggle_gamepad_combo", "6")
     }
 
     /**

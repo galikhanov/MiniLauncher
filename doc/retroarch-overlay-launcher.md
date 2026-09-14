@@ -67,9 +67,10 @@ or commanded accidentally. The constants live in `OverlayService.AI_SERVICE_PORT
    `RUNLOOP_FLAG_PAUSED | RUNLOOP_FLAG_IDLE`. **The focus grab is the one and only pause
    mechanism** (*verified*, §6.3).
 3. **Menu actions.** Buttons send NCI commands that RetroArch processes even while idle:
-   `SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, `QUIT` (*verified*, §7). RetroArch's own
-   auto-save runs on the way out, and the launcher offers to start the game from it next
-   time (§7.1, *Resume*).
+   `SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, `MENU_TOGGLE`, `QUIT` (*verified*, §7).
+   RetroArch's own auto-save runs on the way out, and the launcher offers to start the game
+   from it next time (§7.1, *Resume*). Settings hides the overlay and opens RetroArch's own
+   menu — the one place picture and core settings are made (§7.2).
 4. **Close.** Hiding the overlay is the entire close path: RetroArch regains focus,
    `APP_CMD_GAINED_FOCUS` clears `PAUSED | IDLE`, the game resumes. **No resume command is
    sent** — any toggle-style command would race the focus transition (§6.3).
@@ -182,20 +183,23 @@ only appear once the pad has sent its first event — Android enumerates it lazi
 a screenshot taken before any button press shows nothing either way, and proves nothing. The
 failed case announces itself too: `<device> (<vid>/<pid>) not configured, using fallback`.
 
-**A loaded profile is why the debug combo is L1+R1 and not L2+R2** (*verified on-device, by
-launching with and without the directory set and injecting the same events both times: the
-fallback opens the menu on L2+R2, the profile does not*). The profile binds the triggers as
+**A loaded profile decides which gamepad combos can fire at all** (*verified on-device with
+`input_menu_toggle_gamepad_combo`, by launching with and without the directory set and
+injecting the same events both times: the fallback opens the menu on L2+R2, the profile does
+not*). The profile binds the triggers as
 **axes** — `input_l2_axis = "+8"`, `input_r2_axis = "+9"` — where the generic fallback bound
 them to the digital keycodes 104/105, and `input_driver_toggle_button_combo` tests digital
 buttons (`BIT256_GET_PTR(p_input, RETRO_DEVICE_ID_JOYPAD_L2)`). So an axis-bound trigger never
 satisfies it. This is a property of the profile rather than of how the directory is reached —
 nothing about naming the directory in the config avoids it.
 
-`INPUT_COMBO_L_R` (`6`) is used instead, on `input_l_btn`/`input_r_btn`, which the profile
-binds digitally as 102/103. `2` (L3+R3, digital as 106/107) would serve equally. The enum is
+`INPUT_COMBO_L_R` (`6`), on `input_l_btn`/`input_r_btn`, which the profile binds digitally as
+102/103, does fire, and `2` (L3+R3, digital as 106/107) would serve equally. The enum is
 `input_combo_type` in `input/input_defines.h`; the values are positional, so read them there
 rather than trusting a list. The other way out, unused, is pinning
-`input_player1_l2_btn`/`input_player1_r2_btn` to override the profile's axis binds.
+`input_player1_l2_btn`/`input_player1_r2_btn` to override the profile's axis binds. The
+generated config sets no combo: the overlay's Settings entry is the way into RetroArch's menu
+(§7.2), and the combo served only as a debug door before it existed.
 
 The wider point, since it will recur: **a loaded profile can rebind anything**, so a config key
 naming a *button* is only as stable as the profile behind it. Keys that pick a physical button
@@ -356,11 +360,14 @@ queued**. But the gate is narrower than it first looks:
 | Command form | While overlay visible | Why |
 |---|---|---|
 | `QUIT` | **works** | quit-key check sits *before* the idle early-out |
+| `MENU_TOGGLE` (and by the same placement the `MENU_UP/DOWN/LEFT/RIGHT/A/B` navigation commands) | **works** (*verified on-device*, 1.22.2: the menu comes up whether the overlay hides before or after the send) | the menu toggle check and the menu iteration sit *before* the idle early-out too — RetroArch's menu has to open and run over paused content |
 | Argument-taking commands — `SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, `GET_STATUS`, `SET_SHADER <path>`, `SHOW_MSG <text>`, `CLOSE_CONTENT`, `LOAD_CORE <path>`… | **work** | executed directly at parse time in the network poll, bypassing the hotkey system |
-| Hotkey-injected commands — `PAUSE_TOGGLE`, `AI_SERVICE`, argument-less `SAVE_STATE`/`LOAD_STATE`, `RESET`, `SCREENSHOT`, `FAST_FORWARD`, `MUTE`… | **dropped** | checked behind the idle gate |
+| The remaining hotkey-injected commands — `PAUSE_TOGGLE`, `AI_SERVICE`, argument-less `SAVE_STATE`/`LOAD_STATE`, `RESET`, `SCREENSHOT`, `FAST_FORWARD`, `MUTE`… | **dropped** | checked *behind* the idle early-out |
 
-**Menu buttons therefore use `QUIT` and the argument/slot forms** — no hide-first-and-wait
-tricks. Note: older references claim there is no `SAVE_STATE_SLOT`; it exists in current
+Being hotkey-injected is not the criterion — `QUIT` and `MENU_TOGGLE` are injected the same
+way — what decides is where the command's check sits in `runloop_check_state` relative to
+the idle early-out. **Menu buttons therefore use `QUIT`, `MENU_TOGGLE` and the argument/slot
+forms** — no hide-first-and-wait tricks. Note: older references claim there is no `SAVE_STATE_SLOT`; it exists in current
 RetroArch and pairs with `LOAD_STATE_SLOT`. Nothing reports the current slot back — the
 overlay tracks its slots itself (`SaveStates.kt`): eight of them, RetroArch slots 500–507
 so RetroArch's own menu and hotkeys, which walk up from 0, never land on one. MinUI's slot
@@ -462,14 +469,21 @@ whitelist (`video_fullscreen`, directory paths, netplay nickname).
 re-fire the launch intent. Costs a reload; suits set-and-forget settings.
 
 **Workaround 2 — puppet the menu.** `MENU_TOGGLE` plus `MENU_UP/DOWN/…/A/B` drives
-RetroArch's own menu remotely behind a full-screen overlay. Brittle: cursor position
-persists between opens, entries shift between versions and cores, and a desync silently
-changes something random. Use for at most one or two verified sequences, if ever.
+RetroArch's own menu remotely behind a full-screen overlay (all honoured while idle, §7.1).
+Brittle: cursor position persists between opens, entries shift between versions and cores,
+and a desync silently changes something random. Use for at most one or two verified
+sequences, if ever.
 
 **Recommended split:** the in-game overlay handles save/load, quit, and later disks and
 fast-forward. Scaling, shaders, filters and core options are set in RetroArch's own menu
 and saved into the launcher's config and the folders beside it (§8, §8.1), so they are in
-place before launch. (MinUI doesn't allow mid-game aspect ratio changes either.)
+place before launch. (MinUI doesn't allow mid-game aspect ratio changes either.) The
+overlay's **Settings** entry is the door to that menu: it hides the overlay and sends
+`MENU_TOGGLE`, in that order but with nothing waited for between them — the toggle lands
+while RetroArch is still idle and opens the menu there; the focus regain then finds the
+menu already up. The user leaves it RetroArch's way (Resume Content / B at the top level):
+there is no closing it from the overlay, since the AI service hotkey is checked behind the
+menu-iterate return and never fires while RetroArch's menu is alive (*verified on-device*).
 
 ---
 
@@ -510,7 +524,6 @@ changes it in RetroArch's menu and saves with **Save Current Configuration**:
 | `savestate_thumbnail_enable` | `true` | RetroArch writes `<state file>.png` — the frame it was showing — beside every state it saves; the slot panel's preview (§7.1). Off by default on every build but x86-64 (`config.def.h`), and a config saved from RetroArch's menu carries its own copy of the key, which is why it is in the re-asserted block rather than left to the default |
 | `savestate_auto_save` | `true` | RetroArch writes `<content name>.state.auto` on every exit — the resume state (§7.1, *Resume*) |
 | `savestate_auto_load` | `true` on a resume launch, `false` otherwise | loads that file at content start. Off on a plain launch, which starts from the beginning and overwrites the file on its own exit |
-| `input_menu_toggle_gamepad_combo` | `6` (L1+R1) | **debug only** — escape hatch into RetroArch's real menu; remove for release. L1+R1 rather than L2+R2 because the loaded pad profile binds the triggers as axes and the combo tests digital buttons (§4.2) |
 
 **Why the file is kept rather than rewritten.** RetroArch saves settings into the config it
 was launched with — this one — and that save is the whole point: the user sets up picture,
@@ -648,10 +661,10 @@ RetroArch's long tail of shaders, overrides, and obscure cores.
 | Usable menu button — analog possible? | Yes — button 4 (Back) via `input_ai_service_btn`, one of five choices on the options screen; analog would use `input_ai_service_axis` (§5) |
 | Is NCI honoured reliably, including while the overlay is up? | Yes, with the idle-gate rules of §7.1 |
 | Is relaunch-with-new-content reliable? | Works on the installed build; config changes still need a RetroArch restart (§4) |
+| Can the overlay open RetroArch's own menu? | Yes — `MENU_TOGGLE` is honoured while idle, so Settings hides and sends with no wait between (§7.1, §7.2). Not the other way round: the trigger hotkey is dead while that menu is up |
 
 ---
 
 ## 12. Next steps
 
 - Per-game config generation (the §7.2 "recommended split").
-- Remove the `input_menu_toggle_gamepad_combo` debug binding for release (§8).

@@ -100,6 +100,7 @@ private val previewEntries = listOf(
     MenuEntry("Continue") {},
     MenuEntry("Save") {},
     MenuEntry("Load") {},
+    MenuEntry("Settings") {},
     MenuEntry("Quit") {},
 )
 
