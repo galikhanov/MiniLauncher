@@ -99,12 +99,15 @@ private const val ValueScrollMillis = 1500
 private val OptionTableInset = 80.dp
 
 @Composable
-fun OptionsScreen(title: String, options: List<OptionEntry>) {
+fun OptionsScreen(
+    title: String,
+    options: List<OptionEntry>,
+    position: MenuPosition = remember { MenuPosition() },
+) {
+    val initialFocus = remember { position.target(options.size) { options[it].enabled } }
     // Tracked by index, not by entry: the caller rebuilds the list whenever a
     // value changes, so the entry objects are not stable across recomposition.
-    // Nothing is focused until the first D-pad press (see MenuList.kt), hence
-    // the description starts on the first option rather than blank.
-    var describedIndex by remember { mutableIntStateOf(0) }
+    var describedIndex by remember { mutableIntStateOf(initialFocus) }
     MenuScaffold(
         title = title,
         titleAlignment = Alignment.CenterHorizontally,
@@ -125,21 +128,39 @@ fun OptionsScreen(title: String, options: List<OptionEntry>) {
             )
         },
     ) {
-        MenuBody(options.size, centred = true) { index ->
-            OptionRow(options[index], onFocused = { describedIndex = index })
+        MenuBody(
+            options.size,
+            centred = true,
+            position = position,
+            initialFocus = initialFocus,
+        ) { index, focusOnEntry ->
+            OptionRow(
+                options[index],
+                initialFocus = focusOnEntry,
+                onFocused = {
+                    position.focused = index
+                    describedIndex = index
+                },
+            )
         }
     }
 }
 
 @Composable
-private fun OptionRow(option: OptionEntry, onFocused: () -> Unit, modifier: Modifier = Modifier) {
-    var focused by remember { mutableStateOf(false) }
+private fun OptionRow(
+    option: OptionEntry,
+    initialFocus: Boolean,
+    onFocused: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(initialFocus && option.enabled) }
     Row(
         modifier = modifier
             .menuRowFocus {
                 focused = it
                 if (it) onFocused()
             }
+            .menuInitialFocus(initialFocus)
             .fillMaxWidth()
             .padding(horizontal = OptionTableInset)
             // Consumed so the focus search does not wander sideways out of the row

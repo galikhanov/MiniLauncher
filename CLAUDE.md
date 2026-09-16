@@ -241,6 +241,16 @@ leaves the focus search, so the D-pad steps over it in one press, and it reports
 disabled to accessibility. `MenuColors.ContentDisabled` is the matching colour, opaque
 rather than white-at-an-alpha so a game cannot show through the glyphs on the overlay.
 `OptionEntry.enabled` is the same thing on an options row.
+A body also opens on a row rather than on nothing: `MenuPosition`, a plain-field holder each
+row-bearing `Screen` owns, keeps the row at the top of the viewport and the highlighted one,
+and a `MenuBody` built from it starts scrolled there (`rememberLazyListState`'s initial
+index) and has that row ask for the focus (`Modifier.menuInitialFocus`). A screen never
+shown starts on its first row; one returned to with B lands where it was left. The request
+is made by the row, not the list, because a lazy row exists only once the list has measured
+— a request from the list's own effect would throw. It lands a frame after the swap, so the
+row paints itself highlighted from the first frame. `MenuPosition.target()` is what makes a
+remembered row that has since been disabled (a system just added, in the catalogue) or
+dropped (a done setup row, on home) fall to the nearest enabled one.
 [OptionsMenu.kt](app/src/main/java/com/example/minilauncher/OptionsMenu.kt) is the odd one
 out: it reuses `MenuScaffold` but fills it with a label/value table and a help line for the
 focused option instead of a hint bar. It serves the options screen, a console's own settings
@@ -334,19 +344,22 @@ for dispatch reasons instead:
   one is a plain `onKeyEvent`, which is safe only because `clickable` passes left/right
   through (it activates on centre/enter/space alone).
 
-Two rendering details exist purely to keep a screen swap down to one frame; verify with
-`dumpsys gfxinfo <pkg> framestats` before changing either. `MenuText`'s clip flag is written
+Two rendering details exist purely to keep a screen swap down to one heavy frame; verify
+with `dumpsys gfxinfo <pkg> framestats` before changing either. A swap is the one frame that
+composes the whole screen, followed by one or two cheap ones (a few ms: the focus landing on
+the opening row, and the X hint it brings) — what must not happen is a second *full*
+composition. `MenuText`'s clip flag is written
 from `onTextLayout` and read *only* in the layer and draw blocks, never in composition —
-reading it in composition made the game list take 3 frames instead of 1. And `MenuList`'s
+reading it in composition made the game list take 3 full frames instead of 1. And `MenuList`'s
 probe-row height is cached in a `MenuRowHeight` provided through `LocalMenuRowHeight`
 **above** MainActivity's `key(current)`, so a screen swap reuses it rather than re-measuring
 on the frame that swap makes most expensive.
 
 Focus consequences worth knowing before "fixing" them: a window gaining focus auto-focuses
 the first row (launcher at start, overlay on open — the latter reproduces MinUI's "reopen
-on Resume"), but moving to a sub-screen *within* a focused window leaves nothing focused,
-so the first D-pad press only establishes focus. The first press after entering touch mode
-is likewise swallowed. No wrap-around at list ends. All accepted as stock behaviour.
+on Resume"). Moving to a sub-screen *within* a focused window would leave nothing focused,
+which is what `MenuPosition` is for (above). The first press after entering touch mode is
+swallowed. No wrap-around at list ends. Both accepted as stock behaviour.
 
 ### The loop that makes it work (doc §3)
 

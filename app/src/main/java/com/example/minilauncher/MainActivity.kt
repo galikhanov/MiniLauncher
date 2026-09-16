@@ -41,20 +41,26 @@ class MainActivity : AppCompatActivity() {
 
     // One level of the launcher menu. Navigation is just swapping the current
     // screen; row highlight, scrolling and activation are Compose's own focus
-    // behaviour (see MenuList.kt).
+    // behaviour (see MenuList.kt). A screen with rows carries where it was
+    // left, so B lands back on the row it left from.
     private sealed interface Screen {
         /** Where B leaves to; null is the home screen. */
         val parent: Screen? get() = null
 
         /** The console list; its rows are built in homeEntries(). */
-        object Home : Screen
+        object Home : Screen {
+            val position = MenuPosition()
+        }
 
         /** The global options screen; its rows are built in optionEntries(). */
-        object Options : Screen
+        object Options : Screen {
+            val position = MenuPosition()
+        }
 
         /** The console catalogue; its rows are built in consoleTypeEntries(). */
         object ConsolePicker : Screen {
             override val parent: Screen get() = Options
+            val position = MenuPosition()
         }
 
         /** The metadata download (MetadataScreen.kt); its numbers are the scraper's. */
@@ -82,7 +88,9 @@ class MainActivity : AppCompatActivity() {
              * every use, or the next launch runs the core it had before.
              */
             val consoleId: String? = null,
-        ) : Screen
+        ) : Screen {
+            val position = MenuPosition()
+        }
 
         /**
          * One console's settings; its rows are built in consoleEntries(). Holds
@@ -99,7 +107,9 @@ class MainActivity : AppCompatActivity() {
              * snapshot state.
              */
             override var parent: Screen? = null,
-        ) : Screen
+        ) : Screen {
+            val position = MenuPosition()
+        }
     }
 
     private val currentScreen = mutableStateOf<Screen>(Screen.Home)
@@ -109,7 +119,7 @@ class MainActivity : AppCompatActivity() {
     // the X hint on either screen and what X acts on. Read off the file
     // system per game rather than per list, and again in onResume: the game
     // just quit has a state its list was built without. Cleared with every
-    // screen swap, which leaves nothing focused.
+    // screen swap, and set again by the row the new screen opens on.
     //
     // Compared by identity, not by value: a row reports its focus lost while
     // the screen swap that disposes it is being composed, after the game
@@ -168,10 +178,11 @@ class MainActivity : AppCompatActivity() {
             // Outside key(): the measurement has to survive a screen swap
             CompositionLocalProvider(LocalMenuRowHeight provides remember { MenuRowHeight() }) {
                 // key(): each screen gets its own scroll and focus state instead
-                // of inheriting the previous screen's. The screens whose rows
-                // are rebuilt on every recomposition - so a changed console or
-                // option value shows up - stay the same object across the
-                // change, so key() keeps their row focus.
+                // of inheriting the previous screen's; what it carries over is
+                // its MenuPosition. The screens whose rows are rebuilt on every
+                // recomposition - so a changed console or option value shows
+                // up - stay the same object across the change, so key() keeps
+                // their row focus.
                 key(current) {
                     when (current) {
                         Screen.Home -> MenuScreen(
@@ -179,6 +190,7 @@ class MainActivity : AppCompatActivity() {
                             entries = homeEntries(),
                             hints = listOf("A" to "OPEN"),
                             leadingHints = listOf("SELECT" to "OPTIONS"),
+                            position = Screen.Home.position,
                         )
                         is Screen.Menu -> MenuScreen(
                             title = current.title,
@@ -186,18 +198,22 @@ class MainActivity : AppCompatActivity() {
                             hints = current.hints,
                             leadingHints = listOfNotNull(ResumeHint.takeIf { focusedGameResumable }),
                             emptyText = current.emptyText,
+                            position = current.position,
                         )
                         Screen.Options -> OptionsScreen(
                             title = "Options",
                             options = optionEntries(),
+                            position = Screen.Options.position,
                         )
                         Screen.ConsolePicker -> OptionsScreen(
                             title = "Add Console",
                             options = consoleTypeEntries(),
+                            position = Screen.ConsolePicker.position,
                         )
                         is Screen.ConsoleOptions -> OptionsScreen(
                             title = consoles.find(current.consoleId)?.type?.name.orEmpty(),
                             options = consoleEntries(current.consoleId),
+                            position = current.position,
                         )
                         Screen.Metadata -> MetadataScreen(
                             stats = scraper.stats,
@@ -300,7 +316,7 @@ class MainActivity : AppCompatActivity() {
     // SELECT opens whatever settings the current screen has: the global options
     // from home, a console's own form from that console's game list. Keeping
     // the game list as the form's parent is what lets B land back on it with
-    // its scroll and focus intact.
+    // its scroll and focus intact (its MenuPosition).
     private fun openSettings() {
         val current = screen
         when {

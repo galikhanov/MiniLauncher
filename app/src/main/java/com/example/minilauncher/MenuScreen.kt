@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -109,6 +110,7 @@ fun MenuScreen(
     modifier: Modifier = Modifier,
     leadingHints: List<Pair<String, String>> = emptyList(),
     emptyText: String = "Empty",
+    position: MenuPosition = remember { MenuPosition() },
 ) {
     MenuScaffold(
         title = title,
@@ -122,7 +124,7 @@ fun MenuScreen(
                 modifier = Modifier.padding(MenuDimens.PillInsets),
             )
         } else {
-            MenuList(entries)
+            MenuList(entries, position = position)
         }
     }
 }

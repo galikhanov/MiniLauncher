@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -139,6 +142,22 @@ fun Modifier.pill(background: Color): Modifier = this
 
 fun Modifier.menuRowFocus(onFocused: (Boolean) -> Unit): Modifier = this
     .onFocusChanged { onFocused(it.isFocused) }
+
+/**
+ * Puts the focus on this row once it is in the composition, for the row a
+ * screen opens on (MenuList.MenuPosition). Asked for from the row rather
+ * than from the list around it: a lazy row exists only once the list has
+ * measured, so a request issued alongside the list would find no row yet
+ * and throw. Runs after the row's first frame - the row paints itself
+ * highlighted from that frame so nothing is seen of the wait.
+ */
+@Composable
+fun Modifier.menuInitialFocus(take: Boolean): Modifier {
+    if (!take) return this
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { requester.requestFocus() }
+    return focusRequester(requester)
+}
 
 /**
  * The gap above a row. Applied after [menuClickable], inside the focus target:

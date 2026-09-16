@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,11 +43,11 @@ import androidx.compose.ui.unit.Density
  * (MenuStyle.menuClickable); BUTTON_B becomes BACK, handled by the host (key
  * interception in MainActivity and in OverlayService).
  *
- * A window gaining focus lands the default focus on the first row (the
- * launcher at start, the overlay on open); a screen swapped in within a
- * focused window has nothing focused until the first D-pad press. Both are
- * stock behaviour, left alone - there is no selection state of our own to
- * keep or restore.
+ * A window gaining focus lands the default focus on the first row by itself
+ * (the launcher at start, the overlay on open). A screen swapped in within a
+ * focused window would have nothing focused until the first D-pad press, so
+ * the list asks for it: the row named by its [MenuPosition] - the first on a
+ * screen never shown before, the one left highlighted on a screen returned to.
  */
 
 /**
@@ -65,6 +67,35 @@ data class MenuEntry(
     val onX: (() -> Unit)? = null,
     val onSelect: () -> Unit,
 )
+
+/**
+ * Where a menu screen was left: the row at the top of the viewport and the
+ * highlighted one, restored when the screen is shown again. Kept by the screen
+ * rather than remembered inside the list, because a screen swap disposes the
+ * list and everything remembered in it (MainActivity's key()); a screen that
+ * has never been shown starts on its first row.
+ *
+ * Plain fields: read once when the list is built, written from focus and
+ * dispose callbacks - nothing composes from them.
+ */
+class MenuPosition {
+    var firstVisible = 0
+    var focused = 0
+
+    /**
+     * The row the highlight should start on: the remembered one, or the nearest
+     * [enabled] row after it (then before it) when that one has since been
+     * disabled or dropped - the catalogue disables a system's row once it is
+     * added, and the home screen loses its setup rows as they are done.
+     */
+    fun target(count: Int, enabled: (Int) -> Boolean = { true }): Int {
+        if (count == 0) return 0
+        val wanted = focused.coerceIn(0, count - 1)
+        return (wanted until count).firstOrNull(enabled)
+            ?: (wanted downTo 0).firstOrNull(enabled)
+            ?: wanted
+    }
+}
 
 private enum class MenuListSlot { Probe, List }
 
@@ -108,13 +139,27 @@ private val InstantBringIntoView = object : BringIntoViewSpec {
 }
 
 @Composable
-fun MenuList(entries: List<MenuEntry>, modifier: Modifier = Modifier) {
-    MenuBody(entries.size, modifier) { index ->
+fun MenuList(
+    entries: List<MenuEntry>,
+    modifier: Modifier = Modifier,
+    position: MenuPosition = remember { MenuPosition() },
+) {
+    val initialFocus = remember { position.target(entries.size) { entries[it].enabled } }
+    MenuBody(
+        entries.size,
+        modifier,
+        position = position,
+        initialFocus = initialFocus,
+    ) { index, focusOnEntry ->
         val entry = entries[index]
         MenuRow(
             entry.label,
             entry.enabled,
-            onFocused = entry.onFocused,
+            initialFocus = focusOnEntry,
+            onFocused = { focused ->
+                if (focused) position.focused = index
+                entry.onFocused(focused)
+            },
             onStart = entry.onStart,
             onX = entry.onX,
             onClick = entry.onSelect,
@@ -134,15 +179,27 @@ fun MenuList(entries: List<MenuEntry>, modifier: Modifier = Modifier) {
  * off a throwaway probe row), so scrolling lands on row boundaries and never
  * leaves a row clipped mid-glyph at either edge; the leftover fraction of a
  * row stays empty. Touch flings can still stop between boundaries - accepted.
+ *
+ * The list opens scrolled to where [position] says it was left, and tells the
+ * row at [initialFocus] - the caller's pick, through [MenuPosition.target] -
+ * that the highlight starts on it. Only the scroll is written back here, on
+ * the way out; the highlighted row is the caller's to report, since the rows
+ * are its own.
  */
 @Composable
 fun MenuBody(
     count: Int,
     modifier: Modifier = Modifier,
     centred: Boolean = false,
-    row: @Composable (index: Int) -> Unit,
+    position: MenuPosition = remember { MenuPosition() },
+    initialFocus: Int = 0,
+    row: @Composable (index: Int, initialFocus: Boolean) -> Unit,
 ) {
     val rowHeights = LocalMenuRowHeight.current
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = position.firstVisible)
+    DisposableEffect(position) {
+        onDispose { position.firstVisible = listState.firstVisibleItemIndex }
+    }
     SubcomposeLayout(modifier) { constraints ->
         val rowHeight = rowHeights.get(constraints.maxWidth, this) {
             subcompose(MenuListSlot.Probe) { MenuRow("Ag", onClick = {}) }
@@ -158,10 +215,11 @@ fun MenuBody(
         val list = subcompose(MenuListSlot.List) {
             CompositionLocalProvider(LocalBringIntoViewSpec provides InstantBringIntoView) {
                 LazyColumn(
+                    state = listState,
                     verticalArrangement =
                         if (centred) Arrangement.Center else Arrangement.Top
                 ) {
-                    items(count) { index -> row(index) }
+                    items(count) { index -> row(index, index == initialFocus) }
                 }
             }
         }.first().measure(
@@ -182,13 +240,16 @@ fun MenuBody(
 private fun MenuRow(
     label: String,
     enabled: Boolean = true,
+    initialFocus: Boolean = false,
     onFocused: (Boolean) -> Unit = {},
     onStart: (() -> Unit)? = null,
     onX: (() -> Unit)? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var focused by remember { mutableStateOf(false) }
+    // Painted highlighted from its first frame when the focus is to start
+    // here; the focus itself arrives a frame later (MenuStyle.menuInitialFocus)
+    var focused by remember { mutableStateOf(initialFocus && enabled) }
     // The focusable spans the row rather than the pill: the D-pad search
     // weighs the horizontal offset between centres against the vertical
     // distance, and with a 4dp gap between rows a short name between two
@@ -201,6 +262,7 @@ private fun MenuRow(
                 focused = it
                 onFocused(it)
             }
+            .menuInitialFocus(initialFocus)
             // START and X reach the focused row as themselves (a fallback
             // keymap only applies to a key nothing handled); taken on the
             // down like A (MenuStyle.menuClickable)
