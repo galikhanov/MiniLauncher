@@ -140,11 +140,16 @@ One APK, a handful of loosely coupled pieces (doc §2):
   key): the console type's `libretroNames` name an `.rdb` in libretro-database and a folder
   on thumbnails.libretro.com. A game is matched by CRC32 — read from a zip's central
   directory, streamed for a bare file up to 64 MB — and by file name otherwise, which is
-  what finds a Redump-named disc image (their hashes are never in the database). One job on
+  what finds a Redump-named disc image (their hashes are never in the database). Records
+  sharing a name are merged before lookup: a database built from several DAT sources (NES
+  has 30 000 records for 1 500 USA titles) lists a game once per dump, and libretro's year,
+  developer and genre hang off particular dumps — rarely the first listed, and often not the
+  one a ROM's CRC lands on. One job on
   `lifecycleScope` + IO; `progress`, `stats` and `error` are Compose state read by
-  `MetadataScreen` alone. B on that screen cancels; the job stops at the next game and
-  everything written stays. `running` is "not completed" rather than "active" so a second A
-  during that wind-down cannot start a job beside the first.
+  `MetadataScreen` alone. A downloads what is missing; Y is a rescan — every game again,
+  with fresh databases, keeping box art already on disk. B on that screen cancels; the job
+  stops at the next game and everything written stays. `running` is "not completed" rather
+  than "active" so a second A during that wind-down cannot start a job beside the first.
 - **[LibretroDatabase.kt](app/src/main/java/com/example/minilauncher/LibretroDatabase.kt)** —
   the `.rdb` reader (`RARCHDB\0`, an index offset, then msgpack maps until a nil; only the
   forms libretro's writer emits are decoded), plus `displayTitle()` — the database name
@@ -154,7 +159,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
 - **[MetadataScreen.kt](app/src/main/java/com/example/minilauncher/MetadataScreen.kt)** and
   **[GameScreen.kt](app/src/main/java/com/example/minilauncher/GameScreen.kt)** — the two
   screens with nothing to focus: the download's numbers, and one game's box art beside its
-  details. Their A/START/B — and the game screen's X — are taken in
+  details. Their A/START/B — the game screen's X and the metadata screen's Y — are taken in
   `MainActivity.dispatchKeyEvent`, since no row is there to receive a key. The box art is decoded from disk inside the screen
   (`produceState` on IO) so the screen swap does not wait on a file.
 - **[RomFolder.kt](app/src/main/java/com/example/minilauncher/RomFolder.kt)** — the one place

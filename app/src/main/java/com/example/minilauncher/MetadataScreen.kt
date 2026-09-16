@@ -10,10 +10,11 @@ import androidx.compose.ui.text.style.TextAlign
 
 /*
  * Options > Download Metadata: a screen with nothing to focus, just what the
- * download would cover and, once it runs, how far it has got. A starts it and
- * B cancels it - both taken by MainActivity.dispatchKeyEvent, since there is
- * no row for the focus system to hand a key to. The numbers are
- * MetadataScraper's; this only lays them out.
+ * download would cover and, once it runs, how far it has got. A starts it,
+ * Y starts it over every game, and B cancels it - all taken by
+ * MainActivity.dispatchKeyEvent, since there is no row for the focus system
+ * to hand a key to. The numbers are MetadataScraper's; this only lays them
+ * out.
  */
 
 @Composable
@@ -22,13 +23,16 @@ fun MetadataScreen(
     progress: MetadataScraper.Progress?,
     error: String?,
 ) {
-    val hints =
-        if (progress != null) listOf("B" to "CANCEL")
-        else listOf("B" to "BACK", "A" to "START")
+    val running = progress != null
     MenuScaffold(
         title = "Metadata",
         titleAlignment = Alignment.CenterHorizontally,
-        footer = { HintBar(hints, modifier = Modifier.align(Alignment.CenterEnd)) },
+        footer = {
+            HintBars(
+                leading = if (running) emptyList() else listOf("Y" to "RESCAN"),
+                trailing = if (running) listOf("B" to "CANCEL") else listOf("B" to "BACK", "A" to "START"),
+            )
+        },
     ) {
         Column(
             modifier = Modifier

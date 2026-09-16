@@ -109,12 +109,17 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
         stats = Stats(games, withFolder, withMetadata, unscrapeable)
     }
 
-    fun start(consoles: List<Console>) {
+    /**
+     * A [rescan] covers every game again, not just those without an entry, and
+     * fetches fresh databases first - for what libretro has added since, and
+     * for entries an earlier match left thin. Box art already on disk stays.
+     */
+    fun start(consoles: List<Console>, rescan: Boolean = false) {
         if (running) return
         error = null
         job = scope.launch(Dispatchers.IO) {
             try {
-                scrape(consoles)
+                scrape(consoles, rescan)
             } catch (e: UnknownHostException) {
                 error = "No connection"
             } catch (e: ConnectException) {
@@ -133,19 +138,22 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
         job?.cancel()
     }
 
-    private suspend fun scrape(consoles: List<Console>) {
+    private suspend fun scrape(consoles: List<Console>, rescan: Boolean) {
         val work = consoles.mapNotNull { console ->
             val type = console.type ?: return@mapNotNull null
             if (type.libretroNames.isEmpty()) return@mapNotNull null
             Triple(console, type, console.games())
         }
         val total = work.sumOf { it.third.size }
-        var done = work.sumOf { (console, _, roms) ->
+        var done = if (rescan) 0 else work.sumOf { (console, _, roms) ->
             roms.count { store.get(console.typeId, it) != null }
         }
         progress = Progress(done, total, null)
+        if (rescan) {
+            work.flatMap { it.second.libretroNames }.distinct().forEach { store.database(it).delete() }
+        }
         for ((console, type, roms) in work) {
-            val pending = roms.filter { store.get(console.typeId, it) == null }
+            val pending = if (rescan) roms else roms.filter { store.get(console.typeId, it) == null }
             if (pending.isEmpty()) continue
             progress = Progress(done, total, type.name)
             val databases = type.libretroNames.map { system -> system to database(system) }
@@ -211,16 +219,37 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
     }
 }
 
-/** One system's database, indexed the two ways a ROM is looked up. */
+/**
+ * One system's database, indexed the two ways a ROM is looked up. Records
+ * sharing a name are merged into one: a database built from several DAT
+ * sources (NES) lists the same title once per dump, and libretro's year,
+ * developer and genre hang off particular dumps - often not the one a ROM's
+ * CRC or name lands on, and rarely the first one listed.
+ */
 private class DatabaseIndex(records: List<LibretroRecord>) {
     private val byCrc = HashMap<String, LibretroRecord>()
     private val byName = HashMap<String, LibretroRecord>()
 
     init {
+        val merged = HashMap<String, LibretroRecord>()
         for (record in records) {
-            record.crc?.let { byCrc.putIfAbsent(it, record) }
-            byName.putIfAbsent(record.name.lowercase(), record)
-            record.romName?.let { byName.putIfAbsent(File(it).nameWithoutExtension.lowercase(), record) }
+            merged.merge(record.name, record) { known, next ->
+                LibretroRecord(
+                    name = known.name,
+                    romName = known.romName ?: next.romName,
+                    crc = known.crc ?: next.crc,
+                    releaseYear = known.releaseYear ?: next.releaseYear,
+                    developer = known.developer ?: next.developer,
+                    publisher = known.publisher ?: next.publisher,
+                    genre = known.genre ?: next.genre,
+                )
+            }
+        }
+        for (record in records) {
+            val whole = merged.getValue(record.name)
+            record.crc?.let { byCrc.putIfAbsent(it, whole) }
+            byName.putIfAbsent(record.name.lowercase(), whole)
+            record.romName?.let { byName.putIfAbsent(File(it).nameWithoutExtension.lowercase(), whole) }
         }
     }
 

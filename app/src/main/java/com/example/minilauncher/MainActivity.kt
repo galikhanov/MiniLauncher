@@ -238,7 +238,7 @@ class MainActivity : AppCompatActivity() {
     // so the focus system never sees it. B is taken here because the back
     // dispatch BackHandler listens on runs on the release; this runs before
     // ViewRootImpl routes BACK to that dispatcher, and catches BUTTON_B before
-    // the fallback keymap turns it into BACK. A, START and X are taken here
+    // the fallback keymap turns it into BACK. A, START, X and Y are taken here
     // only on the two screens with no row to focus (Metadata, Game); everywhere
     // else they reach the focused row through Compose (MenuList.kt).
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -271,6 +271,12 @@ class MainActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_BUTTON_X -> {
                 if (current is Screen.Game) {
                     if (pressed) resumeFocusedGame()
+                    return true
+                }
+            }
+            KeyEvent.KEYCODE_BUTTON_Y -> {
+                if (current === Screen.Metadata) {
+                    if (pressed) scraper.start(consoles.consoles, rescan = true)
                     return true
                 }
             }
