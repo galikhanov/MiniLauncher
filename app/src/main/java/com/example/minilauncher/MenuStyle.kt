@@ -90,6 +90,11 @@ object MenuDimens {
     val SlotPanelMaxWidth = 360.dp
     val SlotPanelMaxHeight = 300.dp
 
+    // The game screen's box art (GameScreen.kt), capped for the same reason:
+    // libretro's thumbnails are a few hundred pixels on a side.
+    val BoxArtMaxWidth = 360.dp
+    val BoxArtMaxHeight = 400.dp
+
     /** Below this body width the overlay stacks the slot panel under the menu (OverlayScreen.kt). */
     val OverlayColumnsMinWidth = 500.dp
 

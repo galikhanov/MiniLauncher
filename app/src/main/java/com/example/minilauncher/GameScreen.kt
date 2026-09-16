@@ -2,12 +2,14 @@ package com.example.minilauncher
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +40,9 @@ import java.io.File
  * other screen. Nothing on it is focusable; A and START launch the game, X
  * resumes it where the overlay's Quit left it, and B leaves, all taken by
  * MainActivity.dispatchKeyEvent. The box art is read from disk here rather
- * than handed in decoded, so the screen swap does not wait on a file.
+ * than handed in decoded, so the screen swap does not wait on a file - and
+ * its column is laid out from the first frame whenever there is a file to
+ * read, so the title does not rewrap when the picture lands.
  */
 
 /**
@@ -54,12 +58,14 @@ fun GameScreen(
     details: List<Pair<String?, String>>,
     resumable: Boolean = false,
 ) {
-    GameScreen(title, boxArt?.let { loadBitmap(it) }, details, resumable)
+    GameScreen(title, hasArt = boxArt != null, art = boxArt?.let { loadBitmap(it) }, details, resumable)
 }
 
+/** [hasArt] reserves the box art column; [art] is what fills it once decoded. */
 @Composable
 private fun GameScreen(
     title: String,
+    hasArt: Boolean,
     art: ImageBitmap?,
     details: List<Pair<String?, String>>,
     resumable: Boolean,
@@ -73,40 +79,52 @@ private fun GameScreen(
             )
         },
     ) {
-        Row(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(MenuDimens.PillInsets),
-            ) {
-                for ((label, value) in listOf(null to title) + details) {
-                    if (label != null) {
-                        MenuText(label, color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
-                    }
-                    MenuText(value, color = MenuColors.Content, modifier = Modifier.padding(bottom = MenuDimens.SectionGap))
-                }
-            }
-            if (art != null) {
-                Spacer(modifier = Modifier.width(MenuDimens.SectionGap))
-                Image(
-                    bitmap = art,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.TopEnd,
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val artWidth = minOf(maxWidth * BoxArtWidth, MenuDimens.BoxArtMaxWidth)
+            Row(modifier = Modifier.fillMaxSize()) {
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth(BoxArtWidth)
-                        .fillMaxHeight()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
                         .padding(MenuDimens.PillInsets),
-                )
+                ) {
+                    for ((label, value) in listOf(null to title) + details) {
+                        if (label != null) {
+                            MenuText(label, color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
+                        }
+                        MenuText(value, color = MenuColors.Content, modifier = Modifier.padding(bottom = MenuDimens.SectionGap))
+                    }
+                }
+                if (hasArt) {
+                    Spacer(modifier = Modifier.width(MenuDimens.SectionGap))
+                    Box(
+                        modifier = Modifier
+                            .width(artWidth)
+                            .fillMaxHeight()
+                            .padding(MenuDimens.PillInsets),
+                        contentAlignment = Alignment.TopEnd,
+                    ) {
+                        if (art != null) {
+                            Image(
+                                bitmap = art,
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.TopEnd,
+                                modifier = Modifier
+                                    .heightIn(max = MenuDimens.BoxArtMaxHeight)
+                                    .fillMaxSize(),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-// The box art's share of the body width. Of the whole width, although the art
-// comes second in the row: a Row measures its weighted children last, so the
-// details column takes what the art leaves
+// The box art's share of the body width, up to MenuDimens.BoxArtMaxWidth. Of
+// the whole width, although the art comes second in the row: a Row measures
+// its weighted children last, so the details column takes what the art leaves
 private const val BoxArtWidth = 0.4f
 
 // Null until decoded, and null for good if the file is missing or not an image
@@ -123,6 +141,7 @@ private fun loadBitmap(file: File): ImageBitmap? {
 private fun GameScreenPreview() {
     GameScreen(
         title = "Legend of Zelda, The - A Link to the Past",
+        hasArt = true,
         art = remember { placeholderBoxArt() },
         details = listOf(
             null to "1992",
@@ -139,6 +158,7 @@ private fun GameScreenPreview() {
 private fun GameScreenWithoutMetadataPreview() {
     GameScreen(
         title = "homebrew-demo",
+        hasArt = false,
         art = null,
         details = emptyList(),
         resumable = false,
