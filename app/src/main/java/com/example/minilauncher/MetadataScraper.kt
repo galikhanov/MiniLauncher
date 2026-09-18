@@ -20,7 +20,7 @@ import java.util.zip.CRC32
 import java.util.zip.ZipFile
 
 /*
- * The download behind Options > Download Metadata: for every game the store
+ * The download behind Options > Metadata: for every game the store
  * (Metadata.kt) has no entry for, a lookup in libretro's database for the
  * console's system and, on a hit, the box art from libretro's thumbnail
  * server. Both are what RetroArch's own scanner and thumbnail downloader use,
@@ -35,7 +35,8 @@ import java.util.zip.ZipFile
  * none for playlists.
  *
  * One job at a time, on its own thread; [progress] is Compose state, read by
- * the metadata screen alone. Cancelling keeps every entry written so far.
+ * the metadata screen alone. Cancelling keeps every entry written so far; the
+ * way to start over is [reset], which removes everything the store holds.
  */
 class MetadataScraper(private val store: MetadataStore, private val scope: CoroutineScope) {
 
@@ -111,17 +112,13 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
         stats = Stats(games, withFolder, withMetadata, unscrapeable)
     }
 
-    /**
-     * A [rescan] covers every game again, not just those without an entry, and
-     * fetches fresh databases first - for what libretro has added since, and
-     * for entries an earlier match left thin. Box art already on disk stays.
-     */
-    fun start(consoles: List<Console>, rescan: Boolean = false) {
+    /** Looks up every game without an entry; what has an entry is left as it is. */
+    fun start(consoles: List<Console>) {
         if (running) return
         error = null
         job = scope.launch(Dispatchers.IO) {
             try {
-                scrape(consoles, rescan)
+                scrape(consoles)
             } catch (e: UnknownHostException) {
                 error = "No connection"
             } catch (e: ConnectException) {
@@ -140,22 +137,34 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
         job?.cancel()
     }
 
-    private suspend fun scrape(consoles: List<Console>, rescan: Boolean) {
+    /**
+     * Throws away every entry, box art and database, so the next [start] looks
+     * every game up again against fresh databases - for what libretro has
+     * added since, and for entries an earlier match got wrong. Held by [job]
+     * so a download cannot start beside it.
+     */
+    fun reset(consoles: List<Console>) {
+        if (running) return
+        error = null
+        job = scope.launch(Dispatchers.IO) {
+            store.clear()
+            refreshStats(consoles)
+        }
+    }
+
+    private suspend fun scrape(consoles: List<Console>) {
         val work = consoles.mapNotNull { console ->
             val type = console.type ?: return@mapNotNull null
             if (type.libretroNames.isEmpty()) return@mapNotNull null
             Triple(console, type, console.games())
         }
         val total = work.sumOf { it.third.size }
-        var done = if (rescan) 0 else work.sumOf { (console, _, roms) ->
+        var done = work.sumOf { (console, _, roms) ->
             roms.count { store.get(console.typeId, it) != null }
         }
         progress = Progress(done, total, null)
-        if (rescan) {
-            work.flatMap { it.second.libretroNames }.distinct().forEach { store.database(it).delete() }
-        }
         for ((console, type, roms) in work) {
-            val pending = if (rescan) roms else roms.filter { store.get(console.typeId, it) == null }
+            val pending = roms.filter { store.get(console.typeId, it) == null }
             if (pending.isEmpty()) continue
             progress = Progress(done, total, type.name)
             val databases = type.libretroNames.map { system -> system to database(system) }

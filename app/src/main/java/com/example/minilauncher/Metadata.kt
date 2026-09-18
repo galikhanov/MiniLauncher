@@ -65,6 +65,13 @@ class MetadataStore {
         persist(typeId, entries)
     }
 
+    /** Removes every entry, box art and database, so the next download starts from nothing. */
+    @Synchronized
+    fun clear() {
+        loaded.clear()
+        File(DIR).deleteRecursively()
+    }
+
     /** Where [rom]'s box art is, whether or not the file exists yet. */
     fun boxArt(typeId: String, rom: File): File =
         File("$DIR/$typeId", "${rom.nameWithoutExtension}.png")

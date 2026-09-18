@@ -135,7 +135,11 @@ class MainActivity : AppCompatActivity() {
         set(value) {
             currentScreen.value = value
             focusGame(null)
+            confirmingReset = false
         }
+
+    /** The metadata screen is asking whether to remove everything downloaded (Y, then A or B). */
+    private var confirmingReset by mutableStateOf(false)
 
     private val romsDirPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::onRomsDirPicked)
@@ -219,6 +223,7 @@ class MainActivity : AppCompatActivity() {
                             stats = scraper.stats,
                             progress = scraper.progress,
                             error = scraper.error,
+                            confirmingReset = confirmingReset,
                         )
                         is Screen.Game -> gameScreen(current)
                     }
@@ -273,7 +278,12 @@ class MainActivity : AppCompatActivity() {
                 when (current) {
                     Screen.Metadata -> {
                         if (pressed && event.keyCode != KeyEvent.KEYCODE_BUTTON_START) {
-                            scraper.start(consoles.consoles)
+                            if (confirmingReset) {
+                                confirmingReset = false
+                                scraper.reset(consoles.consoles)
+                            } else {
+                                scraper.start(consoles.consoles)
+                            }
                         }
                         return true
                     }
@@ -292,7 +302,7 @@ class MainActivity : AppCompatActivity() {
             }
             KeyEvent.KEYCODE_BUTTON_Y -> {
                 if (current === Screen.Metadata) {
-                    if (pressed) scraper.start(consoles.consoles, rescan = true)
+                    if (pressed && !scraper.running) confirmingReset = true
                     return true
                 }
             }
@@ -302,9 +312,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun back() {
         val current = screen
-        // B is the metadata screen's cancel: the download lives as long as
-        // the screen is open, and what it wrote stays
-        if (current === Screen.Metadata) scraper.cancel()
+        if (current === Screen.Metadata) {
+            // B answers the reset question with "keep" before it leaves anything
+            if (confirmingReset) {
+                confirmingReset = false
+                return
+            }
+            // B is the metadata screen's cancel: the download lives as long as
+            // the screen is open, and what it wrote stays
+            scraper.cancel()
+        }
         screen = current.parent ?: Screen.Home
     }
 
@@ -384,8 +401,8 @@ class MainActivity : AppCompatActivity() {
             onSelect = { screen = Screen.ConsolePicker },
         ),
         OptionEntry(
-            label = "Download Metadata",
-            description = "Titles, years and box art for every game, from libretro's database.",
+            label = "Metadata",
+            description = "Download titles, years and box art for every game, from libretro's database.",
             onSelect = {
                 scraper.refreshStats(consoles.consoles)
                 screen = Screen.Metadata

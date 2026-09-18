@@ -147,7 +147,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   local. Synchronized, because the scraper writes from its thread while a list is built on
   the main one.
 - **[MetadataScraper.kt](app/src/main/java/com/example/minilauncher/MetadataScraper.kt)** —
-  the download behind Options → Download Metadata, from libretro's own data (no account, no
+  the download behind Options → Metadata, from libretro's own data (no account, no
   key): the console type's `libretroNames` name an `.rdb` in libretro-database and a folder
   on thumbnails.libretro.com. A game is matched by CRC32 — read from a zip's central
   directory, streamed for a bare file up to 64 MB — and by file name otherwise, which is
@@ -158,10 +158,13 @@ One APK, a handful of loosely coupled pieces (doc §2):
   developer and genre hang off particular dumps — rarely the first listed, and often not the
   one a ROM's CRC lands on. One job on
   `lifecycleScope` + IO; `progress`, `stats` and `error` are Compose state read by
-  `MetadataScreen` alone. A downloads what is missing; Y is a rescan — every game again,
-  with fresh databases, keeping box art already on disk. B on that screen cancels; the job
-  stops at the next game and everything written stays. `running` is "not completed" rather
-  than "active" so a second A during that wind-down cannot start a job beside the first.
+  `MetadataScreen` alone. A downloads what is missing; Y asks to reset — the screen shows
+  the question in place of its numbers (`MainActivity.confirmingReset`), A there removes
+  the whole metadata folder (entries, box art, databases; `MetadataStore.clear()`) and B
+  keeps it — after which START downloads everything again, against fresh databases. B
+  during a download cancels; the job stops at the next game and everything written stays.
+  `running` is "not completed" rather than "active" so a second A during that wind-down
+  cannot start a job beside the first; the reset runs as that same job.
 - **[LibretroDatabase.kt](app/src/main/java/com/example/minilauncher/LibretroDatabase.kt)** —
   the `.rdb` reader (`RARCHDB\0`, an index offset, then msgpack maps until a nil; only the
   forms libretro's writer emits are decoded), plus `displayTitle()` — the database name
