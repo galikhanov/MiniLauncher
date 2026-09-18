@@ -119,10 +119,23 @@ private class MsgPackReader(private val buf: ByteBuffer) {
 // place included - "Legend of Zelda, The" keeps the list in the order the file
 // names have it.
 private val TrailingTags = Regex("""(\s*[(\[][^()\[\]]*[)\]])+\s*$""")
+private val Tag = Regex("""[(\[][^()\[\]]*[)\]]""")
 
-/** [name] as the game list shows it: the database name without its tags. */
-fun displayTitle(name: String): String =
-    name.replace(TrailingTags, "").trim().ifEmpty { name }
+// The one tag kept: a disc shown on its own row (no playlist hides it) needs
+// it to be told from the game's other discs
+private val DiscTag = Regex("""\((Disc|Disk|CD|Side|Tape)\s[^()]*\)""", RegexOption.IGNORE_CASE)
+
+/** [name] without its disc tag: what a playlist standing for every disc is called. */
+fun discSetName(name: String): String =
+    DiscTag.replace(name, "").replace(Regex("""\s{2,}"""), " ").trim().ifEmpty { name }
+
+/** [name] as the game list shows it: the database name without its tags, the disc number apart. */
+fun displayTitle(name: String): String {
+    val tags = TrailingTags.find(name) ?: return name
+    val title = name.substring(0, tags.range.first).trim()
+    val disc = Tag.findAll(tags.value).map { it.value }.filter { DiscTag.matches(it) }
+    return (sequenceOf(title) + disc).filter { it.isNotEmpty() }.joinToString(" ").ifEmpty { name }
+}
 
 // The characters the thumbnail repository cannot carry in a file name, each
 // replaced by an underscore - libretro's own rule, applied to the database name

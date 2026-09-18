@@ -106,6 +106,17 @@ One APK, a handful of loosely coupled pieces (doc §2):
   are the `LIBRETRO:<name>` entries of the definition's `scraperSourceList` — the system as
   libretro-database and the thumbnail server name it, several where a system's games are
   split across databases, empty for the two dozen platforms libretro has no data for.
+- **[DiscSets.kt](app/src/main/java/com/example/minilauncher/DiscSets.kt)** — games made of
+  several files: an `.m3u` playlist standing for a set of discs, a `.cue` sheet standing for
+  its track files. `discSetMembers()` reads the file names a set refers to, without any
+  folder — a hand-written m3u's paths are not reliably right, so members are looked for by
+  name beside the set. `Console.games()` hides those members, so a two-disc game is one row
+  (the m3u) and a Redump cue is not followed by its bins; the scraper looks an m3u up
+  through its first disc (libretro's databases have records for discs, none for playlists)
+  and stores it under that record's name with the `(Disc N)` tag removed (`discSetName()`),
+  since the playlist stands for every disc. A disc shown on its own row — no m3u beside it —
+  keeps its disc tag in `displayTitle()`, the one tag that survives, so two discs can be
+  told apart. Pure Kotlin, covered by the JVM unit tests.
 - **[Consoles.kt](app/src/main/java/com/example/minilauncher/Consoles.kt)** — the consoles
   the user added: a catalogue entry plus the choices it cannot make — the RetroArch build
   (`RETROARCH_BUILDS`: `com.retroarch` / `com.retroarch.ra32` / `com.retroarch.aarch64`,
@@ -140,7 +151,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   key): the console type's `libretroNames` name an `.rdb` in libretro-database and a folder
   on thumbnails.libretro.com. A game is matched by CRC32 — read from a zip's central
   directory, streamed for a bare file up to 64 MB — and by file name otherwise, which is
-  what finds a Redump-named disc image (their hashes are never in the database). Records
+  what finds a Redump-named disc image (their hashes are never in the database); an `.m3u`
+  is looked up as its first disc (`DiscSets.kt`). Records
   sharing a name are merged before lookup: a database built from several DAT sources (NES
   has 30 000 records for 1 500 USA titles) lists a game once per dump, and libretro's year,
   developer and genre hang off particular dumps — rarely the first listed, and often not the
@@ -153,8 +165,9 @@ One APK, a handful of loosely coupled pieces (doc §2):
 - **[LibretroDatabase.kt](app/src/main/java/com/example/minilauncher/LibretroDatabase.kt)** —
   the `.rdb` reader (`RARCHDB\0`, an index offset, then msgpack maps until a nil; only the
   forms libretro's writer emits are decoded), plus `displayTitle()` — the database name
-  without its trailing `(USA) (Rev 1)` groups, article left where No-Intro puts it so the
-  list keeps the order the file names have — and `thumbnailFileName()`, libretro's rule of
+  without its trailing `(USA) (Rev 1)` groups, a `(Disc N)` group excepted, article left
+  where No-Intro puts it so the list keeps the order the file names have — and
+  `thumbnailFileName()`, libretro's rule of
   replacing `` &*/:`<>?\| `` with `_`. Pure Kotlin, covered by the JVM unit tests.
 - **[MetadataScreen.kt](app/src/main/java/com/example/minilauncher/MetadataScreen.kt)** and
   **[GameScreen.kt](app/src/main/java/com/example/minilauncher/GameScreen.kt)** — the two

@@ -39,19 +39,23 @@ data class Console(
         get() = consoleType(typeId)
 
     /**
-     * The ROM files in [romsDir], by name. Scanned afresh on every call, so a
-     * newly copied ROM appears without an app restart. Finds nothing without
-     * All Files Access on stock Android 11+, which is what the home screen's
-     * storage row grants (doc §8).
+     * The ROM files in [romsDir], by name, a multi-file game counted once: a
+     * playlist or cue sheet stands in for the files it names (DiscSets.kt).
+     * Scanned afresh on every call, so a newly copied ROM appears without an
+     * app restart. Finds nothing without All Files Access on stock Android
+     * 11+, which is what the home screen's storage row grants (doc §8).
      */
     fun games(): List<File> {
         val extensions = type?.extensions ?: return emptyList()
         if (romsDir.isEmpty()) return emptyList()
-        return File(romsDir).listFiles()
+        val files = File(romsDir).listFiles()
             .orEmpty()
             .filter {
                 it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in extensions
             }
+        val members = files.filter(::isDiscSet).flatMap(::discSetMembers).mapTo(HashSet()) { it.lowercase() }
+        return files
+            .filterNot { it.name.lowercase() in members }
             .sortedBy { it.name.lowercase() }
     }
 }

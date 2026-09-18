@@ -30,7 +30,9 @@ import java.util.zip.ZipFile
  * carries each entry's hash, streamed for a bare file up to a size limit - and
  * by its file name otherwise, which is how a Redump-named disc image is found:
  * the hash of a cue or chd is never in the database (RetroArch matches those
- * by the disc's serial, which this does not do).
+ * by the disc's serial, which this does not do). An m3u is found through the
+ * first disc it lists (DiscSets.kt) - the database has records for discs,
+ * none for playlists.
  *
  * One job at a time, on its own thread; [progress] is Compose state, read by
  * the metadata screen alone. Cancelling keeps every entry written so far.
@@ -166,11 +168,14 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
                     val (system, record) = hit
                     val art = store.boxArt(console.typeId, rom)
                     if (!art.exists()) download(boxArtUrl(system, record.name), art)
+                    // A playlist is found through one disc but stands for all
+                    // of them, so it is not titled after that disc
+                    val playlist = rom.extension.equals("m3u", ignoreCase = true)
                     store.put(
                         console.typeId,
                         rom,
                         GameMetadata(
-                            name = record.name,
+                            name = if (playlist) discSetName(record.name) else record.name,
                             system = system,
                             year = record.releaseYear,
                             developer = record.developer,
@@ -253,8 +258,15 @@ private class DatabaseIndex(records: List<LibretroRecord>) {
         }
     }
 
-    fun find(rom: File, extensions: Set<String>): LibretroRecord? =
-        romCrc(rom, extensions)?.let { byCrc[it] } ?: byName[rom.nameWithoutExtension.lowercase()]
+    fun find(rom: File, extensions: Set<String>): LibretroRecord? {
+        if (rom.extension.equals("m3u", ignoreCase = true)) {
+            // The database has the discs, not the playlist: a playlist is the
+            // game its first disc is, however the playlist itself is named
+            val disc = discSetMembers(rom).firstOrNull()?.let { byName[File(it).nameWithoutExtension.lowercase()] }
+            return disc ?: byName[rom.nameWithoutExtension.lowercase()]
+        }
+        return romCrc(rom, extensions)?.let { byCrc[it] } ?: byName[rom.nameWithoutExtension.lowercase()]
+    }
 
     // The ROM inside a zip is the entry with one of the console's own
     // extensions, or the only entry; anything else in there is a readme

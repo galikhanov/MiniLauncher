@@ -75,6 +75,20 @@ class LibretroDatabaseTest {
     }
 
     @Test
+    fun displayTitleKeepsTheDiscTag() {
+        assertEquals("Metal Gear Solid (Disc 1)", displayTitle("Metal Gear Solid (USA) (Disc 1) (Rev 1)"))
+        assertEquals("Final Fantasy VII (Disc 3)", displayTitle("Final Fantasy VII (USA) (Disc 3)"))
+        assertEquals("Resident Evil", displayTitle("Resident Evil (USA)"))
+    }
+
+    @Test
+    fun discSetNameDropsTheDiscTagAlone() {
+        assertEquals("Metal Gear Solid (USA) (Rev 1)", discSetName("Metal Gear Solid (USA) (Disc 1) (Rev 1)"))
+        assertEquals("Metal Gear Solid", displayTitle(discSetName("Metal Gear Solid (USA) (Disc 1) (Rev 1)")))
+        assertEquals("Resident Evil (USA)", discSetName("Resident Evil (USA)"))
+    }
+
+    @Test
     fun thumbnailFileNameFollowsLibretroSubstitution() {
         assertEquals(
             "Mario _ Luigi - Superstar Saga (USA).png",
