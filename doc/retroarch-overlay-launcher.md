@@ -135,14 +135,23 @@ launch like the rest of §8 — and the private-storage fallback is accepted for
 | Key | Folder | Why the launcher cares |
 |---|---|---|
 | `rgui_config_directory` | `<shared>/MiniLauncher/config` | where Save Core Preset and core options land, and the first place the next launch looks (§8.1) |
-| `system_directory` | `<shared>/MiniLauncher/system` | BIOS files — the user has to be able to put them there |
 | `savefile_directory` | `<shared>/MiniLauncher/saves` | in-game saves (`.srm`) — not read by the launcher, but the user's progress must not live in private storage, where it is invisible and deleted with the app |
 | `savestate_directory` | `<shared>/MiniLauncher/states` | the overlay reads slot files by path (§7.1) |
 
-Not pinned — playlists and history (unused), remaps and cheats (they still work; RetroArch
-reads its own private dir; the user just cannot see or back them up), cache, logs,
-thumbnails, screenshots. The slot preview does not need `screenshot_directory`: the picture
-of a state is written beside the state itself, in the pinned states folder (§7.1).
+Not pinned — `system_directory` (below), playlists and history (unused), remaps and cheats
+(they still work; RetroArch reads its own private dir; the user just cannot see or back them
+up), cache, logs, thumbnails, screenshots. The slot preview does not need
+`screenshot_directory`: the picture of a state is written beside the state itself, in the
+pinned states folder (§7.1).
+
+**The BIOS folder is RetroArch's setting, not the launcher's.** BIOS files serve every
+frontend on the device, so the launcher does not name a folder for them, the same way it
+leaves picture settings to RetroArch's menu (§8). The default under this launch is the
+private-storage fallback — no BIOS is found there, and the cores that have an HLE
+replacement (mGBA, PCSX-ReARMed) run without one, the strict ones (Beetle PSX, Beetle
+Saturn, DuckStation) refuse to start — so the user sets Settings → Directory → System/BIOS
+once from a launcher-started RetroArch and saves the configuration: the key lands in our
+config, and since `writeConfig()` does not re-assert it, it stays.
 
 Two things learned on-device that the table depends on:
 
@@ -157,9 +166,8 @@ Two things learned on-device that the table depends on:
   wants it can turn it on in RetroArch's menu.
 
 Saves live in `<shared>/MiniLauncher/saves`, not beside the content; a build that anchored
-the tree through `SDCARD` put them in `<shared>/MiniLauncher/RetroArch/saves`, and BIOS
-files in `.../RetroArch/system`. Moving those is a one-off for the user, not something the
-launcher does.
+the tree through `SDCARD` put them in `<shared>/MiniLauncher/RetroArch/saves`. Moving those
+is a one-off for the user, not something the launcher does.
 
 ### 4.2 What the autoconfig directory buys
 
@@ -518,7 +526,7 @@ changes it in RetroArch's menu and saves with **Save Current Configuration**:
 | `input_ai_service` | `nul` | keyboard bind explicitly unbound |
 | `input_ai_service_btn` | the Menu Button option's keycode, `4` (Back) by default | the button that opens the overlay (§5) |
 | `input_overlay_enable` | `false` | the on-screen touch gamepad, which `config_overlay_enable_default()` turns **on** for any `RARCH_MOBILE` build. With `DATADIR` passed the overlay dir resolves (§4.1), so this key is the only thing keeping it off. Not `menu_show_overlays`, which only hides the Quick Menu's overlay submenu and draws nothing either way |
-| `rgui_config_directory`, `system_directory`, `savefile_directory`, `savestate_directory` | `<shared-storage>/MiniLauncher/{config,system,saves,states}` | the user directories the launcher has a stake in, pinned instead of anchored through `SDCARD` (§4.1, `RETROARCH_DIRS`) |
+| `rgui_config_directory`, `savefile_directory`, `savestate_directory` | `<shared-storage>/MiniLauncher/{config,saves,states}` | the user directories the launcher has a stake in, pinned instead of anchored through `SDCARD` (§4.1, `RETROARCH_DIRS`). Not `system_directory`: the BIOS folder is left to RetroArch's own directory settings (§4.1) |
 | `sort_savestates_enable` | `true` | one subfolder per core: the slot file's path is `<states>/<core name>/<content name>.state<slot>`, and a state made by another core is not offered (§7.1) |
 | `sort_savestates_by_content_enable` | `false` | no further level for the content's folder — pinned so a config saved from RetroArch's menu cannot add one |
 | `savestate_thumbnail_enable` | `true` | RetroArch writes `<state file>.png` — the frame it was showing — beside every state it saves; the slot panel's preview (§7.1). Off by default on every build but x86-64 (`config.def.h`), and a config saved from RetroArch's menu carries its own copy of the key, which is why it is in the re-asserted block rather than left to the default |

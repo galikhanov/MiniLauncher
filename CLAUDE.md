@@ -87,9 +87,12 @@ One APK, a handful of loosely coupled pieces (doc §2):
   duplicate; doc §8), then creates the folders those keys name. Built per launch rather than
   once, because the menu button is an option and `savestate_auto_load` is set on a resume
   launch only. `RETROARCH_DIRS` is the part of it that places RetroArch's user directories —
-  config, system, saves, states — under `LAUNCHER_DIR` by key; `start()` fires the intent at
+  config, saves, states — under `LAUNCHER_DIR` by key; `start()` fires the intent at
   `RetroActivityFuture` with `DATADIR` only, no `SDCARD`, and whatever is not in that map
-  lands in RetroArch's private storage (doc §4.1). It answers with the message to show when
+  lands in RetroArch's private storage (doc §4.1). The BIOS folder (`system_directory`) is
+  deliberately not in it: BIOS files serve every frontend on the device, so the user points
+  RetroArch at them from its own directory settings and that saved value is left alone,
+  like the picture settings. It answers with the message to show when
   RetroArch could not be started, and null when it was.
 - **[ConsoleTypes.kt](app/src/main/java/com/example/minilauncher/ConsoleTypes.kt)** — the
   console catalogue: name, libretro cores and ROM extensions for the ~100 systems that have

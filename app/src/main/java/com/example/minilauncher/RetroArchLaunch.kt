@@ -26,16 +26,15 @@ object RetroArchLaunch {
 
     // The RetroArch directories the launcher has a stake in, pinned in the
     // config by key rather than anchored through the SDCARD extra: the overlay
-    // reads the states, the user has to reach the saves and put a BIOS in
-    // system, and RetroArch's menu saves its per-core overrides and presets
-    // into config (doc §8.1). Each is a path the launcher knows and a config
-    // saved from RetroArch's menu cannot move. Everything not listed -
-    // playlists, remaps, cheats, cache - lands in RetroArch's private storage
-    // (doc §4.1).
+    // reads the states, the user has to reach the saves, and RetroArch's menu
+    // saves its per-core overrides and presets into config (doc §8.1). Each
+    // is a path the launcher knows and a config saved from RetroArch's menu
+    // cannot move. Everything not listed - system (BIOS), playlists, remaps,
+    // cheats, cache - lands in RetroArch's private storage until the user
+    // points it elsewhere from RetroArch's own directory settings (doc §4.1).
     val RETROARCH_DIRS: Map<String, String>
         get() = mapOf(
             "rgui_config_directory" to "$LAUNCHER_DIR/config",
-            "system_directory" to "$LAUNCHER_DIR/system",
             "savefile_directory" to "$LAUNCHER_DIR/saves",
             "savestate_directory" to SaveStates.DIR,
         )
