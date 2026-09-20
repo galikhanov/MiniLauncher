@@ -33,32 +33,30 @@ import java.io.File
 
 /*
  * One game, as the game list's A opens it: its title heading what the
- * metadata store knows - year, developer, publisher, genre - with the box art
- * to the right. The title is a row of the content rather than the screen's
- * title, since a game's full name wraps where the title row would fade it,
- * and the title row is left empty so the body starts where it does on every
- * other screen. Nothing on it is focusable; A and START launch the game, X
- * resumes it where the overlay's Quit left it, and B leaves, all taken by
- * MainActivity.dispatchKeyEvent. The box art is read from disk here rather
- * than handed in decoded, so the screen swap does not wait on a file - and
- * its column is laid out from the first frame whenever there is a file to
- * read, so the title does not rewrap when the picture lands.
+ * metadata store knows - region and year, genre, developer, publisher - with
+ * the box art to the right. The title is a row of the content rather than
+ * the screen's title, since a game's full name wraps where the title row
+ * would fade it, and the title row is left empty so the body starts where it
+ * does on every other screen. Nothing on it is focusable; A and START launch
+ * the game, X resumes it where the overlay's Quit left it (unhinted, as the
+ * list row's X is hinted already), Y opens the game's files and B leaves,
+ * all taken by MainActivity.dispatchKeyEvent. The box art is read from disk
+ * here rather than handed in decoded, so the screen swap does not wait on a
+ * file - and its column is laid out from the first frame whenever there is a
+ * file to read, so the title does not rewrap when the picture lands.
  */
 
 /**
  * [details] are label/value pairs, in the order shown, a null label being a
  * value shown on its own; a game nothing is known about shows just its title.
- * [resumable] adds the X hint at the footer's left end - the key itself is
- * the activity's to take.
  */
 @Composable
 fun GameScreen(
     title: String,
     boxArt: File?,
     details: List<Pair<String?, String>>,
-    resumable: Boolean = false,
 ) {
-    GameScreen(title, hasArt = boxArt != null, art = boxArt?.let { loadBitmap(it) }, details, resumable)
+    GameScreen(title, hasArt = boxArt != null, art = boxArt?.let { loadBitmap(it) }, details)
 }
 
 /** [hasArt] reserves the box art column; [art] is what fills it once decoded. */
@@ -68,13 +66,12 @@ private fun GameScreen(
     hasArt: Boolean,
     art: ImageBitmap?,
     details: List<Pair<String?, String>>,
-    resumable: Boolean,
 ) {
     MenuScaffold(
         title = "",
         footer = {
             HintBars(
-                leading = listOfNotNull(ResumeHint.takeIf { resumable }),
+                leading = listOf("Y" to "FILES"),
                 trailing = listOf("B" to "BACK", "A" to "PLAY"),
             )
         },
@@ -144,12 +141,11 @@ private fun GameScreenPreview() {
         hasArt = true,
         art = remember { placeholderBoxArt() },
         details = listOf(
-            null to "1992",
+            null to "USA 1992",
+            null to "Action / Adventure",
             "Developer" to "Nintendo",
             "Publisher" to "Nintendo",
-            "Genre" to "Action / Adventure",
         ),
-        resumable = true,
     )
 }
 
@@ -161,7 +157,6 @@ private fun GameScreenWithoutMetadataPreview() {
         hasArt = false,
         art = null,
         details = emptyList(),
-        resumable = false,
     )
 }
 

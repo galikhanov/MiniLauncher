@@ -172,12 +172,18 @@ One APK, a handful of loosely coupled pieces (doc §2):
   where No-Intro puts it so the list keeps the order the file names have — and
   `thumbnailFileName()`, libretro's rule of
   replacing `` &*/:`<>?\| `` with `_`. Pure Kotlin, covered by the JVM unit tests.
-- **[MetadataScreen.kt](app/src/main/java/com/example/minilauncher/MetadataScreen.kt)** and
-  **[GameScreen.kt](app/src/main/java/com/example/minilauncher/GameScreen.kt)** — the two
-  screens with nothing to focus: the download's numbers, and one game's box art beside its
-  details. Their A/START/B — the game screen's X and the metadata screen's Y — are taken in
-  `MainActivity.dispatchKeyEvent`, since no row is there to receive a key. The box art is decoded from disk inside the screen
-  (`produceState` on IO) so the screen swap does not wait on a file.
+- **[MetadataScreen.kt](app/src/main/java/com/example/minilauncher/MetadataScreen.kt)**,
+  **[GameScreen.kt](app/src/main/java/com/example/minilauncher/GameScreen.kt)** and
+  **[FilesScreen.kt](app/src/main/java/com/example/minilauncher/FilesScreen.kt)** — the
+  screens with nothing to focus: the download's numbers, one game's box art beside its
+  details (region and year on one line — the region read off the database name's tags,
+  `region()` in `LibretroDatabase.kt`, not a stored field — then genre, developer,
+  publisher), and the bulleted list of the files a game is made of (`gameFiles()` in
+  `DiscSets.kt`: the ROM, then a set's members and theirs, an m3u of cues of bins), which the
+  game screen's Y opens. Their A/START/B — the game screen's X and Y and the metadata
+  screen's Y — are taken in `MainActivity.dispatchKeyEvent`, since no row is there to
+  receive a key. The box art is decoded from disk inside the screen (`produceState` on IO)
+  so the screen swap does not wait on a file.
 - **[RomFolder.kt](app/src/main/java/com/example/minilauncher/RomFolder.kt)** — the one place
   SAF appears: the system folder picker answers with a `content://` tree URI, and nothing
   downstream can use one (the scan is `File.listFiles()`, RetroArch's `ROM` extra is a path),
@@ -229,11 +235,11 @@ One APK, a handful of loosely coupled pieces (doc §2):
   RetroArch's own auto-save, which `savestate_auto_save` in the generated config has it
   write on every exit, the overlay's Quit included, and `savestate_auto_load` has it read
   at content start on a resume launch only (doc §7.1, §8). A game whose file exists gets an
-  X hint at the footer's left end, on its list row and its screen, and X launches it with
-  `resume = true`. Which game is in front — the list's highlighted row
-  (`MenuEntry.onFocused`) or the open game screen — is `MainActivity.focusedGame`, and its
-  resumability is re-read in `onResume`, because the game just quit has a state its list
-  was built without.
+  X hint at the footer's left end of its list row, and X launches it with `resume = true`
+  from that row and from its screen. Which game is in front — the list's highlighted row
+  (`MenuEntry.onFocused`) or the open game screen, set by the screen setter so it survives
+  a trip to Files and back — is `MainActivity.focusedGame`, and its resumability is re-read
+  in `onResume`, because the game just quit has a state its list was built without.
 - **[AiServiceHttpServer.kt](app/src/main/java/com/example/minilauncher/AiServiceHttpServer.kt)**
   (trigger in) + **[NciClient.kt](app/src/main/java/com/example/minilauncher/NciClient.kt)**
   (commands out) — the two loopback channels to RetroArch.
@@ -348,13 +354,14 @@ for dispatch reasons instead:
   and is consumed everywhere else.
 - **START** has no fallback mapping either, so it reaches the focused row as itself: a row
   with a `MenuEntry.onStart` takes it from an `onPreviewKeyEvent` in `MenuRow`, on the down
-  like A. With nothing focused it does nothing, as stock. On the two screens without rows
-  (Metadata, Game) `dispatchKeyEvent` takes A, DPAD_CENTER and START itself — on *those
-  screens only*, so a list's DPAD_CENTER still reaches Compose.
+  like A. With nothing focused it does nothing, as stock. On the screens without rows
+  (Metadata, Game, Files) `dispatchKeyEvent` takes A, DPAD_CENTER and START itself — on
+  *those screens only*, so a list's DPAD_CENTER still reaches Compose.
 - **X** is START's twin: `MenuEntry.onX`, taken by the same preview handler in `MenuRow`
   (BUTTON_X's fallback is DEL, which only applies to a press nothing handled), and on the
   Game screen by `dispatchKeyEvent`. It resumes the game in front when it has a resume
-  state (`SaveStates.kt`), and does nothing otherwise.
+  state (`SaveStates.kt`), and does nothing otherwise. The list row carries the X hint; the
+  game screen keeps the shortcut but not the hint, its left hint being Y FILES.
 - **D-pad left/right** on an option row are consumed by the row itself to step through the
   option's values — otherwise the focus search would wander sideways out of the row. That
   one is a plain `onKeyEvent`, which is safe only because `clickable` passes left/right

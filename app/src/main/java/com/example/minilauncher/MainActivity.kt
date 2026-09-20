@@ -75,6 +75,12 @@ class MainActivity : AppCompatActivity() {
             override val parent: Screen,
         ) : Screen
 
+        /** The files a game is made of (FilesScreen.kt), opened from the game's screen. */
+        class Files(
+            val files: List<String>,
+            override val parent: Screen,
+        ) : Screen
+
         class Menu(
             val title: String,
             val entries: List<MenuEntry>,
@@ -118,8 +124,9 @@ class MainActivity : AppCompatActivity() {
     // screen is open - and whether it has a resume state, which is what puts
     // the X hint on either screen and what X acts on. Read off the file
     // system per game rather than per list, and again in onResume: the game
-    // just quit has a state its list was built without. Cleared with every
-    // screen swap, and set again by the row the new screen opens on.
+    // just quit has a state its list was built without. Set with every screen
+    // swap - to the game whose screen it lands on, or to nothing, for the row
+    // the new screen opens on to set again.
     //
     // Compared by identity, not by value: a row reports its focus lost while
     // the screen swap that disposes it is being composed, after the game
@@ -134,7 +141,7 @@ class MainActivity : AppCompatActivity() {
         get() = currentScreen.value
         set(value) {
             currentScreen.value = value
-            focusGame(null)
+            focusGame((value as? Screen.Game)?.let { FocusedGame(it.consoleId, it.romPath) })
             confirmingReset = false
         }
 
@@ -226,6 +233,7 @@ class MainActivity : AppCompatActivity() {
                             confirmingReset = confirmingReset,
                         )
                         is Screen.Game -> gameScreen(current)
+                        is Screen.Files -> FilesScreen(current.files)
                     }
                 }
             }
@@ -260,8 +268,8 @@ class MainActivity : AppCompatActivity() {
     // dispatch BackHandler listens on runs on the release; this runs before
     // ViewRootImpl routes BACK to that dispatcher, and catches BUTTON_B before
     // the fallback keymap turns it into BACK. A, START, X and Y are taken here
-    // only on the two screens with no row to focus (Metadata, Game); everywhere
-    // else they reach the focused row through Compose (MenuList.kt).
+    // only on the screens with no row to focus (Metadata, Game, Files);
+    // everywhere else they reach the focused row through Compose (MenuList.kt).
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         val current = screen
@@ -291,6 +299,7 @@ class MainActivity : AppCompatActivity() {
                         if (pressed) launchGame(current.consoleId, current.romPath)
                         return true
                     }
+                    is Screen.Files -> return true
                     else -> {}
                 }
             }
@@ -299,12 +308,18 @@ class MainActivity : AppCompatActivity() {
                     if (pressed) resumeFocusedGame()
                     return true
                 }
+                if (current is Screen.Files) return true
             }
             KeyEvent.KEYCODE_BUTTON_Y -> {
                 if (current === Screen.Metadata) {
                     if (pressed && !scraper.running) confirmingReset = true
                     return true
                 }
+                if (current is Screen.Game) {
+                    if (pressed) screen = Screen.Files(gameFiles(File(current.romPath)), parent = current)
+                    return true
+                }
+                if (current is Screen.Files) return true
             }
         }
         return super.dispatchKeyEvent(event)
@@ -571,7 +586,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun openGame(typeId: String, romPath: String) {
         screen = Screen.Game(typeId, romPath, parent = screen)
-        focusGame(FocusedGame(typeId, romPath))
     }
 
     private fun focusGame(game: FocusedGame?) {
@@ -602,13 +616,12 @@ class MainActivity : AppCompatActivity() {
             boxArt = metadata.boxArt(game.consoleId, rom).takeIf { entry != null },
             details = entry?.let {
                 listOfNotNull(
-                    it.year?.let { year -> null to year.toString() },
+                    listOfNotNull(it.region, it.year?.toString()).joinToString(" ").ifEmpty { null }?.let { null to it },
+                    it.genre?.let { genre -> null to genre },
                     it.developer?.let { developer -> "Developer" to developer },
                     it.publisher?.let { publisher -> "Publisher" to publisher },
-                    it.genre?.let { genre -> "Genre" to genre },
                 )
             }.orEmpty(),
-            resumable = focusedGameResumable,
         )
     }
 

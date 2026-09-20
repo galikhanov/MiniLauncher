@@ -89,6 +89,20 @@ class LibretroDatabaseTest {
     }
 
     @Test
+    fun regionIsTheTagMadeOfRegionNames() {
+        assertEquals("USA", region("Legend of Zelda, The - A Link to the Past (USA)"))
+        assertEquals("USA, Europe", region("Tetris (USA, Europe) (Rev 1)"))
+        assertEquals("World", region("Tetris (World)"))
+        assertEquals("Japan", region("Final Fantasy VII (Japan) (Disc 1) (En,Ja)"))
+        // A language list, a revision or a TOSEC year is not a region
+        assertNull(region("Game (En,Fr,De)"))
+        assertNull(region("Game (1988)(Publisher)"))
+        assertNull(region("Game"))
+        // Only the trailing groups count, so a bracket inside the title is not one
+        assertNull(region("Escape from (USA) Land"))
+    }
+
+    @Test
     fun thumbnailFileNameFollowsLibretroSubstitution() {
         assertEquals(
             "Mario _ Luigi - Superstar Saga (USA).png",

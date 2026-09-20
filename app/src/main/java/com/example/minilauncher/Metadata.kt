@@ -29,6 +29,9 @@ data class GameMetadata(
     val genre: String?,
 ) {
     val displayTitle: String get() = displayTitle(name)
+
+    /** From the name's tags rather than stored: the database name carries it, the way No-Intro writes it. */
+    val region: String? get() = region(name)
 }
 
 class MetadataStore {

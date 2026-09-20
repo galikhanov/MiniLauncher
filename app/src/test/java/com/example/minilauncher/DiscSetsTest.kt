@@ -52,6 +52,18 @@ class DiscSetsTest {
     }
 
     @Test
+    fun gameFilesWalksASetIntoItsMembersMembers() {
+        file("Game (USA).m3u", "Game (USA) (Disc 1).cue\nGame (USA) (Disc 2).cue\n")
+        file("Game (USA) (Disc 1).cue", "FILE \"Game (USA) (Disc 1).bin\" BINARY\n")
+        // Disc 2's cue is missing: listed as the playlist counts on it, with nothing under it
+        assertEquals(
+            listOf("Game (USA).m3u", "Game (USA) (Disc 1).cue", "Game (USA) (Disc 1).bin", "Game (USA) (Disc 2).cue"),
+            gameFiles(File(folder.root, "Game (USA).m3u"))
+        )
+        assertEquals(listOf("Game (USA).gba"), gameFiles(File(folder.root, "Game (USA).gba")))
+    }
+
+    @Test
     fun onlyPlaylistsAndCueSheetsAreSets() {
         assertTrue(isDiscSet(File("a.M3U")))
         assertTrue(isDiscSet(File("a.cue")))
