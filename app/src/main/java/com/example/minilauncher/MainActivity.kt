@@ -639,7 +639,6 @@ class MainActivity : AppCompatActivity() {
     // shared storage: a refused write is reported, not thrown.
     private fun writeRecommendedConfig() {
         val files = RecommendedConfig.files(packageManager, consoles.consoles)
-        if (files.isEmpty()) return
         try {
             RecommendedConfig.apply(packageManager, consoles.consoles)
         } catch (e: IOException) {

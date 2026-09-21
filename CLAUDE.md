@@ -105,22 +105,22 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `requiredConfig(menuButton, resume)` — the launcher's essential keys — as a block at the
   end of the config file on every launch, keeping everything RetroArch has saved into it and
   stripping earlier copies of those keys first (RetroArch takes the *first* occurrence of a
-  duplicate; doc §8) — `assertConfigKeys()`, which the recommended config goes through too —
-  then creates the folders those keys name. Built per launch rather than
+  duplicate; doc §8) — `assertConfigKeys()` — then creates the folders those keys name. Built per launch rather than
   once, because the menu button is an option and `savestate_auto_load` is set on a resume
   launch only. `RETROARCH_DIRS` is the part of it that places RetroArch's user directories —
   config, saves, states — under `LAUNCHER_DIR` by key; `start()` fires the intent at
   `RetroActivityFuture` with `DATADIR` only, no `SDCARD`, and whatever is not in that map
-  lands in RetroArch's private storage (doc §4.1). The BIOS folder (`system_directory`) is
-  deliberately not in it: BIOS files serve every frontend on the device, so the user points
-  RetroArch at them from its own directory settings and that saved value is left alone,
-  like the picture settings. It answers with the message to show when
+  lands in RetroArch's private storage (doc §4.1). It answers with the message to show when
   RetroArch could not be started, and null when it was.
 - **[ConsoleTypes.kt](app/src/main/java/com/example/minilauncher/ConsoleTypes.kt)** — the
   console catalogue: name, libretro cores and ROM extensions for the ~100 systems that have
   a RetroArch player. Transcribed from the [Daijishou platform
   definitions](https://github.com/TapiocaFox/Daijishou/tree/main/platforms); a type's `id`
-  is what a stored console is keyed by, so entries may change but ids must not. A `Core`
+  is what a stored console is keyed by, so entries may change but ids must not. A type's
+  first core is its **default** — what a newly added console starts on and the only core
+  the recommended config (`RecommendedConfig.kt`) has entries for — so the order is the
+  launcher's own choice (Nestopia for NES, Gambatte for GB/GBC, SwanStation for PSX), not
+  Daijishou's. A `Core`
   carries the three names RetroArch knows it by: `file` (the
   `<file>_libretro_android.so` id, and the half persisted in a console), `name` (`mGBA`
   against a file called `mgba`), which is the folder RetroArch saves a core's preset and
@@ -172,11 +172,15 @@ One APK, a handful of loosely coupled pieces (doc §2):
   the folder RetroArch keeps that core's own under — `<config>/<core name>/<core name>.cfg`,
   `.opt` and `.glslp`, the last a `#reference` to a preset under RetroArch's own
   `shaders_glsl` folder (doc §8.2). One plan (`writes()`) serves both `files()`, what the
-  confirmation lists, and `apply()`, so the two cannot disagree. Written on the press and
-  RetroArch's from then on — never re-asserted like the essentials are, so a value the user
-  changes and saves in RetroArch's menu stays changed until the step is taken again. Goes
-  through `RetroArchLaunch.assertConfigKeys()` for the same first-occurrence reason. The
-  tables are empty until the values are settled, and the confirmation says so.
+  confirmation lists, and `apply()`, so the two cannot disagree. A reset, not a merge: each
+  file is replaced whole, so the config RetroArch saved — the user's own settings — goes
+  with it, which the confirmation says. Written on the press and RetroArch's from then on —
+  never re-asserted like the essentials are, so a value the user changes and saves in
+  RetroArch's menu stays changed until the step is taken again. The `#reference` is an
+  absolute path into RetroArch's private data dir, which RetroArch follows from our file;
+  RetroArch rewrites the `.opt` as its full option list on core unload, our value kept
+  (both verified, doc §8.2). Only the added consoles' cores get files, so a console added
+  later needs the step taken again.
 - **[SetupScreens.kt](app/src/main/java/com/example/minilauncher/SetupScreens.kt)** —
   `CoresScreen`, `ShadersScreen` and `ConfigurationScreen`, one `InstructionScreen` shape
   behind them: `MenuScaffold`, the Files screen's `BulletList`, a caption line of text

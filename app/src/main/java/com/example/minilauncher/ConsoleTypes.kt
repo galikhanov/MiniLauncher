@@ -395,8 +395,8 @@ val CONSOLE_TYPES: List<ConsoleType> = listOf(
         listOf("SNK - Neo Geo Pocket Color")),
     ConsoleType("nes", "NES",
         listOf(
-            Core("fceumm", "FCEUmm", "Nintendo - NES / Famicom (FCEUmm)"),
             Core("nestopia", "Nestopia", "Nintendo - NES / Famicom (Nestopia)"),
+            Core("fceumm", "FCEUmm", "Nintendo - NES / Famicom (FCEUmm)"),
             Core("mesen", "Mesen", "Nintendo - NES / Famicom (Mesen)"),
             Core("quicknes", "QuickNES", "Nintendo - NES / Famicom (QuickNES)"),
             Core("bnes", "bnes", "Nintendo - NES / Famicom (bnes)"),
@@ -638,12 +638,12 @@ val CONSOLE_TYPES: List<ConsoleType> = listOf(
         listOf("Nintendo - Super Nintendo Entertainment System")),
     ConsoleType("psx", "Sony PlayStation",
         listOf(
+            Core("swanstation", "SwanStation", "Sony - PlayStation (SwanStation)"),
             Core("pcsx_rearmed", "PCSX-ReARMed", "Sony - PlayStation (PCSX ReARMed)"),
             Core("mednafen_psx_hw", "Beetle PSX HW", "Sony - PlayStation (Beetle PSX HW)"),
             Core("mednafen_psx", "Beetle PSX", "Sony - PlayStation (Beetle PSX)"),
             Core("duckstation", "DuckStation", "Sony - PlayStation (DuckStation)"),
             Core("goosestation", "goosestation"),
-            Core("swanstation", "SwanStation", "Sony - PlayStation (SwanStation)"),
         ),
         setOf("bin", "cbn", "ccd", "chd", "cue", "ecm", "exe", "img", "iso", "m3u", "mdf",
             "mds", "pbp", "psexe", "psf", "toc"),

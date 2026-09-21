@@ -11,12 +11,16 @@ import java.io.File
  * core's own under (doc §8.1), so RetroArch loads them exactly as it would its
  * own.
  *
- * Written on that press and RetroArch's from then on - unlike the launcher's
- * essential keys, which RetroArchLaunch re-asserts on every launch. A value the
- * user then changes in RetroArch's menu and saves stays changed; writing again
- * puts the recommended one back, which is what the confirmation warns of.
+ * A reset, not a merge: each file is replaced whole, so whatever RetroArch had
+ * saved into it - the user's own settings included - is gone, which is what
+ * the confirmation warns of. Written on that press and RetroArch's from then
+ * on, unlike the launcher's essential keys, which RetroArchLaunch re-asserts on
+ * every launch; a value the user then changes in RetroArch's menu and saves
+ * stays changed until the step is taken again.
  *
- * The tables are keyed by Core.file, the id a console stores.
+ * The tables are keyed by Core.file, the id a console stores, and hold entries
+ * for a system's default core only (the first of its ConsoleType's cores);
+ * another core the user picks is theirs to configure.
  */
 object RecommendedConfig {
 
@@ -25,16 +29,53 @@ object RecommendedConfig {
      * the launcher's essential keys belong here - the next launch would
      * overwrite them anyway.
      */
-    val CONFIG: Map<String, String> = emptyMap()
+    val CONFIG: Map<String, String> = mapOf(
+        "video_scale_integer" to "true",
+        "menu_swap_ok_cancel_buttons" to "false",
+        // RetroArch's main menu is reached from the overlay's Settings row
+        // alone, so the tabs that browse content are hidden; netplay's is an
+        // enum, 0 hidden
+        "content_show_explore" to "false",
+        "content_show_favorites" to "false",
+        "content_show_images" to "false",
+        "content_show_music" to "false",
+        "content_show_netplay" to "0",
+    )
+
+    /**
+     * Preemptive frames: RetroArch re-runs the last frame with the new input,
+     * cutting a frame of lag for the cost of emulating twice (the count is
+     * `run_ahead_frames`, 1 by default). Only for the 8- and 16-bit cores,
+     * which have that headroom on the target device.
+     */
+    private val LOW_LATENCY = mapOf(
+        "preemptive_frames_enable" to "true",
+    )
 
     /**
      * A core's config override, `<config>/<core name>/<core name>.cfg`, which
      * RetroArch loads over the main config whenever that core runs.
      */
-    val CORE_OVERRIDES: Map<String, Map<String, String>> = emptyMap()
+    val CORE_OVERRIDES: Map<String, Map<String, String>> = mapOf(
+        "nestopia" to LOW_LATENCY,
+        "snes9x" to LOW_LATENCY,
+        "mgba" to LOW_LATENCY,
+        "gambatte" to LOW_LATENCY,
+        "genesis_plus_gx" to LOW_LATENCY,
+    )
 
     /** A core's options, `<config>/<core name>/<core name>.opt`. */
-    val CORE_OPTIONS: Map<String, Map<String, String>> = emptyMap()
+    val CORE_OPTIONS: Map<String, Map<String, String>> = mapOf(
+        "mgba" to mapOf(
+            "mgba_color_correction" to "Auto",
+            "mgba_interframe_blending" to "lcd_ghosting",
+        ),
+        "gambatte" to mapOf(
+            "gambatte_gb_colorization" to "internal",
+            "gambatte_gb_internal_palette" to "GB - DMG",
+            "gambatte_mix_frames" to "lcd_ghosting",
+        ),
+    )
 
     /**
      * A core's shader preset, as a path under RetroArch's own `shaders_glsl`
@@ -42,9 +83,10 @@ object RecommendedConfig {
      * Shaders step points the user at. Written as `<core name>.glslp`, a
      * `#reference` to that preset (doc §8.1).
      */
-    val CORE_SHADERS: Map<String, String> = emptyMap()
-
-    private const val MARKER = "# MiniLauncher recommended"
+    val CORE_SHADERS: Map<String, String> = mapOf(
+        "mgba" to "handheld/lcd3x.glslp",
+        "gambatte" to "handheld/lcd3x.glslp",
+    )
 
     /** One file the step writes, and how. */
     private class Write(val file: File, val run: () -> Unit)
@@ -64,18 +106,18 @@ object RecommendedConfig {
         val writes = mutableListOf<Write>()
         if (CONFIG.isNotEmpty()) {
             val config = File(RetroArchLaunch.CONFIG_PATH)
-            writes += Write(config) { RetroArchLaunch.assertConfigKeys(config, CONFIG, MARKER) }
+            writes += Write(config) { writeKeys(config, CONFIG) }
         }
         for (console in consoles.distinctBy { it.retroarchPkg to it.core }) {
             val core = console.type?.core(console.core) ?: continue
             val dir = File(RetroArchLaunch.CONFIG_DIR, core.name)
             CORE_OVERRIDES[core.file]?.let { keys ->
                 val file = File(dir, "${core.name}.cfg")
-                writes += Write(file) { RetroArchLaunch.assertConfigKeys(file, keys, MARKER) }
+                writes += Write(file) { writeKeys(file, keys) }
             }
             CORE_OPTIONS[core.file]?.let { keys ->
                 val file = File(dir, "${core.name}.opt")
-                writes += Write(file) { RetroArchLaunch.assertConfigKeys(file, keys, MARKER) }
+                writes += Write(file) { writeKeys(file, keys) }
             }
             CORE_SHADERS[core.file]?.let { preset ->
                 // The shaders live in RetroArch's private storage, under the
@@ -90,5 +132,10 @@ object RecommendedConfig {
             }
         }
         return writes
+    }
+
+    private fun writeKeys(file: File, keys: Map<String, String>) {
+        file.parentFile?.mkdirs()
+        file.writeText(keys.map { "${it.key} = \"${it.value}\"" }.joinToString(separator = "\n", postfix = "\n"))
     }
 }

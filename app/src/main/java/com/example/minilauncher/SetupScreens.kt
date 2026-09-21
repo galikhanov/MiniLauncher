@@ -47,16 +47,15 @@ fun ShadersScreen() {
 
 /**
  * [files] are what A would write, as the Configuration step names them - paths
- * under the launcher's folder. Empty while the recommended tables are.
+ * under the launcher's folder.
  */
 @Composable
 fun ConfigurationScreen(files: List<String>) {
     InstructionScreen(
         title = "Configuration",
-        text = if (files.isEmpty()) "Nothing to write - no recommended settings yet."
-        else "Writes the recommended settings, replacing these files under MiniLauncher:",
+        text = "Resets RetroArch to the recommended settings, replacing these files under MiniLauncher:",
         items = files,
-        hints = if (files.isEmpty()) listOf("B" to "BACK") else listOf("B" to "CANCEL", "A" to "WRITE"),
+        hints = listOf("B" to "CANCEL", "A" to "WRITE"),
         textFirst = true,
     )
 }

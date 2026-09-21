@@ -138,20 +138,13 @@ launch like the rest of §8 — and the private-storage fallback is accepted for
 | `savefile_directory` | `<shared>/MiniLauncher/saves` | in-game saves (`.srm`) — not read by the launcher, but the user's progress must not live in private storage, where it is invisible and deleted with the app |
 | `savestate_directory` | `<shared>/MiniLauncher/states` | the overlay reads slot files by path (§7.1) |
 
-Not pinned — `system_directory` (below), playlists and history (unused), remaps and cheats
-(they still work; RetroArch reads its own private dir; the user just cannot see or back them
-up), cache, logs, thumbnails, screenshots. The slot preview does not need
+Not pinned — `system_directory` (BIOS: the user points RetroArch at their folder from
+Settings → Directory and saves the configuration; the strict cores — Beetle PSX, Beetle
+Saturn, DuckStation — refuse to start until then), playlists and history (unused), remaps
+and cheats (they still work; RetroArch reads its own private dir; the user just cannot see
+or back them up), cache, logs, thumbnails, screenshots. The slot preview does not need
 `screenshot_directory`: the picture of a state is written beside the state itself, in the
 pinned states folder (§7.1).
-
-**The BIOS folder is RetroArch's setting, not the launcher's.** BIOS files serve every
-frontend on the device, so the launcher does not name a folder for them, the same way it
-leaves picture settings to RetroArch's menu (§8). The default under this launch is the
-private-storage fallback — no BIOS is found there, and the cores that have an HLE
-replacement (mGBA, PCSX-ReARMed) run without one, the strict ones (Beetle PSX, Beetle
-Saturn, DuckStation) refuse to start — so the user sets Settings → Directory → System/BIOS
-once from a launcher-started RetroArch and saves the configuration: the key lands in our
-config, and since `writeConfig()` does not re-assert it, it stays.
 
 Two things learned on-device that the table depends on:
 
@@ -558,7 +551,7 @@ changes it in RetroArch's menu and saves with **Save Current Configuration**:
 | `input_ai_service` | `nul` | keyboard bind explicitly unbound |
 | `input_ai_service_btn` | the Menu Button option's keycode, `4` (Back) by default | the button that opens the overlay (§5) |
 | `input_overlay_enable` | `false` | the on-screen touch gamepad, which `config_overlay_enable_default()` turns **on** for any `RARCH_MOBILE` build. With `DATADIR` passed the overlay dir resolves (§4.1), so this key is the only thing keeping it off. Not `menu_show_overlays`, which only hides the Quick Menu's overlay submenu and draws nothing either way |
-| `rgui_config_directory`, `savefile_directory`, `savestate_directory` | `<shared-storage>/MiniLauncher/{config,saves,states}` | the user directories the launcher has a stake in, pinned instead of anchored through `SDCARD` (§4.1, `RETROARCH_DIRS`). Not `system_directory`: the BIOS folder is left to RetroArch's own directory settings (§4.1) |
+| `rgui_config_directory`, `savefile_directory`, `savestate_directory` | `<shared-storage>/MiniLauncher/{config,saves,states}` | the user directories the launcher has a stake in, pinned instead of anchored through `SDCARD` (§4.1, `RETROARCH_DIRS`). |
 | `sort_savestates_enable` | `true` | one subfolder per core: the slot file's path is `<states>/<core name>/<content name>.state<slot>`, and a state made by another core is not offered (§7.1) |
 | `sort_savestates_by_content_enable` | `false` | no further level for the content's folder — pinned so a config saved from RetroArch's menu cannot add one |
 | `savestate_thumbnail_enable` | `true` | RetroArch writes `<state file>.png` — the frame it was showing — beside every state it saves; the slot panel's preview (§7.1). Off by default on every build but x86-64 (`config.def.h`), and a config saved from RetroArch's menu carries its own copy of the key, which is why it is in the re-asserted block rather than left to the default |
@@ -632,25 +625,64 @@ Two details about the preset file itself, each of which cost a wrong conclusion 
   command. `SET_SHADER <path>` (§7.1) remains the only way to change a shader **mid-game**,
   and a bare `SET_SHADER` clears one.
 
-### 8.2 The recommended config: seeded once, RetroArch's from then on
+### 8.2 The recommended config: a reset, seeded once, RetroArch's from then on
 
 A second key set with a different life from §8's: `RecommendedConfig.kt`, written when the
 setup's Configuration step is confirmed and **never re-asserted**. The essentials of §8 are
 the launcher's and go back into the file on every launch; the recommended values are a
 starting point for the user's own, so a value changed in RetroArch's menu and saved stays
-changed until the step is taken again — which is what its confirmation, listing the files
-it replaces, is for. Both sets go through the same
-`RetroArchLaunch.assertConfigKeys()` — strip the key's existing lines, append the block —
-because the first-occurrence rule above applies to a seed exactly as to an essential: a
-plain append would lose to RetroArch's saved copy.
+changed until the step is taken again.
+
+The step is a **reset, not a merge**: every file it names is replaced whole — the launcher's
+`retroarch.cfg` becomes the recommended keys and nothing else (the essentials return on the
+next launch), and a core's files become the recommended entries alone. Whatever RetroArch's
+"Save Current Configuration" had put into the config — the user's picture settings, its
+directory settings, all 3,000-odd keys — is gone with it, which is what the confirmation,
+listing the files it replaces, is for: a user who wants their own configuration kept does
+not take the step. Merging the recommended keys over the saved file was the alternative and
+lost on clarity: "some of your settings" is a harder promise to read than "these files". The
+first-occurrence rule of §8 does not arise, since the written file has one line per key.
 
 Per core it writes what RetroArch's own menu would save into `<rgui_config_directory>/<core
 name>/` (§8.1): `<core name>.cfg`, the config override RetroArch loads over the main config
 whenever that core runs (`auto_overrides_enable`, on by default); `<core name>.opt`, the core
 options; and `<core name>.glslp`, a `#reference` to a preset under RetroArch's own
 `shaders_glsl` folder — the one the Shaders step fills (§4.4). A core absent from a
-table gets no file for it. The tables' contents are a separate decision from the mechanism
-and are filled in as they are settled.
+table gets no file for it, and only the added consoles' cores are written, so a console
+added afterwards needs the step taken again. The tables' contents are a separate decision
+from the mechanism and are filled in as they are settled.
+
+**Verified on the Retroid (RetroArch 1.22.2)**, each kind with a real game:
+
+- The `#reference` is an **absolute path into RetroArch's private data dir**
+  (`/data/user/0/com.retroarch.aarch64/shaders/shaders_glsl/handheld/lcd3x.glslp`,
+  from `PackageManager`'s `dataDir`), and RetroArch follows it from our file: the log
+  reads `[Shaders] Shader preset found at ".../config/mGBA/mGBA.glslp"` and links GLSL
+  programs rather than falling back to stock. That the file is ours, outside RetroArch's
+  tree, makes no difference; §8.1's finding was made with a preset inside it.
+- The `.cfg` override is read: with `preemptive_frames_enable = "true"` in
+  `Nestopia/Nestopia.cfg`, Quick Menu → Latency shows Run-Ahead as "Preemptive Frames
+  Mode", 1 frame (the count is `run_ahead_frames`, shared with run-ahead proper).
+- The main config's `content_show_*` keys take: the Playlists tab keeps History, Import
+  Content and Contentless Cores only. `content_show_netplay` is not a boolean but
+  `MENU_ADD_CONTENT_ENTRY_DISPLAY_*` — `0` hidden, `1` main tab, `2` playlists tab (its
+  default); the other four are booleans.
+- The `.opt` is read: Quick Menu → Core Options → Video shows Color Correction `Auto`
+  (mGBA's own default is `OFF`), Default Game Boy Palette `DMG Green` and Interframe
+  Blending `LCD Ghosting (Accurate)`; Gambatte's shows GB Colorization `Internal`,
+  Internal Palette `GB - DMG` and the same blending. `mgba_color_correction` and
+  `mgba_interframe_blending` exist only in libretro's fork of mGBA — the buildbot core —
+  not upstream's option table. **On core unload RetroArch rewrites the `.opt`** as its
+  full option list, sorted — every option the core declares, our value kept. So a core's
+  options file holds only the recommended lines until the core's first run; there is no
+  explicit "save core options" in RetroArch's menu, this rewrite is the save. The `.cfg`
+  override and `.glslp` are not rewritten (`config_save_on_exit` is off, and a preset is
+  only saved from the menu).
+- The Play Store build logs nothing to logcat, verbose or not. To read its log, set
+  `log_verbosity = "true"` and `log_to_file = "true"` **at their existing lines** (both are
+  in RetroArch's sorted block, so a copy appended at the end loses to them — the
+  first-occurrence rule again) and point `log_dir` at a folder under shared storage;
+  the file is `<log_dir>/retroarch.log`. Undo all three afterwards.
 
 ## 9. Rejected alternative — accessibility-service trigger ("Option B")
 
