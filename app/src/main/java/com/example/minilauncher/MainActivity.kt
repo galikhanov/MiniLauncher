@@ -87,6 +87,9 @@ class MainActivity : AppCompatActivity() {
         /** The Configuration step's confirmation (SetupScreens.kt): A writes, B leaves. */
         class Configuration(override val parent: Screen) : Screen
 
+        /** The Remove Console question (SetupScreens.kt), opened from the console's settings: A removes, B keeps. */
+        class RemoveConsole(val consoleId: String, override val parent: Screen) : Screen
+
         /** The metadata download (MetadataScreen.kt); its numbers are the scraper's. */
         object Metadata : Screen {
             override val parent: Screen get() = Options
@@ -268,6 +271,9 @@ class MainActivity : AppCompatActivity() {
                         is Screen.Configuration -> ConfigurationScreen(
                             RecommendedConfig.files(packageManager, consoles.consoles)
                         )
+                        is Screen.RemoveConsole -> RemoveConsoleScreen(
+                            name = consoles.find(current.consoleId)?.type?.name.orEmpty(),
+                        )
                         is Screen.ConsoleOptions -> OptionsScreen(
                             title = consoles.find(current.consoleId)?.type?.name.orEmpty(),
                             options = consoleEntries(current.consoleId),
@@ -317,8 +323,8 @@ class MainActivity : AppCompatActivity() {
     // dispatch BackHandler listens on runs on the release; this runs before
     // ViewRootImpl routes BACK to that dispatcher, and catches BUTTON_B before
     // the fallback keymap turns it into BACK. A, START, X and Y are taken here
-    // only on the screens with no row to focus (Metadata, Game, Files, the
-    // setup's Cores, Shaders and Configuration); everywhere else they reach
+    // only on the screens with no row to focus (Metadata, Game, Files, Remove
+    // Console, the setup's Cores, Shaders and Configuration); everywhere else they reach
     // the focused row through Compose (MenuList.kt).
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
@@ -355,6 +361,13 @@ class MainActivity : AppCompatActivity() {
                         if (pressed && event.keyCode != KeyEvent.KEYCODE_BUTTON_START) writeRecommendedConfig()
                         return true
                     }
+                    is Screen.RemoveConsole -> {
+                        if (pressed && event.keyCode != KeyEvent.KEYCODE_BUTTON_START) {
+                            consoles.remove(current.consoleId)
+                            screen = Screen.Home
+                        }
+                        return true
+                    }
                     else -> {}
                 }
             }
@@ -364,7 +377,7 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
                 if (current is Screen.Files || current is Screen.Cores || current is Screen.Shaders ||
-                    current is Screen.Configuration
+                    current is Screen.Configuration || current is Screen.RemoveConsole
                 ) {
                     return true
                 }
@@ -378,7 +391,9 @@ class MainActivity : AppCompatActivity() {
                     if (pressed) screen = Screen.Files(gameFiles(File(current.romPath)), parent = current)
                     return true
                 }
-                if (current is Screen.Files || current is Screen.Configuration) return true
+                if (current is Screen.Files || current is Screen.Configuration || current is Screen.RemoveConsole) {
+                    return true
+                }
                 if (current is Screen.Cores || current is Screen.Shaders) {
                     if (pressed) openRetroArch()
                     return true
@@ -434,7 +449,6 @@ class MainActivity : AppCompatActivity() {
                 system.homeApp && system.overlay && system.storage &&
                     consoles.consoles.isNotEmpty() && retroArchInstalled()
             },
-            MenuEntry("Check Status") { showStatus() },
         )
 
     // Every app a home screen would list, built when the screen opens like a
@@ -688,11 +702,8 @@ class MainActivity : AppCompatActivity() {
             ),
             OptionEntry(
                 label = "Remove Console",
-                description = "Drops ${type.name} from the home screen. ROM files are left alone.",
-                onSelect = {
-                    consoles.remove(consoleId)
-                    screen = Screen.Home
-                },
+                description = "Drops ${type.name} from the home screen, after asking. ROM files are left alone.",
+                onSelect = { screen = Screen.RemoveConsole(consoleId, parent = screen) },
             ),
         )
     }
@@ -827,38 +838,6 @@ class MainActivity : AppCompatActivity() {
 
     /** The folder RetroArch files this console's states under (SaveStates.kt); null for a core the catalogue lacks. */
     private fun coreName(console: Console): String? = console.type?.core(console.core)?.name
-
-    private fun showStatus() {
-        Toast.makeText(this, buildStatusText(), Toast.LENGTH_LONG).show()
-    }
-
-    private fun buildStatusText(): String {
-        val overlayOk = Settings.canDrawOverlays(this)
-        val configPath = RetroArchLaunch.CONFIG_PATH
-        val configExists = File(configPath).exists()
-
-        return buildString {
-            appendLine("Home app: ${if (isHomeApp()) "OK" else "NOT SET"}")
-            appendLine("Overlay permission: ${if (overlayOk) "OK" else "MISSING"}")
-            appendLine("Storage permission: ${if (hasStoragePermission()) "OK" else "MISSING"}")
-            appendLine("Config: $configPath -> ${if (configExists) "exists" else "MISSING (will create)"}")
-            if (consoles.consoles.isEmpty()) appendLine("Consoles: none added")
-            for (console in consoles.consoles) {
-                val type = console.type ?: continue
-                // Core lives in RetroArch's private storage - unreadable from
-                // other apps, so existence can't be checked here; RetroArch
-                // validates it
-                val corePath = RetroArchLaunch.dataDir(packageManager, console.retroarchPkg)
-                    ?.let { RetroArchLaunch.corePath(it, console) }
-                    ?: "RETROARCH NOT INSTALLED (${console.retroarchPkg})"
-                val folder = console.romsDir.ifEmpty { "no folder set" }
-                appendLine("${type.name}: ${console.games().size} games in $folder, $corePath")
-            }
-            appendLine()
-            val button = options.menuButton
-            appendLine("Trigger: AI Service hotkey, ${button.label} (button ${button.padButton}).")
-        }
-    }
 
     // [resume] starts the game where its last session ended (SaveStates.kt)
     // instead of from the beginning

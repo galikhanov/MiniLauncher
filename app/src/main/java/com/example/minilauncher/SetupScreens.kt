@@ -13,10 +13,12 @@ import androidx.compose.ui.unit.dp
  * The setup steps that are neither an options table nor a list (the Setup
  * screen and Permissions are tables; MainActivity builds their rows): the
  * core and shader instructions, and the confirmation the Configuration step
- * asks for before it writes. Each is the Files screen's kind - a title, a
- * bulleted list and a line of text, a hint bar - with nothing to focus; every
- * key is MainActivity.dispatchKeyEvent's. Y on the first two opens RetroArch's
- * own menu, where the installing happens (doc §4.4).
+ * asks for before it writes. The Remove Console confirmation shares their
+ * shape, so it lives here too. Each is the Files
+ * screen's kind - a title, a bulleted list and a line of text, a hint bar -
+ * with nothing to focus; every key is MainActivity.dispatchKeyEvent's. Y on
+ * the first two opens RetroArch's own menu, where the installing happens
+ * (doc §4.4).
  */
 
 private val OpenRetroArchHint = listOf("Y" to "RETROARCH")
@@ -57,6 +59,17 @@ fun ConfigurationScreen(files: List<String>) {
         items = files,
         hints = listOf("B" to "CANCEL", "A" to "WRITE"),
         textFirst = true,
+    )
+}
+
+/** The question A on a console's Remove Console row opens; [name] is the console's. */
+@Composable
+fun RemoveConsoleScreen(name: String) {
+    InstructionScreen(
+        title = "Remove Console",
+        text = "Remove $name from the home screen? Its ROM files are left alone.",
+        items = emptyList(),
+        hints = listOf("B" to "KEEP", "A" to "REMOVE"),
     )
 }
 
@@ -126,4 +139,10 @@ private fun ConfigurationScreenPreview() {
             "config/Snes9x/Snes9x.opt",
         ),
     )
+}
+
+@ScreenPreviews
+@Composable
+private fun RemoveConsoleScreenPreview() {
+    RemoveConsoleScreen(name = "Game Boy Advance")
 }

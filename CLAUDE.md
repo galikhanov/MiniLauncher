@@ -41,9 +41,9 @@ generated-config keys, restart it: `adb shell am force-stop com.retroarch.aarch6
 One APK, a handful of loosely coupled pieces (doc §2):
 
 - **[MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt)** —
-  launcher home screen (the added consoles, then Apps, a Setup row while a step the launcher
-  cannot work without is still to do — the three grants, a console, RetroArch installed —
-  and Check Status), a console's game list
+  launcher home screen (the added consoles, then Apps, and a Setup row while a step the
+  launcher cannot work without is still to do — the three grants, a console, RetroArch
+  installed), a console's game list
   (`Console.games()`: scanned from that console's own ROM folder, filtered by its
   extensions, each row titled from the metadata store where it has an entry), a game's own
   screen, the options screen, the console picker, a console's own settings and the metadata
@@ -69,7 +69,9 @@ One APK, a handful of loosely coupled pieces (doc §2):
   system. There is deliberately no separate add form to keep in step with
   the edit one, and no draft state anywhere — every row writes through to the store on the
   press. A system already on the home screen stays in the catalogue as a **disabled** row,
-  so the list keeps one stable order to scroll through however much has been added.
+  so the list keeps one stable order to scroll through however much has been added. The
+  form's Remove Console row opens a question screen (`Screen.RemoveConsole`) rather than
+  removing on the press; A there removes and lands on home, B keeps.
 
   **Setup** is the first-run wizard, and deliberately a checklist rather than a flow: one
   `OptionsScreen` (`setupEntries()`) whose rows are the steps — Permissions, RetroArch,
@@ -151,7 +153,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   shown as Universal/AArch32/AArch64 and kept in sync with the manifest's `<queries>`), the
   core, and `romsDir`, the folder its games are scanned from — empty until picked, since no
   folder is right by default, and empty is also what a console stored before the field
-  existed reads as. Picture settings (scaling, shaders, core options) are not the launcher's:
+  existed reads as. The list is kept in name order — sorted on load, inserted in place on
+  save — which is the order home lists it in. Picture settings (scaling, shaders, core options) are not the launcher's:
   the user sets them in RetroArch's own menu and RetroArch saves them into our config and
   beside it (doc §8, §8.1). Stored entries may still carry fields from settings the launcher
   no longer has; the reader ignores them.
@@ -182,10 +185,11 @@ One APK, a handful of loosely coupled pieces (doc §2):
   (both verified, doc §8.2). Only the added consoles' cores get files, so a console added
   later needs the step taken again.
 - **[SetupScreens.kt](app/src/main/java/com/example/minilauncher/SetupScreens.kt)** —
-  `CoresScreen`, `ShadersScreen` and `ConfigurationScreen`, one `InstructionScreen` shape
-  behind them: `MenuScaffold`, the Files screen's `BulletList`, a caption line of text
-  (under the list where the list is the point, above it where it introduces the list) and
-  a hint bar. Their keys are `MainActivity.dispatchKeyEvent`'s.
+  `CoresScreen`, `ShadersScreen`, `ConfigurationScreen` and, sharing their shape, the
+  `RemoveConsoleScreen` question — one `InstructionScreen` shape behind them:
+  `MenuScaffold`, the Files screen's `BulletList`, a caption line of text (under the list
+  where the list is the point, above it where it introduces the list) and a hint bar.
+  Their keys are `MainActivity.dispatchKeyEvent`'s.
 - **[Metadata.kt](app/src/main/java/com/example/minilauncher/Metadata.kt)** — what is known
   about a game beyond its file: `GameMetadata` (the libretro database name, year, developer,
   publisher, genre) and `MetadataStore`, which keeps it under
@@ -403,7 +407,7 @@ for dispatch reasons instead:
 - **START** has no fallback mapping either, so it reaches the focused row as itself: a row
   with a `MenuEntry.onStart` takes it from an `onPreviewKeyEvent` in `MenuRow`, on the down
   like A. With nothing focused it does nothing, as stock. On the screens without rows
-  (Metadata, Game, Files, the setup's Cores, Shaders and Configuration) `dispatchKeyEvent`
+  (Metadata, Game, Files, Remove Console, the setup's Cores, Shaders and Configuration) `dispatchKeyEvent`
   takes A, DPAD_CENTER and START itself — on *those screens only*, so a list's DPAD_CENTER
   still reaches Compose. Y is taken the same way there; on Cores and Shaders it opens
   RetroArch's menu.

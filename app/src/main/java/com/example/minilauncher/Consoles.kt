@@ -104,15 +104,20 @@ class ConsoleStore(context: Context) {
 
     private val prefs = context.getSharedPreferences(LAUNCHER_PREFS, Context.MODE_PRIVATE)
 
-    /** Added consoles, in the order they show on the home screen. */
-    val consoles = mutableStateListOf<Console>().apply { addAll(load()) }
+    /** Added consoles, by name - the order the home screen lists them in. */
+    val consoles = mutableStateListOf<Console>().apply { addAll(load().sortedBy(::sortKey)) }
 
     fun find(typeId: String): Console? = consoles.find { it.typeId == typeId }
 
     /** Adds a console, or replaces the one already registered for its type. */
     fun save(console: Console) {
         val existing = consoles.indexOfFirst { it.typeId == console.typeId }
-        if (existing >= 0) consoles[existing] = console else consoles.add(console)
+        if (existing >= 0) {
+            consoles[existing] = console
+        } else {
+            val after = consoles.indexOfFirst { sortKey(it) > sortKey(console) }
+            consoles.add(if (after < 0) consoles.size else after, console)
+        }
         persist()
     }
 
@@ -120,6 +125,8 @@ class ConsoleStore(context: Context) {
         consoles.removeAll { it.typeId == typeId }
         persist()
     }
+
+    private fun sortKey(console: Console) = console.type?.name.orEmpty().lowercase()
 
     private fun load(): List<Console> {
         val stored = prefs.getString(KEY_CONSOLES, null) ?: return emptyList()
