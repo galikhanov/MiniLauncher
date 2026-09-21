@@ -121,8 +121,9 @@ One APK, a handful of loosely coupled pieces (doc §2):
   is what a stored console is keyed by, so entries may change but ids must not. A type's
   first core is its **default** — what a newly added console starts on and the only core
   the recommended config (`RecommendedConfig.kt`) has entries for — so the order is the
-  launcher's own choice (Nestopia for NES, Gambatte for GB/GBC, SwanStation for PSX), not
-  Daijishou's. A `Core`
+  launcher's own choice, not Daijishou's: Nestopia for NES, Gambatte for GB/GBC, PCSX
+  ReARMed for PSX, and everywhere a core the Play Store build can install (its fixed list
+  of 99, doc §4.4) ahead of one it cannot. A `Core`
   carries the three names RetroArch knows it by: `file` (the
   `<file>_libretro_android.so` id, and the half persisted in a console), `name` (`mGBA`
   against a file called `mgba`), which is the folder RetroArch saves a core's preset and
@@ -232,10 +233,15 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `region()` in `LibretroDatabase.kt`, not a stored field — then genre, developer,
   publisher), and the bulleted list of the files a game is made of (`gameFiles()` in
   `DiscSets.kt`: the ROM, then a set's members and theirs, an m3u of cues of bins), which the
-  game screen's Y opens — its `BulletList` serves the setup's screens too. Their A/START/B — the game screen's X and Y and the metadata
-  screen's Y — are taken in `MainActivity.dispatchKeyEvent`, since no row is there to
-  receive a key. The box art is decoded from disk inside the screen (`produceState` on IO)
-  so the screen swap does not wait on a file.
+  game screen's Y opens — its `BulletList` and `ScrollingBody` serve the setup's screens
+  too. Their A/START/B — the game screen's X and Y and the metadata screen's Y — are taken
+  in `MainActivity.dispatchKeyEvent`, since no row is there to receive a key. D-pad up and
+  down on the list screens are the one exception: `ScrollingBody` is a focusable column
+  that takes the focus on show and scrolls a quarter of its height per press, so a file
+  list longer than the screen (the Configuration confirmation grows with the consoles)
+  can be read through, and the focus search never runs on those keys. The box art is
+  decoded from disk inside the screen (`produceState` on IO) so the screen swap does not
+  wait on a file.
 - **[RomFolder.kt](app/src/main/java/com/example/minilauncher/RomFolder.kt)** — the one place
   SAF appears: the system folder picker answers with a `content://` tree URI, and nothing
   downstream can use one (the scan is `File.listFiles()`, RetroArch's `ROM` extra is a path),

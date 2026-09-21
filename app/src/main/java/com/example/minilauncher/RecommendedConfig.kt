@@ -83,10 +83,25 @@ object RecommendedConfig {
      * Shaders step points the user at. Written as `<core name>.glslp`, a
      * `#reference` to that preset (doc §8.1).
      */
-    val CORE_SHADERS: Map<String, String> = mapOf(
-        "mgba" to "handheld/lcd3x.glslp",
-        "gambatte" to "handheld/lcd3x.glslp",
-    )
+    val CORE_SHADERS: Map<String, String> = buildMap {
+        // Home consoles and arcade boards of the CRT era, up to the 32/64-bit
+        // generation - the systems a CRT look is for. Genesis Plus GX also
+        // runs the Game Gear, which gets the CRT preset with the rest of its
+        // core: a preset is per core, and the Genesis is the core's main use.
+        for (core in listOf(
+            "stella", "atari800", "prosystem", "virtualjaguar", "opera", "same_cdi",
+            "freechaf", "freeintv", "o2em", "mamemess", "bluemsx", "uzem",
+            "nestopia", "fceumm", "snes9x", "mupen64plus_next_gles3",
+            "gearsystem", "genesis_plus_gx", "picodrive", "mednafen_saturn",
+            "mednafen_pce", "mednafen_supergrafx", "mednafen_pcfx", "pcsx_rearmed",
+            "fbneo", "mame2003_plus",
+        )) put(core, "crt/crtglow_lanczos.glslp")
+        // Handhelds with an LCD
+        for (core in listOf(
+            "gambatte", "mgba", "handy", "mednafen_ngp", "mednafen_wswan",
+            "pokemini", "potator", "sameduck",
+        )) put(core, "handheld/lcd3x.glslp")
+    }
 
     /** One file the step writes, and how. */
     private class Write(val file: File, val run: () -> Unit)

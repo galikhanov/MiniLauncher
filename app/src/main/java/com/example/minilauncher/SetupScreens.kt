@@ -1,10 +1,6 @@
 package com.example.minilauncher
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -16,9 +12,9 @@ import androidx.compose.ui.unit.dp
  * asks for before it writes. The Remove Console confirmation shares their
  * shape, so it lives here too. Each is the Files
  * screen's kind - a title, a bulleted list and a line of text, a hint bar -
- * with nothing to focus; every key is MainActivity.dispatchKeyEvent's. Y on
- * the first two opens RetroArch's own menu, where the installing happens
- * (doc §4.4).
+ * with no row to focus; the body scrolls on the D-pad (FilesScreen.kt) and
+ * every other key is MainActivity.dispatchKeyEvent's. Y on the first two
+ * opens RetroArch's own menu, where the installing happens (doc §4.4).
  */
 
 private val OpenRetroArchHint = listOf("Y" to "RETROARCH")
@@ -89,12 +85,7 @@ private fun InstructionScreen(
         title = title,
         footer = { HintBars(leading = leadingHints, trailing = hints) },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(MenuDimens.PillInsets),
-        ) {
+        ScrollingBody {
             // A section gap between the two, on whichever side the list is;
             // the bullets carry their own row gap
             val gap = if (items.isEmpty()) 0.dp else MenuDimens.SectionGap

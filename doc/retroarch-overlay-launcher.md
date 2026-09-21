@@ -243,6 +243,16 @@ announcement (*source-read, not on-device-verified*):
   `SplitInstallManager`, and `RetroActivityCommon.updateSymlinks()` symlinks each module's
   `.so` into `cores/`. Only RetroArch's own Online Updater → Core Downloader starts that;
   the buildbot downloader is compiled out of Play builds (`PLAY_STORE_BUILD`).
+  **Which cores exist is a fixed list in the APK**, not the buildbot's:
+  `RetroActivityCommon.getAvailableCores()` reads the string-array resource
+  `module_names_<abi>`, so `aapt2 dump resources base.apk | grep -A200 module_names_arm64_v8a`
+  on the installed APK is the whole menu. For 1.22.2 (2026-08-26) that is 99 cores. Absent
+  from it, and so from the Play build entirely: SwanStation and DuckStation (PlayStation is
+  PCSX ReARMed or Beetle PSX HW), every MAME build, Citra (Azahar is there), YabaSanshiro
+  (Beetle Saturn is there), melonDS (melonDS DS is there). The catalogue's default cores
+  (`ConsoleTypes.kt`) were checked against that list: every system that has a Play core
+  defaults to one; sixteen have none at all (MAME/MESS systems, Arduboy, Cannonball,
+  CHIP-8, PET, Plus/4, Game & Watch, Mega Duck, CD-i, RPG Maker, PS2, video, WASM-4).
 - **A core cannot be dropped in from outside.** `cores/` is private (§4.3), and a `.so` in
   shared storage cannot be `dlopen`ed from there anyway (`noexec` mount, SELinux).
   `com.retroarch.browser.debug.CoreSideloadActivity` — exported, in 1.22.2 — takes a
