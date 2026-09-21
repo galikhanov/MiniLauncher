@@ -24,6 +24,10 @@ object RetroArchLaunch {
     val CONFIG_PATH: String
         get() = "$LAUNCHER_DIR/retroarch.cfg"
 
+    /** RetroArch's menu-config directory: a folder per core for its overrides, options and preset (doc §8.1). */
+    val CONFIG_DIR: String
+        get() = "$LAUNCHER_DIR/config"
+
     // The RetroArch directories the launcher has a stake in, pinned in the
     // config by key rather than anchored through the SDCARD extra: the overlay
     // reads the states, the user has to reach the saves, and RetroArch's menu
@@ -34,13 +38,12 @@ object RetroArchLaunch {
     // points it elsewhere from RetroArch's own directory settings (doc §4.1).
     val RETROARCH_DIRS: Map<String, String>
         get() = mapOf(
-            "rgui_config_directory" to "$LAUNCHER_DIR/config",
+            "rgui_config_directory" to CONFIG_DIR,
             "savefile_directory" to "$LAUNCHER_DIR/saves",
             "savestate_directory" to SaveStates.DIR,
         )
 
-    // Heads the launcher's block at the end of the config. RetroArch drops it
-    // on save, which is fine - the keys are found by name, not by it.
+    // Heads the launcher's block at the end of the config
     private const val CONFIG_MARKER = "# MiniLauncher"
 
     // What the launcher needs from RetroArch and nothing else - the keys
@@ -93,30 +96,37 @@ object RetroArchLaunch {
 
     /**
      * Keeps what RetroArch saved into the config and re-asserts our keys under
-     * it, then creates the folders those keys name. Existing lines for the keys
-     * are dropped rather than merely appended over: on a duplicate key RetroArch
-     * takes the *first* occurrence, and its save writes every key it knows,
-     * sorted - so from the second launch on a plain append would sit below
-     * RetroArch's own copy and lose (doc §8).
+     * it, then creates the folders those keys name.
      */
     fun writeConfig(menuButton: MenuButton, resume: Boolean) {
-        val config = requiredConfig(menuButton, resume)
-        val file = File(CONFIG_PATH)
+        assertConfigKeys(File(CONFIG_PATH), requiredConfig(menuButton, resume), CONFIG_MARKER)
+        // RetroArch ignores a directory key whose folder does not exist yet
+        // and falls back to its default (verified on-device, 1.22.2)
+        RETROARCH_DIRS.values.forEach { File(it).mkdirs() }
+    }
+
+    /**
+     * Sets [keys] in a RetroArch config file, keeping every other line as it
+     * is. Existing lines for the keys are dropped rather than merely appended
+     * over: on a duplicate key RetroArch takes the *first* occurrence, and its
+     * save writes every key it knows, sorted - so a plain append would sit
+     * below RetroArch's own copy and lose (doc §8). The [marker] line heads
+     * the block for anyone reading the file; RetroArch drops it on save, and
+     * the keys are found by name, not by it.
+     */
+    fun assertConfigKeys(file: File, keys: Map<String, String>, marker: String) {
         file.parentFile?.mkdirs()
         val kept = if (file.exists()) {
             file.readLines().filterNot { line ->
-                line == CONFIG_MARKER || line.substringBefore('=').trim() in config
+                line == marker || line.substringBefore('=').trim() in keys
             }
         } else {
             emptyList()
         }
         file.writeText(
-            (kept + CONFIG_MARKER + config.map { "${it.key} = \"${it.value}\"" })
+            (kept + marker + keys.map { "${it.key} = \"${it.value}\"" })
                 .joinToString(separator = "\n", postfix = "\n")
         )
-        // RetroArch ignores a directory key whose folder does not exist yet
-        // and falls back to its default (verified on-device, 1.22.2)
-        RETROARCH_DIRS.values.forEach { File(it).mkdirs() }
     }
 
     /**
@@ -124,10 +134,10 @@ object RetroArchLaunch {
      * instead of assuming the primary-user path. Null if not installed, which
      * doubles as the "is RetroArch there" check.
      */
-    fun dataDir(packageManager: PackageManager, console: Console): String? =
+    fun dataDir(packageManager: PackageManager, retroarchPkg: String): String? =
         try {
             @Suppress("DEPRECATION")
-            packageManager.getApplicationInfo(console.retroarchPkg, 0).dataDir
+            packageManager.getApplicationInfo(retroarchPkg, 0).dataDir
         } catch (e: PackageManager.NameNotFoundException) {
             null
         }
@@ -141,7 +151,7 @@ object RetroArchLaunch {
     /** Starts RetroArch on [romPath]; the message to show the user when it cannot, null when it did. */
     fun start(context: Context, console: Console, romPath: String): String? {
         if (!File(romPath).exists()) return "ROM not found: $romPath"
-        val dataDir = dataDir(context.packageManager, console)
+        val dataDir = dataDir(context.packageManager, console.retroarchPkg)
             ?: return "RetroArch (${console.retroarchPkg}) is not installed"
         val intent = Intent(Intent.ACTION_MAIN).apply {
             component = ComponentName(

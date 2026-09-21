@@ -239,6 +239,38 @@ unreliable (the old session persisted). Recent `RetroActivityFuture` exits clean
 ROM/core differ — but a still-running RetroArch keeps its already-loaded config, so config
 changes need a full restart (`am force-stop` during development).
 
+### 4.4 Getting cores and shaders onto the device
+
+The launcher cannot install either, which is why the setup's Cores and Shaders steps
+(`SetupScreens.kt`) are instructions with a button that opens RetroArch's menu. What was established from RetroArch's Android sources and libretro's Play Store
+announcement (*source-read, not on-device-verified*):
+
+- **The Play Store builds ship no cores.** Every core, RetroArch Plus's 127 included, is a
+  Play Feature Delivery module fetched from Google on demand: `PlayCoreManager.java` drives
+  `SplitInstallManager`, and `RetroActivityCommon.updateSymlinks()` symlinks each module's
+  `.so` into `cores/`. Only RetroArch's own Online Updater → Core Downloader starts that;
+  the buildbot downloader is compiled out of Play builds (`PLAY_STORE_BUILD`).
+- **A core cannot be dropped in from outside.** `cores/` is private (§4.3), and a `.so` in
+  shared storage cannot be `dlopen`ed from there anyway (`noexec` mount, SELinux).
+  `com.retroarch.browser.debug.CoreSideloadActivity` — exported, in 1.22.2 — takes a
+  `LIBRETRO` path anywhere readable and copies it into `cores/`, then starts
+  `RetroActivityFuture` on it; the door to an automated install, unused because it runs a
+  buildbot core against a Play frontend and launches RetroArch per core.
+- **Installed cores become queryable after 1.22.2:** master (March 2026) adds an exported
+  `com.retroarch.QUERY_INSTALLED_CORES` broadcast receiver answering with the core file
+  names. When the supported version reaches it, the Cores list can report which of its rows
+  are done instead of listing them all.
+- **Shaders are an asset update, not a core.** `HAVE_UPDATE_ASSETS` is on in Play builds too,
+  so Online Updater → Update GLSL Shaders fetches the pack into `<DATADIR>/shaders/shaders_glsl`.
+  Whether the Play APK extracts a shader set of its own on first run is not established — the
+  directory is as unreadable as `cores/`. The installed 1.22.2 Plus APK was pulled and
+  listed: it bundles the whole `shaders_glsl` pack (619 presets) and the slang one, so on
+  this build the Shaders step is belt and braces. The recommended presets (§8.2) name that
+  folder either way.
+- **The entry point moves:** master (August 2026, "Remove the Java launcher") drops
+  `MainMenuActivity`. The setup opens RetroArch through `getLaunchIntentForPackage`, which
+  resolves whatever launcher activity the installed build declares.
+
 ---
 
 ## 5. Trigger — the AI Service hook
@@ -599,6 +631,26 @@ Two details about the preset file itself, each of which cost a wrong conclusion 
   (*verified*): the same file that works as an automatic preset does nothing when sent as a
   command. `SET_SHADER <path>` (§7.1) remains the only way to change a shader **mid-game**,
   and a bare `SET_SHADER` clears one.
+
+### 8.2 The recommended config: seeded once, RetroArch's from then on
+
+A second key set with a different life from §8's: `RecommendedConfig.kt`, written when the
+setup's Configuration step is confirmed and **never re-asserted**. The essentials of §8 are
+the launcher's and go back into the file on every launch; the recommended values are a
+starting point for the user's own, so a value changed in RetroArch's menu and saved stays
+changed until the step is taken again — which is what its confirmation, listing the files
+it replaces, is for. Both sets go through the same
+`RetroArchLaunch.assertConfigKeys()` — strip the key's existing lines, append the block —
+because the first-occurrence rule above applies to a seed exactly as to an essential: a
+plain append would lose to RetroArch's saved copy.
+
+Per core it writes what RetroArch's own menu would save into `<rgui_config_directory>/<core
+name>/` (§8.1): `<core name>.cfg`, the config override RetroArch loads over the main config
+whenever that core runs (`auto_overrides_enable`, on by default); `<core name>.opt`, the core
+options; and `<core name>.glslp`, a `#reference` to a preset under RetroArch's own
+`shaders_glsl` folder — the one the Shaders step fills (§4.4). A core absent from a
+table gets no file for it. The tables' contents are a separate decision from the mechanism
+and are filled in as they are settled.
 
 ## 9. Rejected alternative — accessibility-service trigger ("Option B")
 

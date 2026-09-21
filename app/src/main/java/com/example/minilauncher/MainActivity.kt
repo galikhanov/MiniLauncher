@@ -30,6 +30,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import java.io.File
+import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
 
@@ -57,11 +58,34 @@ class MainActivity : AppCompatActivity() {
             val position = MenuPosition()
         }
 
-        /** The console catalogue; its rows are built in consoleTypeEntries(). */
-        object ConsolePicker : Screen {
-            override val parent: Screen get() = Options
+        /** The console catalogue; its rows are built in consoleTypeEntries(). Opened from Options and from Setup. */
+        class ConsolePicker(override val parent: Screen) : Screen {
             val position = MenuPosition()
         }
+
+        /**
+         * The setup checklist; its rows are built in setupEntries(). Opened
+         * from home while a step the launcher cannot work without is still to
+         * do, and from Options at any time - one screen serves the first run
+         * and every later visit, and a step is skipped by not entering it.
+         */
+        class Setup(override val parent: Screen) : Screen {
+            val position = MenuPosition()
+        }
+
+        /** The setup's permission rows; built in permissionEntries(). */
+        class Permissions(override val parent: Screen) : Screen {
+            val position = MenuPosition()
+        }
+
+        /** The setup's core list (SetupScreens.kt). */
+        class Cores(override val parent: Screen) : Screen
+
+        /** The setup's shader instruction (SetupScreens.kt). */
+        class Shaders(override val parent: Screen) : Screen
+
+        /** The Configuration step's confirmation (SetupScreens.kt): A writes, B leaves. */
+        class Configuration(override val parent: Screen) : Screen
 
         /** The metadata download (MetadataScreen.kt); its numbers are the scraper's. */
         object Metadata : Screen {
@@ -156,13 +180,21 @@ class MainActivity : AppCompatActivity() {
     private val homeRolePicker =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
 
-    // The one-time setup steps still to do, each a home screen row until it is
-    // done. Snapshot state refreshed in onResume rather than read in
-    // composition: every one of them is granted on another activity, and
-    // nothing else would recompose the home screen on the way back.
-    private data class Setup(val homeApp: Boolean, val overlay: Boolean, val storage: Boolean)
+    // What the setup reads off the system: the three grants and which
+    // RetroArch builds are installed. Snapshot state refreshed in onResume
+    // rather than read in composition: every one of them changes on another
+    // activity (a settings screen, the store), and nothing else would
+    // recompose the screen on the way back.
+    private data class SystemState(
+        val homeApp: Boolean,
+        val overlay: Boolean,
+        val storage: Boolean,
+        val installedBuilds: Set<String>,
+    )
 
-    private var setup by mutableStateOf(Setup(homeApp = false, overlay = false, storage = false))
+    private var system by mutableStateOf(
+        SystemState(homeApp = false, overlay = false, storage = false, installedBuilds = emptySet())
+    )
 
     // Which console the open picker is for - the picker brings back a folder
     // and nothing else.
@@ -216,10 +248,25 @@ class MainActivity : AppCompatActivity() {
                             options = optionEntries(),
                             position = Screen.Options.position,
                         )
-                        Screen.ConsolePicker -> OptionsScreen(
+                        is Screen.ConsolePicker -> OptionsScreen(
                             title = "Add Console",
                             options = consoleTypeEntries(),
-                            position = Screen.ConsolePicker.position,
+                            position = current.position,
+                        )
+                        is Screen.Setup -> OptionsScreen(
+                            title = "Setup",
+                            options = setupEntries(current),
+                            position = current.position,
+                        )
+                        is Screen.Permissions -> OptionsScreen(
+                            title = "Permissions",
+                            options = permissionEntries(),
+                            position = current.position,
+                        )
+                        is Screen.Cores -> CoresScreen(requiredCores().map { it.displayName })
+                        is Screen.Shaders -> ShadersScreen()
+                        is Screen.Configuration -> ConfigurationScreen(
+                            RecommendedConfig.files(packageManager, consoles.consoles)
                         )
                         is Screen.ConsoleOptions -> OptionsScreen(
                             title = consoles.find(current.consoleId)?.type?.name.orEmpty(),
@@ -247,10 +294,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        setup = Setup(
+        system = SystemState(
             homeApp = isHomeApp(),
             overlay = Settings.canDrawOverlays(this),
             storage = hasStoragePermission(),
+            installedBuilds = ConsoleStore.RETROARCH_BUILDS.values
+                .filterTo(HashSet()) { RetroArchLaunch.dataDir(packageManager, it) != null },
         )
         refreshResumable()
     }
@@ -268,8 +317,9 @@ class MainActivity : AppCompatActivity() {
     // dispatch BackHandler listens on runs on the release; this runs before
     // ViewRootImpl routes BACK to that dispatcher, and catches BUTTON_B before
     // the fallback keymap turns it into BACK. A, START, X and Y are taken here
-    // only on the screens with no row to focus (Metadata, Game, Files);
-    // everywhere else they reach the focused row through Compose (MenuList.kt).
+    // only on the screens with no row to focus (Metadata, Game, Files, the
+    // setup's Cores, Shaders and Configuration); everywhere else they reach
+    // the focused row through Compose (MenuList.kt).
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         val current = screen
@@ -300,6 +350,11 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     is Screen.Files -> return true
+                    is Screen.Cores, is Screen.Shaders -> return true
+                    is Screen.Configuration -> {
+                        if (pressed && event.keyCode != KeyEvent.KEYCODE_BUTTON_START) writeRecommendedConfig()
+                        return true
+                    }
                     else -> {}
                 }
             }
@@ -308,7 +363,11 @@ class MainActivity : AppCompatActivity() {
                     if (pressed) resumeFocusedGame()
                     return true
                 }
-                if (current is Screen.Files) return true
+                if (current is Screen.Files || current is Screen.Cores || current is Screen.Shaders ||
+                    current is Screen.Configuration
+                ) {
+                    return true
+                }
             }
             KeyEvent.KEYCODE_BUTTON_Y -> {
                 if (current === Screen.Metadata) {
@@ -319,7 +378,11 @@ class MainActivity : AppCompatActivity() {
                     if (pressed) screen = Screen.Files(gameFiles(File(current.romPath)), parent = current)
                     return true
                 }
-                if (current is Screen.Files) return true
+                if (current is Screen.Files || current is Screen.Configuration) return true
+                if (current is Screen.Cores || current is Screen.Shaders) {
+                    if (pressed) openRetroArch()
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)
@@ -363,9 +426,14 @@ class MainActivity : AppCompatActivity() {
             console.type?.let { type -> MenuEntry(type.name) { openGameList(console) } }
         } + listOfNotNull(
             MenuEntry("Apps") { openApps() },
-            MenuEntry("Set As Home") { requestHomeRole() }.takeUnless { setup.homeApp },
-            MenuEntry("Grant Overlay Permission") { requestOverlayPermission() }.takeUnless { setup.overlay },
-            MenuEntry("Grant Storage Permission") { requestStoragePermission() }.takeUnless { setup.storage },
+            // Home carries the setup while the launcher cannot work without
+            // it; the optional steps (cores, shaders, recommended config) are
+            // the user's to take from the screen itself, so they never hold
+            // the row here
+            MenuEntry("Setup") { screen = Screen.Setup(parent = Screen.Home) }.takeUnless {
+                system.homeApp && system.overlay && system.storage &&
+                    consoles.consoles.isNotEmpty() && retroArchInstalled()
+            },
             MenuEntry("Check Status") { showStatus() },
         )
 
@@ -413,7 +481,12 @@ class MainActivity : AppCompatActivity() {
         OptionEntry(
             label = "Add Console",
             description = "Put another system on the home screen.",
-            onSelect = { screen = Screen.ConsolePicker },
+            onSelect = { screen = Screen.ConsolePicker(parent = Screen.Options) },
+        ),
+        OptionEntry(
+            label = "Setup RetroArch",
+            description = "Permissions, RetroArch, its cores and shaders, and the recommended configuration.",
+            onSelect = { screen = Screen.Setup(parent = Screen.Options) },
         ),
         OptionEntry(
             label = "Metadata",
@@ -444,9 +517,137 @@ class MainActivity : AppCompatActivity() {
                         romsDir = "",
                     )
                 )
-                screen = Screen.ConsoleOptions(type.id)
+                // B from the form lands back in the catalogue, on the row just
+                // added - now disabled, so the highlight falls to its neighbour
+                // (MenuPosition.target) - ready for the next system
+                screen = Screen.ConsoleOptions(type.id, parent = screen)
             },
         )
+    }
+
+    // Every value here is read off the system or the console store, so the
+    // screen needs no state of its own and reads the same on the first run and
+    // on any later visit. Adding consoles is Options' own row, not a step here:
+    // the same row twice would suggest two different things.
+    private fun setupEntries(setup: Screen.Setup): List<OptionEntry> {
+        val granted = listOf(system.homeApp, system.overlay, system.storage).count { it }
+        val cores = requiredCores()
+        val installed = retroArchInstalled()
+        return listOf(
+            OptionEntry(
+                label = "Permissions",
+                description = "Home app, overlay and storage access - what the launcher needs from Android.",
+                value = "$granted of 3",
+                onSelect = { screen = Screen.Permissions(parent = setup) },
+            ),
+            OptionEntry(
+                label = "RetroArch",
+                description = retroArchBuilds().joinToString(" and ") { ConsoleStore.retroarchStoreName(it) } +
+                    " from the Play Store, the build games are launched into. A opens its store page.",
+                value = if (installed) "Installed" else "Not installed",
+                onSelect = { openStore() },
+            ),
+            OptionEntry(
+                label = "Cores",
+                description = "The emulator cores the added consoles run on, to install from RetroArch's own menu.",
+                value = when (cores.size) {
+                    0 -> "None"
+                    1 -> "1 core"
+                    else -> "${cores.size} cores"
+                },
+                onSelect = { screen = Screen.Cores(parent = setup) },
+            ),
+            OptionEntry(
+                label = "Shaders",
+                description = "RetroArch's shader pack, to download from its own menu.",
+                onSelect = { screen = Screen.Shaders(parent = setup) },
+            ),
+            OptionEntry(
+                label = "Configuration",
+                description = "Writes recommended RetroArch configuration, core options and shaders.",
+                onSelect = { screen = Screen.Configuration(parent = setup) },
+            ),
+        )
+    }
+
+    // A granted row stays a live link to its settings screen: disabled is
+    // for what cannot be chosen (a system already in the catalogue), not for
+    // what is done
+    private fun permissionEntries(): List<OptionEntry> = listOf(
+        OptionEntry(
+            label = "Home App",
+            description = "Makes MiniLauncher the home app, so the home button and swipe land on it.",
+            value = if (system.homeApp) "Set" else "Not set",
+            onSelect = { requestHomeRole() },
+        ),
+        OptionEntry(
+            label = "Overlay",
+            description = "Lets the in-game menu draw over RetroArch.",
+            value = if (system.overlay) "Granted" else "Required",
+            onSelect = { requestOverlayPermission() },
+        ),
+        OptionEntry(
+            label = "Storage",
+            description = "All Files Access, to read the ROM folders and write RetroArch's config.",
+            value = if (system.storage) "Granted" else "Required",
+            onSelect = { requestStoragePermission() },
+        ),
+    )
+
+    // The builds the added consoles launch into - the default one while there
+    // are none
+    private fun retroArchBuilds(): List<String> =
+        consoles.consoles.map { it.retroarchPkg }.distinct()
+            .ifEmpty { listOf(ConsoleStore.DEFAULT_RETROARCH_PKG) }
+
+    private fun retroArchInstalled(): Boolean = retroArchBuilds().all { it in system.installedBuilds }
+
+    // One row per core, not per console: consoles sharing a core (the Sega
+    // systems on Genesis Plus GX) need it installed once
+    private fun requiredCores(): List<Core> =
+        consoles.consoles.mapNotNull { it.type?.core(it.core) }.distinctBy { it.file }
+
+    // The store page of the first build still to install, or of the first
+    // build once all are there - the row stays a link to the store either
+    // way. A build the store does not carry, or a device without the store,
+    // gets the browser.
+    private fun openStore() {
+        val builds = retroArchBuilds()
+        val pkg = builds.firstOrNull { it !in system.installedBuilds } ?: builds.first()
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")))
+        } catch (e: ActivityNotFoundException) {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg")))
+        }
+    }
+
+    // RetroArch's own menu, for the steps only it can do (cores, shaders).
+    // Its launcher activity rather than a named one, so a renamed entry point
+    // in a later RetroArch still resolves.
+    private fun openRetroArch() {
+        val pkg = retroArchBuilds().firstOrNull { it in system.installedBuilds }
+        val intent = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
+        if (intent == null) {
+            Toast.makeText(this, "Install RetroArch first", Toast.LENGTH_LONG).show()
+            return
+        }
+        startActivity(intent)
+    }
+
+    // Confirmed on the Configuration screen, which leaves once written. The
+    // step can be taken before storage access is, and the files live in
+    // shared storage: a refused write is reported, not thrown.
+    private fun writeRecommendedConfig() {
+        val files = RecommendedConfig.files(packageManager, consoles.consoles)
+        if (files.isEmpty()) return
+        try {
+            RecommendedConfig.apply(packageManager, consoles.consoles)
+        } catch (e: IOException) {
+            Toast.makeText(this, "Could not write the config: ${e.message}", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "Wrote ${files.size} file${if (files.size == 1) "" else "s"}", Toast.LENGTH_SHORT).show()
+        back()
     }
 
     private fun consoleEntries(consoleId: String): List<OptionEntry> {
@@ -648,7 +849,7 @@ class MainActivity : AppCompatActivity() {
                 // Core lives in RetroArch's private storage - unreadable from
                 // other apps, so existence can't be checked here; RetroArch
                 // validates it
-                val corePath = RetroArchLaunch.dataDir(packageManager, console)
+                val corePath = RetroArchLaunch.dataDir(packageManager, console.retroarchPkg)
                     ?.let { RetroArchLaunch.corePath(it, console) }
                     ?: "RETROARCH NOT INSTALLED (${console.retroarchPkg})"
                 val folder = console.romsDir.ifEmpty { "no folder set" }

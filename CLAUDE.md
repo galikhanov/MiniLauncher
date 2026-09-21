@@ -41,9 +41,9 @@ generated-config keys, restart it: `adb shell am force-stop com.retroarch.aarch6
 One APK, a handful of loosely coupled pieces (doc §2):
 
 - **[MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt)** —
-  launcher home screen (the added consoles, then Apps, the setup rows — Set As Home and the
-  two permission grants, each shown only while it is still to do, re-checked in `onResume`
-  since all three are granted on another activity — and Check Status), a console's game list
+  launcher home screen (the added consoles, then Apps, a Setup row while a step the launcher
+  cannot work without is still to do — the three grants, a console, RetroArch installed —
+  and Check Status), a console's game list
   (`Console.games()`: scanned from that console's own ROM folder, filtered by its
   extensions, each row titled from the metadata store where it has an entry), a game's own
   screen, the options screen, the console picker, a console's own settings and the metadata
@@ -65,13 +65,34 @@ One APK, a handful of loosely coupled pieces (doc §2):
 
   Adding a console *is* picking one: Options → Add Console opens the catalogue, and choosing
   a system saves it with the default build and core and drops straight into the same settings
-  screen SELECT opens later. There is deliberately no separate add form to keep in step with
+  screen SELECT opens later, with the catalogue as its parent so B goes back for the next
+  system. There is deliberately no separate add form to keep in step with
   the edit one, and no draft state anywhere — every row writes through to the store on the
   press. A system already on the home screen stays in the catalogue as a **disabled** row,
   so the list keeps one stable order to scroll through however much has been added.
 
+  **Setup** is the first-run wizard, and deliberately a checklist rather than a flow: one
+  `OptionsScreen` (`setupEntries()`) whose rows are the steps — Permissions, RetroArch,
+  Cores, Shaders, Configuration — with the state as the value where there is one (`2 of 3`,
+  `Installed`, `3 cores`). A step is skipped by not entering it, and the same screen serves
+  the first run and every later visit (home's Setup row, and Options → Setup RetroArch at any time),
+  so nothing records where a user got to: every value is derived, from the system (the
+  grants and the installed RetroArch builds — `SystemState`, re-read in `onResume` since
+  each changes on another activity) or the console store. Adding consoles is Options' own
+  row and deliberately not a step, so the same row is never on two screens. Every row stays
+  a live link to its step whatever its value says — a granted permission row still opens its
+  settings screen, the RetroArch row always opens the build's store page, `Installed` or
+  not; a disabled row means "cannot be chosen" (a system already in the catalogue), never
+  "already done". Permissions is a second `OptionsScreen` with the three grants and their
+  state; Cores, Shaders and Configuration are Files-style screens (`SetupScreens.kt`): a
+  bulleted list and a line of text, nothing to focus — the added consoles' cores by their
+  display names with the instruction under them, one per core; the shader instruction alone;
+  and the confirmation naming the files a write would replace, where A writes them
+  (`RecommendedConfig.kt`) and leaves. Y on the first two opens RetroArch's own menu through
+  its launcher intent. The launcher cannot install cores or shaders itself (doc §4.4).
+
   The activity is also a **home app**: its intent filter carries `HOME`, so the home button
-  and the home swipe land on it once the user makes it the default — Set As Home asks
+  and the home swipe land on it once the user makes it the default — the setup's Home App row asks
   through `RoleManager`'s dialog (the default-apps settings screen below Android 10);
   nothing an app does for itself can take the role. `launchMode="singleTask"` makes a home
   press reach the running instance as `onNewIntent`, which resets to `Screen.Home` the way
@@ -84,7 +105,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `requiredConfig(menuButton, resume)` — the launcher's essential keys — as a block at the
   end of the config file on every launch, keeping everything RetroArch has saved into it and
   stripping earlier copies of those keys first (RetroArch takes the *first* occurrence of a
-  duplicate; doc §8), then creates the folders those keys name. Built per launch rather than
+  duplicate; doc §8) — `assertConfigKeys()`, which the recommended config goes through too —
+  then creates the folders those keys name. Built per launch rather than
   once, because the menu button is an option and `savestate_auto_load` is set on a resume
   launch only. `RETROARCH_DIRS` is the part of it that places RetroArch's user directories —
   config, saves, states — under `LAUNCHER_DIR` by key; `start()` fires the intent at
@@ -99,12 +121,15 @@ One APK, a handful of loosely coupled pieces (doc §2):
   a RetroArch player. Transcribed from the [Daijishou platform
   definitions](https://github.com/TapiocaFox/Daijishou/tree/main/platforms); a type's `id`
   is what a stored console is keyed by, so entries may change but ids must not. A `Core`
-  carries both names RetroArch knows it by: `file` (the
-  `<file>_libretro_android.so` id, and the half persisted in a console) and `name` (`mGBA`
+  carries the three names RetroArch knows it by: `file` (the
+  `<file>_libretro_android.so` id, and the half persisted in a console), `name` (`mGBA`
   against a file called `mgba`), which is the folder RetroArch saves a core's preset and
   options in (doc §8.1), and the folder it files save states under — which is how the
-  overlay finds a slot's file (`SaveStates.kt`). The names come from a second source —
-  `corename` in `assets/info/<file>_libretro.info` inside RetroArch's own APK. A type's
+  overlay finds a slot's file (`SaveStates.kt`) — and `displayName` (`Nintendo - Game Boy
+  Advance (mGBA)`), the row RetroArch's Core Downloader lists it as, which is what the
+  setup's core list shows. The names come from a second source —
+  `corename` and `display_name` in `assets/info/<file>_libretro.info` inside RetroArch's
+  own APK, the same files as [libretro-core-info](https://github.com/libretro/libretro-core-info). A type's
   `libretroNames`
   are the `LIBRETRO:<name>` entries of the definition's `scraperSourceList` — the system as
   libretro-database and the thumbnail server name it, several where a system's games are
@@ -136,11 +161,27 @@ One APK, a handful of loosely coupled pieces (doc §2):
   before, and two presses inside one frame would both step from the same value.
 - **[Options.kt](app/src/main/java/com/example/minilauncher/Options.kt)** — the launcher's
   own settings, as opposed to one console's: the values behind the global options screen.
-  So far one, `MenuButton` — which gamepad button opens the in-game menu (Back, L2, R2, L3,
+  `MenuButton` — which gamepad button opens the in-game menu (Back, L2, R2, L3,
   R3), written into the generated config as `input_ai_service_btn`. The ids it carries are
   Android keycodes, because that is how RetroArch's Android joypad driver names buttons
   (doc §5). Same shape as `ConsoleStore`, and both stores read the one prefs file named by
   `LAUNCHER_PREFS`.
+- **[RecommendedConfig.kt](app/src/main/java/com/example/minilauncher/RecommendedConfig.kt)** —
+  the setup's Configuration step: tables of keys for the launcher's config and, per core
+  (keyed by `Core.file`), a config override, core options and a shader preset, written into
+  the folder RetroArch keeps that core's own under — `<config>/<core name>/<core name>.cfg`,
+  `.opt` and `.glslp`, the last a `#reference` to a preset under RetroArch's own
+  `shaders_glsl` folder (doc §8.2). One plan (`writes()`) serves both `files()`, what the
+  confirmation lists, and `apply()`, so the two cannot disagree. Written on the press and
+  RetroArch's from then on — never re-asserted like the essentials are, so a value the user
+  changes and saves in RetroArch's menu stays changed until the step is taken again. Goes
+  through `RetroArchLaunch.assertConfigKeys()` for the same first-occurrence reason. The
+  tables are empty until the values are settled, and the confirmation says so.
+- **[SetupScreens.kt](app/src/main/java/com/example/minilauncher/SetupScreens.kt)** —
+  `CoresScreen`, `ShadersScreen` and `ConfigurationScreen`, one `InstructionScreen` shape
+  behind them: `MenuScaffold`, the Files screen's `BulletList`, a caption line of text
+  (under the list where the list is the point, above it where it introduces the list) and
+  a hint bar. Their keys are `MainActivity.dispatchKeyEvent`'s.
 - **[Metadata.kt](app/src/main/java/com/example/minilauncher/Metadata.kt)** — what is known
   about a game beyond its file: `GameMetadata` (the libretro database name, year, developer,
   publisher, genre) and `MetadataStore`, which keeps it under
@@ -183,7 +224,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `region()` in `LibretroDatabase.kt`, not a stored field — then genre, developer,
   publisher), and the bulleted list of the files a game is made of (`gameFiles()` in
   `DiscSets.kt`: the ROM, then a set's members and theirs, an m3u of cues of bins), which the
-  game screen's Y opens. Their A/START/B — the game screen's X and Y and the metadata
+  game screen's Y opens — its `BulletList` serves the setup's screens too. Their A/START/B — the game screen's X and Y and the metadata
   screen's Y — are taken in `MainActivity.dispatchKeyEvent`, since no row is there to
   receive a key. The box art is decoded from disk inside the screen (`produceState` on IO)
   so the screen swap does not wait on a file.
@@ -358,8 +399,10 @@ for dispatch reasons instead:
 - **START** has no fallback mapping either, so it reaches the focused row as itself: a row
   with a `MenuEntry.onStart` takes it from an `onPreviewKeyEvent` in `MenuRow`, on the down
   like A. With nothing focused it does nothing, as stock. On the screens without rows
-  (Metadata, Game, Files) `dispatchKeyEvent` takes A, DPAD_CENTER and START itself — on
-  *those screens only*, so a list's DPAD_CENTER still reaches Compose.
+  (Metadata, Game, Files, the setup's Cores, Shaders and Configuration) `dispatchKeyEvent`
+  takes A, DPAD_CENTER and START itself — on *those screens only*, so a list's DPAD_CENTER
+  still reaches Compose. Y is taken the same way there; on Cores and Shaders it opens
+  RetroArch's menu.
 - **X** is START's twin: `MenuEntry.onX`, taken by the same preview handler in `MenuRow`
   (BUTTON_X's fallback is DEL, which only applies to a press nothing handled), and on the
   Game screen by `dispatchKeyEvent`. It resumes the game in front when it has a resume

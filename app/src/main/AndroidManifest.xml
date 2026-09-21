@@ -42,7 +42,7 @@
 
         <!-- A home app: HOME is what the home button and the home swipe
              resolve to once the user picks this launcher as the default (the
-             home screen's Set As Home row). singleTask, so that press reaches
+             setup's Home App row). singleTask, so that press reaches
              the running instance as onNewIntent instead of stacking a second
              one; the other three attributes are what stock launchers set -
              not in Recents, no saved state to restore, and resumed before the

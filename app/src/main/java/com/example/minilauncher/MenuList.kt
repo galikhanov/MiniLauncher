@@ -86,7 +86,7 @@ class MenuPosition {
      * The row the highlight should start on: the remembered one, or the nearest
      * [enabled] row after it (then before it) when that one has since been
      * disabled or dropped - the catalogue disables a system's row once it is
-     * added, and the home screen loses its setup rows as they are done.
+     * added, and the home screen loses its Setup row once the setup is done.
      */
     fun target(count: Int, enabled: (Int) -> Boolean = { true }): Int {
         if (count == 0) return 0

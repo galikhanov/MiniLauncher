@@ -191,6 +191,7 @@ private fun OptionRow(
             OptionValue(
                 option.value,
                 scrolling = focused,
+                enabled = option.enabled,
                 modifier = Modifier
                     .weight(1f)
                     .padding(MenuDimens.PillInsets),
@@ -211,7 +212,7 @@ private class ValueOverflow {
  * column stops. Both edges fade over whatever is still hidden that way.
  */
 @Composable
-private fun OptionValue(text: String, scrolling: Boolean, modifier: Modifier = Modifier) {
+private fun OptionValue(text: String, scrolling: Boolean, enabled: Boolean, modifier: Modifier = Modifier) {
     // Plain field rather than snapshot state: it is written from a measure
     // block, where a snapshot write would invalidate the layout that produced
     // it. Both readers run after that measure - the effect below once its wait
@@ -239,7 +240,7 @@ private fun OptionValue(text: String, scrolling: Boolean, modifier: Modifier = M
     }
     MenuText(
         text,
-        color = MenuColors.Content,
+        color = if (enabled) MenuColors.Content else MenuColors.ContentDisabled,
         modifier = modifier
             // Offscreen whatever the text measures, unlike MenuText's own fade:
             // the mask comes and goes with the scroll, and an options screen

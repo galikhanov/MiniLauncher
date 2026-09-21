@@ -192,7 +192,7 @@ private fun HomeScreenPreview() {
         entries = listOf(
             MenuEntry("Game Boy Advance") {},
             MenuEntry("Sega Genesis") {},
-            MenuEntry("Grant Overlay Permission") {},
+            MenuEntry("Setup") {},
             MenuEntry("Check Status") {},
         ),
         hints = listOf("A" to "OPEN"),

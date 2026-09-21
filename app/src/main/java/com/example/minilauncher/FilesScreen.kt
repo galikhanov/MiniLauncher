@@ -13,7 +13,8 @@ import androidx.compose.ui.Modifier
  * The files a game is made of, as the game screen's Y opens it: a bulleted
  * list of full file names - one line for a cartridge, the playlist and every
  * disc behind it for a multi-disc game (DiscSets.kt). Nothing on it is
- * focusable; B leaves, taken by MainActivity.dispatchKeyEvent.
+ * focusable; B leaves, taken by MainActivity.dispatchKeyEvent. Its BulletList
+ * is the setup's too (SetupScreens.kt).
  */
 
 @Composable
@@ -28,14 +29,20 @@ fun FilesScreen(files: List<String>) {
                 .verticalScroll(rememberScrollState())
                 .padding(MenuDimens.PillInsets),
         ) {
-            for (file in files) {
-                // The bullet is its own text so a wrapped name hangs under its
-                // own first line rather than under the bullet
-                Row(modifier = Modifier.padding(bottom = MenuDimens.RowGap)) {
-                    MenuText("• ", color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
-                    MenuText(file, color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
-                }
-            }
+            BulletList(files)
+        }
+    }
+}
+
+/** A bulleted list of plain lines - file names, core titles - in a rowless screen's body. */
+@Composable
+fun BulletList(items: List<String>) {
+    for (item in items) {
+        // The bullet is its own text so a wrapped name hangs under its own
+        // first line rather than under the bullet
+        Row(modifier = Modifier.padding(bottom = MenuDimens.RowGap)) {
+            MenuText("• ", color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
+            MenuText(item, color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
         }
     }
 }

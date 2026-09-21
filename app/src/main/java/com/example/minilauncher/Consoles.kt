@@ -85,9 +85,21 @@ class ConsoleStore(context: Context) {
         // verified against (doc §1) and the one the target device runs
         const val DEFAULT_RETROARCH_PKG = "com.retroarch.aarch64"
 
+        // What the Play Store lists each build as - the name to look for
+        // there (the setup's Install RetroArch step). The 32-bit build is
+        // not on the store at all; it comes from retroarch.com.
+        private val RETROARCH_STORE_NAMES = mapOf(
+            "com.retroarch" to "RetroArch",
+            "com.retroarch.ra32" to "RetroArch (32-bit)",
+            "com.retroarch.aarch64" to "RetroArch Plus",
+        )
+
         /** ABI label of a build - what the form's RetroArch row displays. */
         fun retroarchAbi(pkg: String): String =
             RETROARCH_BUILDS.entries.first { it.value == pkg }.key
+
+        /** A build as the Play Store names it. */
+        fun retroarchStoreName(pkg: String): String = RETROARCH_STORE_NAMES.getValue(pkg)
     }
 
     private val prefs = context.getSharedPreferences(LAUNCHER_PREFS, Context.MODE_PRIVATE)
