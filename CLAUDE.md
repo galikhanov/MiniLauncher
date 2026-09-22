@@ -173,10 +173,13 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `LAUNCHER_PREFS`.
 - **[RecommendedConfig.kt](app/src/main/java/com/example/minilauncher/RecommendedConfig.kt)** —
   the setup's Configuration step: tables of keys for the launcher's config and, per core
-  (keyed by `Core.file`), a config override, core options and a shader preset, written into
-  the folder RetroArch keeps that core's own under — `<config>/<core name>/<core name>.cfg`,
-  `.opt` and `.glslp`, the last a `#reference` to a preset under RetroArch's own
-  `shaders_glsl` folder (doc §8.2). One plan (`writes()`) serves both `files()`, what the
+  (keyed by `Core.file`), core options and a shader preset, written into the folder
+  RetroArch keeps that core's own under — `<config>/<core name>/<core name>.opt` and
+  `.glslp`, the last a `#reference` to a preset under RetroArch's own `shaders_glsl`
+  folder (doc §8.2). The per-core config override (`<core name>.cfg`) RetroArch reads
+  from that same folder is deliberately not written: a setting worth recommending goes in
+  the launcher's own config, and one the user wants for a single core is theirs to save
+  from RetroArch's menu. One plan (`writes()`) serves both `files()`, what the
   confirmation lists, and `apply()`, so the two cannot disagree. A reset, not a merge: each
   file is replaced whole, so the config RetroArch saved — the user's own settings — goes
   with it, which the confirmation says. Written on the press and RetroArch's from then on —

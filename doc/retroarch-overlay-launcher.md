@@ -654,13 +654,19 @@ lost on clarity: "some of your settings" is a harder promise to read than "these
 first-occurrence rule of §8 does not arise, since the written file has one line per key.
 
 Per core it writes what RetroArch's own menu would save into `<rgui_config_directory>/<core
-name>/` (§8.1): `<core name>.cfg`, the config override RetroArch loads over the main config
-whenever that core runs (`auto_overrides_enable`, on by default); `<core name>.opt`, the core
-options; and `<core name>.glslp`, a `#reference` to a preset under RetroArch's own
-`shaders_glsl` folder — the one the Shaders step fills (§4.4). A core absent from a
-table gets no file for it, and only the added consoles' cores are written, so a console
-added afterwards needs the step taken again. The tables' contents are a separate decision
-from the mechanism and are filled in as they are settled.
+name>/` (§8.1): `<core name>.opt`, the core options, and `<core name>.glslp`, a `#reference`
+to a preset under RetroArch's own `shaders_glsl` folder — the one the Shaders step fills
+(§4.4). A core absent from a table gets no file for it, and only the added consoles' cores
+are written, so a console added afterwards needs the step taken again.
+
+**No per-core config override.** RetroArch also reads `<core name>.cfg` from that folder
+over the main config whenever that core runs (`auto_overrides_enable`, on by default), and
+the step once wrote one — `preemptive_frames_enable` for the 8- and 16-bit cores, verified
+to take (Quick Menu → Latency showed Run-Ahead as "Preemptive Frames Mode", 1 frame). It
+writes none now: a value worth recommending at all belongs in the launcher's config, where
+it is one table rather than a per-core one, and a value wanted for a single core is the
+user's to save from RetroArch's menu. The mechanism stays available in RetroArch either
+way; what is gone is the launcher having an opinion about it.
 
 **Verified on the Retroid (RetroArch 1.22.2)**, each kind with a real game:
 
@@ -670,9 +676,6 @@ from the mechanism and are filled in as they are settled.
   reads `[Shaders] Shader preset found at ".../config/mGBA/mGBA.glslp"` and links GLSL
   programs rather than falling back to stock. That the file is ours, outside RetroArch's
   tree, makes no difference; §8.1's finding was made with a preset inside it.
-- The `.cfg` override is read: with `preemptive_frames_enable = "true"` in
-  `Nestopia/Nestopia.cfg`, Quick Menu → Latency shows Run-Ahead as "Preemptive Frames
-  Mode", 1 frame (the count is `run_ahead_frames`, shared with run-ahead proper).
 - The main config's `content_show_*` keys take: the Playlists tab keeps History, Import
   Content and Contentless Cores only. `content_show_netplay` is not a boolean but
   `MENU_ADD_CONTENT_ENTRY_DISPLAY_*` — `0` hidden, `1` main tab, `2` playlists tab (its
@@ -685,9 +688,8 @@ from the mechanism and are filled in as they are settled.
   not upstream's option table. **On core unload RetroArch rewrites the `.opt`** as its
   full option list, sorted — every option the core declares, our value kept. So a core's
   options file holds only the recommended lines until the core's first run; there is no
-  explicit "save core options" in RetroArch's menu, this rewrite is the save. The `.cfg`
-  override and `.glslp` are not rewritten (`config_save_on_exit` is off, and a preset is
-  only saved from the menu).
+  explicit "save core options" in RetroArch's menu, this rewrite is the save. The `.glslp`
+  is not rewritten (a preset is only saved from the menu).
 - The Play Store build logs nothing to logcat, verbose or not. To read its log, set
   `log_verbosity = "true"` and `log_to_file = "true"` **at their existing lines** (both are
   in RetroArch's sorted block, so a copy appended at the end loses to them — the

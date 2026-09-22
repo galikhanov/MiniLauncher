@@ -6,10 +6,11 @@ import java.io.File
 /*
  * The recommended RetroArch setup, written by the Setup screen's Configuration
  * step once the user has confirmed it (MainActivity.kt): keys for the
- * launcher's config, and for each added console's core an override, core
- * options and a shader preset - each a file in the folder RetroArch keeps that
- * core's own under (doc §8.1), so RetroArch loads them exactly as it would its
- * own.
+ * launcher's config, and for each added console's core its options and a
+ * shader preset - each a file in the folder RetroArch keeps that core's own
+ * under (doc §8.1), so RetroArch loads them exactly as it would its own. The
+ * per-core config override RetroArch would also read from that folder is
+ * deliberately not among them (doc §8.2).
  *
  * A reset, not a merge: each file is replaced whole, so whatever RetroArch had
  * saved into it - the user's own settings included - is gone, which is what
@@ -40,28 +41,6 @@ object RecommendedConfig {
         "content_show_images" to "false",
         "content_show_music" to "false",
         "content_show_netplay" to "0",
-    )
-
-    /**
-     * Preemptive frames: RetroArch re-runs the last frame with the new input,
-     * cutting a frame of lag for the cost of emulating twice (the count is
-     * `run_ahead_frames`, 1 by default). Only for the 8- and 16-bit cores,
-     * which have that headroom on the target device.
-     */
-    private val LOW_LATENCY = mapOf(
-        "preemptive_frames_enable" to "true",
-    )
-
-    /**
-     * A core's config override, `<config>/<core name>/<core name>.cfg`, which
-     * RetroArch loads over the main config whenever that core runs.
-     */
-    val CORE_OVERRIDES: Map<String, Map<String, String>> = mapOf(
-        "nestopia" to LOW_LATENCY,
-        "snes9x" to LOW_LATENCY,
-        "mgba" to LOW_LATENCY,
-        "gambatte" to LOW_LATENCY,
-        "genesis_plus_gx" to LOW_LATENCY,
     )
 
     /** A core's options, `<config>/<core name>/<core name>.opt`. */
@@ -129,10 +108,6 @@ object RecommendedConfig {
         for (console in consoles.distinctBy { it.core }) {
             val core = console.coreEntry ?: continue
             val dir = File(RetroArchLaunch.CONFIG_DIR, core.name)
-            CORE_OVERRIDES[core.file]?.let { keys ->
-                val file = File(dir, "${core.name}.cfg")
-                writes += Write(file) { writeKeys(file, keys) }
-            }
             CORE_OPTIONS[core.file]?.let { keys ->
                 val file = File(dir, "${core.name}.opt")
                 writes += Write(file) { writeKeys(file, keys) }
