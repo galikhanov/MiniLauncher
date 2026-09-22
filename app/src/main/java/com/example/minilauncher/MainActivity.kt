@@ -1,5 +1,6 @@
 package com.example.minilauncher
 
+import android.Manifest
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -32,6 +33,25 @@ import androidx.lifecycle.lifecycleScope
 import java.io.File
 import java.io.IOException
 
+private const val STATE_PICKING_ROMS_DIR_FOR = "picking_roms_dir_for"
+
+// The keys a screen without rows takes for itself (Screen.rowless); B and
+// SELECT are every screen's and are taken before these.
+private val ROWLESS_KEYS = setOf(
+    KeyEvent.KEYCODE_BUTTON_A,
+    KeyEvent.KEYCODE_DPAD_CENTER,
+    KeyEvent.KEYCODE_BUTTON_START,
+    KeyEvent.KEYCODE_BUTTON_X,
+    KeyEvent.KEYCODE_BUTTON_Y,
+)
+
+// What All Files Access is below Android 11 (manifest); write is what the
+// config and the metadata store need beside the ROM scan's read.
+private val LEGACY_STORAGE_PERMISSIONS = arrayOf(
+    Manifest.permission.READ_EXTERNAL_STORAGE,
+    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+)
+
 class MainActivity : AppCompatActivity() {
 
     private val consoles by lazy { ConsoleStore(this) }
@@ -48,6 +68,14 @@ class MainActivity : AppCompatActivity() {
         /** Where B leaves to; null is the home screen. */
         val parent: Screen? get() = null
 
+        /**
+         * Whether the screen has no focusable row. Its A/START/X/Y then reach
+         * nobody through Compose, so dispatchKeyEvent takes them for it and
+         * rowlessAction() says what each one does - one place per screen
+         * rather than one branch per key.
+         */
+        val rowless: Boolean get() = false
+
         /** The console list; its rows are built in homeEntries(). */
         object Home : Screen {
             val position = MenuPosition()
@@ -58,7 +86,7 @@ class MainActivity : AppCompatActivity() {
             val position = MenuPosition()
         }
 
-        /** The console catalogue; its rows are built in consoleTypeEntries(). Opened from Options and from Setup. */
+        /** The console catalogue; its rows are built in consoleTypeEntries(). Opened from Options. */
         class ConsolePicker(override val parent: Screen) : Screen {
             val position = MenuPosition()
         }
@@ -79,20 +107,29 @@ class MainActivity : AppCompatActivity() {
         }
 
         /** The setup's core list (SetupScreens.kt). */
-        class Cores(override val parent: Screen) : Screen
+        class Cores(override val parent: Screen) : Screen {
+            override val rowless = true
+        }
 
         /** The setup's shader instruction (SetupScreens.kt). */
-        class Shaders(override val parent: Screen) : Screen
+        class Shaders(override val parent: Screen) : Screen {
+            override val rowless = true
+        }
 
         /** The Configuration step's confirmation (SetupScreens.kt): A writes, B leaves. */
-        class Configuration(override val parent: Screen) : Screen
+        class Configuration(override val parent: Screen) : Screen {
+            override val rowless = true
+        }
 
         /** The Remove Console question (SetupScreens.kt), opened from the console's settings: A removes, B keeps. */
-        class RemoveConsole(val consoleId: String, override val parent: Screen) : Screen
+        class RemoveConsole(val consoleId: String, override val parent: Screen) : Screen {
+            override val rowless = true
+        }
 
         /** The metadata download (MetadataScreen.kt); its numbers are the scraper's. */
         object Metadata : Screen {
             override val parent: Screen get() = Options
+            override val rowless = true
         }
 
         /** One game's details (GameScreen.kt), opened from its console's game list. */
@@ -100,13 +137,17 @@ class MainActivity : AppCompatActivity() {
             val consoleId: String,
             val romPath: String,
             override val parent: Screen,
-        ) : Screen
+        ) : Screen {
+            override val rowless = true
+        }
 
         /** The files a game is made of (FilesScreen.kt), opened from the game's screen. */
         class Files(
             val files: List<String>,
             override val parent: Screen,
-        ) : Screen
+        ) : Screen {
+            override val rowless = true
+        }
 
         class Menu(
             val title: String,
@@ -183,6 +224,12 @@ class MainActivity : AppCompatActivity() {
     private val homeRolePicker =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
 
+    // Below Android 11 only: the runtime dialog for the legacy storage pair.
+    // Like the two settings screens, the answer is re-read in onResume rather
+    // than taken from the result.
+    private val legacyStoragePermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+
     // What the setup reads off the system: the three grants and which
     // RetroArch builds are installed. Snapshot state refreshed in onResume
     // rather than read in composition: every one of them changes on another
@@ -200,7 +247,8 @@ class MainActivity : AppCompatActivity() {
     )
 
     // Which console the open picker is for - the picker brings back a folder
-    // and nothing else.
+    // and nothing else. Saved with the instance state: the picker is another
+    // app's activity, and the launcher behind it can be killed while it is up.
     private var pickingRomsDirFor: String? = null
 
     // Held from a launch until the overlay service has come up (launchGame)
@@ -208,6 +256,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pickingRomsDirFor = savedInstanceState?.getString(STATE_PICKING_ROMS_DIR_FOR)
         // Fullscreen like a launcher: draw behind the system bars and hide
         // them; a swipe from the edge reveals them transiently
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -293,6 +342,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_PICKING_ROMS_DIR_FOR, pickingRomsDirFor)
+    }
+
     override fun onDestroy() {
         unbindOverlay()
         super.onDestroy()
@@ -323,9 +377,10 @@ class MainActivity : AppCompatActivity() {
     // dispatch BackHandler listens on runs on the release; this runs before
     // ViewRootImpl routes BACK to that dispatcher, and catches BUTTON_B before
     // the fallback keymap turns it into BACK. A, START, X and Y are taken here
-    // only on the screens with no row to focus (Metadata, Game, Files, Remove
-    // Console, the setup's Cores, Shaders and Configuration); everywhere else they reach
-    // the focused row through Compose (MenuList.kt).
+    // on the screens with no row to focus (Screen.rowless) and consumed there
+    // whether or not that screen gives the key a meaning, so the fallback
+    // keymap never turns an unhandled one into something else; everywhere else
+    // they reach the focused row through Compose (MenuList.kt).
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
         val current = screen
@@ -338,69 +393,59 @@ class MainActivity : AppCompatActivity() {
                 if (pressed) back()
                 return true // on home this only consumes, so the activity never finishes
             }
-            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_START -> {
-                when (current) {
-                    Screen.Metadata -> {
-                        if (pressed && event.keyCode != KeyEvent.KEYCODE_BUTTON_START) {
-                            if (confirmingReset) {
-                                confirmingReset = false
-                                scraper.reset(consoles.consoles)
-                            } else {
-                                scraper.start(consoles.consoles)
-                            }
-                        }
-                        return true
-                    }
-                    is Screen.Game -> {
-                        if (pressed) launchGame(current.consoleId, current.romPath)
-                        return true
-                    }
-                    is Screen.Files -> return true
-                    is Screen.Cores, is Screen.Shaders -> return true
-                    is Screen.Configuration -> {
-                        if (pressed && event.keyCode != KeyEvent.KEYCODE_BUTTON_START) writeRecommendedConfig()
-                        return true
-                    }
-                    is Screen.RemoveConsole -> {
-                        if (pressed && event.keyCode != KeyEvent.KEYCODE_BUTTON_START) {
-                            consoles.remove(current.consoleId)
-                            screen = Screen.Home
-                        }
-                        return true
-                    }
-                    else -> {}
-                }
-            }
-            KeyEvent.KEYCODE_BUTTON_X -> {
-                if (current is Screen.Game) {
-                    if (pressed) resumeFocusedGame()
-                    return true
-                }
-                if (current is Screen.Files || current is Screen.Cores || current is Screen.Shaders ||
-                    current is Screen.Configuration || current is Screen.RemoveConsole
-                ) {
-                    return true
-                }
-            }
-            KeyEvent.KEYCODE_BUTTON_Y -> {
-                if (current === Screen.Metadata) {
-                    if (pressed && !scraper.running) confirmingReset = true
-                    return true
-                }
-                if (current is Screen.Game) {
-                    if (pressed) screen = Screen.Files(gameFiles(File(current.romPath)), parent = current)
-                    return true
-                }
-                if (current is Screen.Files || current is Screen.Configuration || current is Screen.RemoveConsole) {
-                    return true
-                }
-                if (current is Screen.Cores || current is Screen.Shaders) {
-                    if (pressed) openRetroArch()
-                    return true
-                }
+            in ROWLESS_KEYS -> {
+                if (!current.rowless) return super.dispatchKeyEvent(event)
+                if (pressed) rowlessAction(current, event.keyCode)?.invoke()
+                return true
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * What a key does on a screen with no row to focus; null for one the
+     * screen only swallows. A and DPAD_CENTER are the same press (the fallback
+     * keymap), and START joins them only where the screen makes it a second
+     * way in - never on a question, where it would confirm by accident.
+     */
+    private fun rowlessAction(current: Screen, keyCode: Int): (() -> Unit)? {
+        val activate = keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+        return when (current) {
+            Screen.Metadata -> when {
+                activate -> {
+                    {
+                        if (confirmingReset) {
+                            confirmingReset = false
+                            scraper.reset(consoles.consoles)
+                        } else {
+                            scraper.start(consoles.consoles)
+                        }
+                    }
+                }
+                keyCode == KeyEvent.KEYCODE_BUTTON_Y -> {
+                    { if (!scraper.running) confirmingReset = true }
+                }
+                else -> null
+            }
+            is Screen.Game -> when {
+                activate || keyCode == KeyEvent.KEYCODE_BUTTON_START ->
+                    { { launchGame(current.consoleId, current.romPath) } }
+                keyCode == KeyEvent.KEYCODE_BUTTON_X -> { { resumeFocusedGame() } }
+                keyCode == KeyEvent.KEYCODE_BUTTON_Y ->
+                    { { screen = Screen.Files(gameFiles(File(current.romPath)), parent = current) } }
+                else -> null
+            }
+            is Screen.Configuration -> if (activate) ({ writeRecommendedConfig() }) else null
+            is Screen.RemoveConsole -> if (activate) {
+                {
+                    consoles.remove(current.consoleId)
+                    screen = Screen.Home
+                }
+            } else null
+            is Screen.Cores, is Screen.Shaders ->
+                if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) ({ openRetroArch() }) else null
+            else -> null
+        }
     }
 
     private fun back() {
@@ -506,7 +551,9 @@ class MainActivity : AppCompatActivity() {
             label = "Metadata",
             description = "Download titles, years and box art for every game, from libretro's database.",
             onSelect = {
-                scraper.refreshStats(consoles.consoles)
+                // The numbers land a moment after the screen does: counting
+                // them reads every ROM folder
+                scraper.refreshStatsAsync(consoles.consoles)
                 screen = Screen.Metadata
             },
         ),
@@ -619,7 +666,7 @@ class MainActivity : AppCompatActivity() {
     // One row per core, not per console: consoles sharing a core (the Sega
     // systems on Genesis Plus GX) need it installed once
     private fun requiredCores(): List<Core> =
-        consoles.consoles.mapNotNull { it.type?.core(it.core) }.distinctBy { it.file }
+        consoles.consoles.mapNotNull { it.coreEntry }.distinctBy { it.file }
 
     // The store page of the first build still to install, or of the first
     // build once all are there - the row stays a link to the store either
@@ -837,7 +884,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** The folder RetroArch files this console's states under (SaveStates.kt); null for a core the catalogue lacks. */
-    private fun coreName(console: Console): String? = console.type?.core(console.core)?.name
+    private fun coreName(console: Console): String? = console.coreEntry?.name
 
     // [resume] starts the game where its last session ended (SaveStates.kt)
     // instead of from the beginning
@@ -849,7 +896,15 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        RetroArchLaunch.writeConfig(options.menuButton, resume)
+        // The config lives in shared storage, so a revoked grant or a full
+        // volume is a refused write, not a bug: reported like the setup's
+        // Configuration step reports it rather than thrown on a key press
+        try {
+            RetroArchLaunch.writeConfig(options.menuButton, resume)
+        } catch (e: IOException) {
+            Toast.makeText(this, "Could not write the config: ${e.message}", Toast.LENGTH_LONG).show()
+            return
+        }
 
         // The overlay window and the trigger server go up in the service's
         // onCreate, so a connection to it is the signal that RetroArch may
@@ -914,7 +969,13 @@ class MainActivity : AppCompatActivity() {
     // All Files Access, which is what reading arbitrary ROM folders (and
     // writing the config) takes on stock Android 11+ - the target handheld's
     // firmware happens not to enforce it, but nothing else does (doc §8).
+    // Below 11 the same reach is the legacy pair, asked for with the runtime
+    // dialog instead (manifest).
     private fun requestStoragePermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            legacyStoragePermissions.launch(LEGACY_STORAGE_PERMISSIONS)
+            return
+        }
         // Not a runtime permission dialog: this one is granted on a settings
         // screen. Builds without the per-app screen get the list of every app
         // that asks for it.
@@ -930,8 +991,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Below Android 11 the legacy storage model applies and the scan needs no
-    // grant of its own.
     private fun hasStoragePermission(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            LEGACY_STORAGE_PERMISSIONS.all {
+                checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+            }
+        }
 }

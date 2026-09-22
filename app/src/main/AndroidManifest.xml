@@ -16,6 +16,18 @@
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 
+    <!-- Below Android 11 there is no All Files Access: the same reads and
+         writes are the legacy pair, which is a runtime grant (the storage row
+         asks for it with a dialog rather than a settings screen) and needs
+         requestLegacyExternalStorage on Android 10 to opt out of scoped
+         storage. -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
     <!-- Android 11+ package visibility: needed for getApplicationInfo() on
          RetroArch to resolve its data dir (explicit-intent launch is exempt).
          Keep in sync with ConsoleStore.RETROARCH_BUILDS -->
@@ -37,6 +49,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
+        android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.MiniLauncher">
 
@@ -44,17 +57,18 @@
              resolve to once the user picks this launcher as the default (the
              setup's Home App row). singleTask, so that press reaches
              the running instance as onNewIntent instead of stacking a second
-             one; the other three attributes are what stock launchers set -
-             not in Recents, no saved state to restore, and resumed before the
-             app being left has finished pausing so the switch is not seen
-             waiting on it. LAUNCHER stays so the app is still openable from
-             any other home app. -->
+             one; the other two are what stock launchers set - not in Recents,
+             and resumed before the app being left has finished pausing so the
+             switch is not seen waiting on it. No stateNotNeeded, unlike a
+             stock launcher: the folder picker's result comes back through the
+             saved state (MainActivity.pickingRomsDirFor), which the system is
+             free to discard once an activity says it needs none. LAUNCHER
+             stays so the app is still openable from any other home app. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
-            android:stateNotNeeded="true"
             android:resumeWhilePausing="true"
             android:theme="@style/Theme.MiniLauncher">
             <intent-filter>

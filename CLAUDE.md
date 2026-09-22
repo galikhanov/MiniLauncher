@@ -61,7 +61,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   that list's settings replaces the form's `parent` with a freshly scanned one — which is why
   `Screen.ConsoleOptions.parent` is the one `var` among the screens. Reaching those folders at
   all is what the home screen's storage row is for: All Files Access, requested rather than
-  assumed (doc §8).
+  assumed (doc §8) — and below Android 11, where there is no such grant, the legacy
+  read/write pair through the runtime dialog instead.
 
   Adding a console *is* picking one: Options → Add Console opens the catalogue, and choosing
   a system saves it with the default build and core and drops straight into the same settings
@@ -184,7 +185,9 @@ One APK, a handful of loosely coupled pieces (doc §2):
   absolute path into RetroArch's private data dir, which RetroArch follows from our file;
   RetroArch rewrites the `.opt` as its full option list on core unload, our value kept
   (both verified, doc §8.2). Only the added consoles' cores get files, so a console added
-  later needs the step taken again.
+  later needs the step taken again — one set of files per *core*, since that is what every
+  one of them is named after, so two consoles on one core, on one RetroArch build or two,
+  are written once (the preset then names the build of the first console using that core).
 - **[SetupScreens.kt](app/src/main/java/com/example/minilauncher/SetupScreens.kt)** —
   `CoresScreen`, `ShadersScreen`, `ConfigurationScreen` and, sharing their shape, the
   `RemoveConsoleScreen` question — one `InstructionScreen` shape behind them:
@@ -330,7 +333,11 @@ is made by the row, not the list, because a lazy row exists only once the list h
 — a request from the list's own effect would throw. It lands a frame after the swap, so the
 row paints itself highlighted from the first frame. `MenuPosition.target()` is what makes a
 remembered row that has since been disabled (a system just added, in the catalogue) or
-dropped (a done setup row, on home) fall to the nearest enabled one.
+dropped (a done setup row, on home) fall to the nearest enabled one. The request is made
+once per showing, not once per composition of that row: `MenuPosition.focusLanded` is set
+by the first row to report the highlight and armed again by `target()`, since a lazy list
+composes the opening row afresh every time it scrolls back into view — the prefetcher a row
+before that — and a second request would drag the highlight back up the list.
 [OptionsMenu.kt](app/src/main/java/com/example/minilauncher/OptionsMenu.kt) is the odd one
 out: it reuses `MenuScaffold` but fills it with a label/value table and a help line for the
 focused option instead of a hint bar. It serves the options screen, a console's own settings
@@ -412,11 +419,13 @@ for dispatch reasons instead:
   and is consumed everywhere else.
 - **START** has no fallback mapping either, so it reaches the focused row as itself: a row
   with a `MenuEntry.onStart` takes it from an `onPreviewKeyEvent` in `MenuRow`, on the down
-  like A. With nothing focused it does nothing, as stock. On the screens without rows
-  (Metadata, Game, Files, Remove Console, the setup's Cores, Shaders and Configuration) `dispatchKeyEvent`
-  takes A, DPAD_CENTER and START itself — on *those screens only*, so a list's DPAD_CENTER
-  still reaches Compose. Y is taken the same way there; on Cores and Shaders it opens
-  RetroArch's menu.
+  like A. With nothing focused it does nothing, as stock. A screen without rows says so
+  itself — `Screen.rowless`, true for Metadata, Game, Files, Remove Console and the setup's
+  Cores, Shaders and Configuration — and `dispatchKeyEvent` takes A, DPAD_CENTER, START, X
+  and Y for those screens only, so a list's DPAD_CENTER still reaches Compose. All five are
+  consumed there whether or not the screen gives one a meaning, and what each one does is
+  `rowlessAction()`: one branch per screen, not one per key, so a screen added to the
+  family cannot be given half a keypad. Y on Cores and Shaders opens RetroArch's menu.
 - **X** is START's twin: `MenuEntry.onX`, taken by the same preview handler in `MenuRow`
   (BUTTON_X's fallback is DEL, which only applies to a press nothing handled), and on the
   Game screen by `dispatchKeyEvent`. It resumes the game in front when it has a resume

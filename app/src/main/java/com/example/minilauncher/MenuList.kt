@@ -83,12 +83,26 @@ class MenuPosition {
     var focused = 0
 
     /**
+     * Whether any row of this screen holds the highlight, or has held it.
+     * Only while it is false does the opening row ask for the focus: the
+     * opening row is named by its index for the screen's whole life, but a
+     * lazy list composes that row afresh every time it comes back into view
+     * (the prefetcher composes it a row before that), and a second request
+     * would pull the highlight off wherever the D-pad left it.
+     */
+    var focusLanded = false
+
+    /**
      * The row the highlight should start on: the remembered one, or the nearest
      * [enabled] row after it (then before it) when that one has since been
      * disabled or dropped - the catalogue disables a system's row once it is
      * added, and the home screen loses its Setup row once the setup is done.
+     *
+     * Called once per showing of the screen, which is also what arms
+     * [focusLanded] for it.
      */
     fun target(count: Int, enabled: (Int) -> Boolean = { true }): Int {
+        focusLanded = false
         if (count == 0) return 0
         val wanted = focused.coerceIn(0, count - 1)
         return (wanted until count).firstOrNull(enabled)
@@ -157,7 +171,10 @@ fun MenuList(
             entry.enabled,
             initialFocus = focusOnEntry,
             onFocused = { focused ->
-                if (focused) position.focused = index
+                if (focused) {
+                    position.focused = index
+                    position.focusLanded = true
+                }
                 entry.onFocused(focused)
             },
             onStart = entry.onStart,
@@ -219,7 +236,12 @@ fun MenuBody(
                     verticalArrangement =
                         if (centred) Arrangement.Center else Arrangement.Top
                 ) {
-                    items(count) { index -> row(index, index == initialFocus) }
+                    // The opening row asks for the focus only while no row of
+                    // this screen has it (MenuPosition.focusLanded), so a row
+                    // composed again on the way back up does not reclaim it
+                    items(count) { index ->
+                        row(index, index == initialFocus && !position.focusLanded)
+                    }
                 }
             }
         }.first().measure(

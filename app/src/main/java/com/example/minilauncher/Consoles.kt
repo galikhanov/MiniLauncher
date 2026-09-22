@@ -39,6 +39,14 @@ data class Console(
         get() = consoleType(typeId)
 
     /**
+     * The stored core as the catalogue knows it - the three names RetroArch
+     * files it under (ConsoleTypes.kt). Null for a core the catalogue has
+     * dropped, as for a dropped type.
+     */
+    val coreEntry: Core?
+        get() = type?.core(core)
+
+    /**
      * The ROM files in [romsDir], by name, a multi-file game counted once: a
      * playlist or cue sheet stands in for the files it names (DiscSets.kt).
      * Scanned afresh on every call, so a newly copied ROM appears without an

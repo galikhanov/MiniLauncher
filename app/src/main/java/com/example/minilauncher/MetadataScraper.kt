@@ -76,7 +76,7 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
     var progress by mutableStateOf<Progress?>(null)
         private set
 
-    /** As of the last [refreshStats] or finished run. */
+    /** As of the last [refreshStatsAsync] or finished run. */
     var stats by mutableStateOf(Stats(0, 0, 0, 0))
         private set
 
@@ -91,9 +91,21 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
     // the same files
     val running: Boolean get() = job?.isCompleted == false
 
+    /**
+     * Counts what a run would cover, off the main thread - the scan reads
+     * every ROM folder and opens every playlist in it. Held by [job] like a
+     * run is, so it neither starts beside one nor lets one start beside it;
+     * a call made while a run is going is simply dropped, the run ending with
+     * a count of its own.
+     */
+    fun refreshStatsAsync(consoles: List<Console>) {
+        if (running) return
+        job = scope.launch(Dispatchers.IO) { refreshStats(consoles) }
+    }
+
     // Scans every ROM folder, so it is called when the screen opens and when
     // a run ends rather than on every recomposition in between
-    fun refreshStats(consoles: List<Console>) {
+    private fun refreshStats(consoles: List<Console>) {
         var games = 0
         var withFolder = 0
         var withMetadata = 0
@@ -207,7 +219,15 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
         // A system the catalogue names but libretro has no database for
         // (a thumbnail-only folder) simply matches nothing
         if (!file.exists()) return DatabaseIndex(emptyList())
-        return DatabaseIndex(LibretroDatabase.read(file))
+        return try {
+            DatabaseIndex(LibretroDatabase.read(file))
+        } catch (e: RuntimeException) {
+            // Not an rdb, or one that ends mid-record: the reader throws
+            // rather than returning. The file is dropped so the next run
+            // fetches it again instead of failing here for good.
+            file.delete()
+            throw IOException("Unreadable database for $system", e)
+        }
     }
 
     /** Fetches [url] into [target]. A 404 - a game with no box art - leaves [target] absent. */

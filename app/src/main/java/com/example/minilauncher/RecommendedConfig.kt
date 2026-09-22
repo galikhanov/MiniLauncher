@@ -123,8 +123,11 @@ object RecommendedConfig {
             val config = File(RetroArchLaunch.CONFIG_PATH)
             writes += Write(config) { writeKeys(config, CONFIG) }
         }
-        for (console in consoles.distinctBy { it.retroarchPkg to it.core }) {
-            val core = console.type?.core(console.core) ?: continue
+        // By core, not by console: every file below is named after the core
+        // alone, so two consoles sharing one - and two builds of RetroArch
+        // sharing it - are one set of files, written once
+        for (console in consoles.distinctBy { it.core }) {
+            val core = console.coreEntry ?: continue
             val dir = File(RetroArchLaunch.CONFIG_DIR, core.name)
             CORE_OVERRIDES[core.file]?.let { keys ->
                 val file = File(dir, "${core.name}.cfg")
@@ -137,7 +140,9 @@ object RecommendedConfig {
             CORE_SHADERS[core.file]?.let { preset ->
                 // The shaders live in RetroArch's private storage, under the
                 // DATADIR it is launched with (doc §4.1) - a path the launcher
-                // can name but not check; no RetroArch, no preset to name
+                // can name but not check; no RetroArch, no preset to name.
+                // One preset file per core, so where two builds run the same
+                // core it names the build of the first console using it.
                 val dataDir = RetroArchLaunch.dataDir(packageManager, console.retroarchPkg) ?: return@let
                 val file = File(dir, "${core.name}.glslp")
                 writes += Write(file) {
@@ -151,6 +156,6 @@ object RecommendedConfig {
 
     private fun writeKeys(file: File, keys: Map<String, String>) {
         file.parentFile?.mkdirs()
-        file.writeText(keys.map { "${it.key} = \"${it.value}\"" }.joinToString(separator = "\n", postfix = "\n"))
+        file.writeText(RetroArchLaunch.configLines(keys))
     }
 }

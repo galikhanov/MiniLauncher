@@ -139,6 +139,7 @@ fun OptionsScreen(
                 initialFocus = focusOnEntry,
                 onFocused = {
                     position.focused = index
+                    position.focusLanded = true
                     describedIndex = index
                 },
             )

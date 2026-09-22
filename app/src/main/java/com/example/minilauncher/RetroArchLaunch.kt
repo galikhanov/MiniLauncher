@@ -123,11 +123,12 @@ object RetroArchLaunch {
         } else {
             emptyList()
         }
-        file.writeText(
-            (kept + marker + keys.map { "${it.key} = \"${it.value}\"" })
-                .joinToString(separator = "\n", postfix = "\n")
-        )
+        file.writeText((kept + marker).joinToString(separator = "\n", postfix = "\n") + configLines(keys))
     }
+
+    /** [keys] as RetroArch spells them in a config file - the one place that decides how. */
+    fun configLines(keys: Map<String, String>): String =
+        keys.entries.joinToString(separator = "\n", postfix = "\n") { "${it.key} = \"${it.value}\"" }
 
     /**
      * RetroArch's data dir as the system knows it (e.g. /data/user/0/<pkg>),

@@ -46,15 +46,12 @@ class OverlayService : Service() {
 
     companion object {
         const val TAG = "OverlayService"
-        const val ACTION_HIDE = "com.example.minilauncher.HIDE_OVERLAY"
         /** The ROM being launched and the core running it (Core.name): the overlay's title and its slot files. */
         const val EXTRA_ROM_PATH = "rom_path"
         const val EXTRA_CORE_NAME = "core_name"
         // Non-default port (RetroArch's default ai_service_url uses 4404) so a
         // stock RetroArch with the AI service enabled never hits our trigger
         const val AI_SERVICE_PORT = 53716
-        var instance: OverlayService? = null
-            private set
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -160,7 +157,6 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        instance = this
         createNotificationChannel()
         startForeground(1, buildNotification())
         ensureOverlayView()
@@ -178,9 +174,20 @@ class OverlayService : Service() {
         httpServer = null
         thumbnailLoader.shutdownNow()
         hide()
+        // The window outlives the service otherwise - a service stopped while
+        // the process lives on (the system's foreground-service task manager)
+        // would leave it attached, and the next launch would add a second
+        overlayView?.let { view ->
+            try {
+                windowManager?.removeViewImmediate(view)
+            } catch (e: Exception) {
+                Log.e(TAG, "removeView failed", e)
+            }
+        }
+        overlayView = null
+        params = null
         overlayLifecycleOwner?.destroy()
         overlayLifecycleOwner = null
-        instance = null
         super.onDestroy()
     }
 
@@ -190,19 +197,17 @@ class OverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder = Binder()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_HIDE -> hide()
-            else -> {
-                // A launch: keep running so the HTTP server is up before
-                // RetroArch, and note which game the overlay is for
-                intent?.getStringExtra(EXTRA_ROM_PATH)?.let {
-                    romPath = it
-                    coreName = intent.getStringExtra(EXTRA_CORE_NAME)
-                    selectedSlot = 0
-                }
-            }
+        // A launch: keep running so the HTTP server is up before RetroArch,
+        // and note which game the overlay is for
+        intent?.getStringExtra(EXTRA_ROM_PATH)?.let {
+            romPath = it
+            coreName = intent.getStringExtra(EXTRA_CORE_NAME)
+            selectedSlot = 0
         }
-        return START_STICKY
+        // Redelivered rather than sticky: the game outlives the launcher
+        // process, and a service restarted without its extras would know
+        // neither the title to show nor where the slot files are
+        return START_REDELIVER_INTENT
     }
 
     // Called from the HTTP server thread when RetroArch's AI service POSTs
@@ -266,8 +271,6 @@ class OverlayService : Service() {
         hide()
         NciClient.send("QUIT")
     }
-
-    fun isOverlayShowing(): Boolean = isShowing
 
     // Every key the window gets, before the ComposeView sees it. B/BACK is
     // taken here (a service window has no activity back-dispatch, so
