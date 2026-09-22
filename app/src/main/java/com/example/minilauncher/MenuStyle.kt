@@ -165,38 +165,78 @@ fun Modifier.menuInitialFocus(take: Boolean): Modifier {
 }
 
 /**
- * The gap above a row. Applied after [menuClickable], inside the focus target:
+ * The gap above a row. Applied after [menuRowKeys], inside the focus target:
  * what the list scrolls into view is the focusable's rect, and a gap outside it
  * would leave a scrolled list one gap short of a row boundary.
  */
 fun Modifier.menuRowGap(): Modifier = this.padding(top = MenuDimens.RowGap)
 
 /**
- * Makes a row focusable for the D-pad focus search and activatable on
- * DPAD_CENTER/ENTER as well as touch. indication = null: the default ripple
- * draws a gray focus state layer over the pill; the inverted pill IS our focus
- * indication.
+ * Every key a menu row answers to, in one place. [onActivate] is A, and the
+ * touch click, which is the same act; [onStart] and [onX] are the row's second
+ * and third actions, where it has them - a game list launches from START and
+ * resumes from X. [onStep] is the options rows' left/right, walking a value.
  *
- * [enabled] false is clickable's own disabled state, which drops the row out of
- * the focus search - so the D-pad steps over it - and marks it disabled for
- * accessibility. Pair it with [PillLabel]'s enabled for the matching colour.
+ * A null action is a key this row does not take: it is left to the focus
+ * search, which is what lets left/right move between columns on a row with no
+ * value to step.
+ */
+class RowKeys(
+    val onActivate: () -> Unit,
+    val onStart: (() -> Unit)? = null,
+    val onX: (() -> Unit)? = null,
+    val onStep: ((delta: Int) -> Unit)? = null,
+)
+
+/**
+ * A row's whole input contract: the keys of [keys], and touch under them. One
+ * handler for all of them, so what a row listens to can be read in one place -
+ * a list row and an options row then differ in what they draw, not in how they
+ * listen.
+ *
+ * It also makes the row focusable for the D-pad focus search. indication =
+ * null: the default ripple draws a gray focus state layer over the pill; the
+ * inverted pill IS our focus indication. [enabled] false is clickable's own
+ * disabled state, which drops the row out of the focus search - so the D-pad
+ * steps over it - and marks it disabled for accessibility. Pair it with
+ * [PillLabel]'s enabled for the matching colour.
  */
 @Composable
-fun Modifier.menuClickable(enabled: Boolean = true, onClick: () -> Unit): Modifier = this
+fun Modifier.menuRowKeys(enabled: Boolean = true, keys: RowKeys): Modifier = this
     // clickable activates on the key UP, which costs the length of the hold.
     // Preview rather than onKeyEvent: dispatch starts at the last key-input node
     // in the chain (clickable's) and bubbles outwards, but every preview handler
     // runs before all of those. clickable is left below to handle touch.
     .onPreviewKeyEvent { event ->
-        if (!enabled || !event.isMenuActivate) return@onPreviewKeyEvent false
-        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onClick()
-        true // the UP and any repeats too, so no one sees half a press
+        if (!enabled) return@onPreviewKeyEvent false
+        val down = event.type == KeyEventType.KeyDown
+        val press = when {
+            event.isMenuActivate -> keys.onActivate
+            event.key == Key.ButtonStart -> keys.onStart
+            event.key == Key.ButtonX -> keys.onX
+            else -> null
+        }
+        if (press != null) {
+            if (down && event.nativeKeyEvent.repeatCount == 0) press()
+            return@onPreviewKeyEvent true // the UP and any repeats too, so no one sees half a press
+        }
+        val delta = when (event.key) {
+            Key.DirectionLeft -> -1
+            Key.DirectionRight -> 1
+            else -> return@onPreviewKeyEvent false
+        }
+        val step = keys.onStep ?: return@onPreviewKeyEvent false
+        // A repeat steps again, so a held key walks a long list of values.
+        // Only the downs are consumed, which is all it takes to stop the focus
+        // search wandering sideways out of the row.
+        if (down) step(delta)
+        down
     }
     .clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null,
         enabled = enabled,
-        onClick = onClick,
+        onClick = keys.onActivate,
     )
 
 private val KeyEvent.isMenuActivate: Boolean

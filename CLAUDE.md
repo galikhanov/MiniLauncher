@@ -377,7 +377,7 @@ width free on its other side too, so it stays centred on the screen.
 system — there is no MaterialTheme in this app (no `compose-material*` dependency at all),
 so it is plain objects: `MenuTextSize` (a scale derived from one base font size),
 `MenuDimens`, `MenuColors`, and the primitives `MenuText`, `PillLabel`, `Modifier.pill`,
-`Modifier.menuRowFocus`, `Modifier.menuClickable`. `MenuDimens.PillInsets` is applied in
+`Modifier.menuRowFocus`, `Modifier.menuRowKeys`. `MenuDimens.PillInsets` is applied in
 exactly one place (`Modifier.pill`) and is what makes titles left-align with the rows
 below them — do not inline it back. Sizes that genuinely depend on each other are written
 as relations (the hint bar reuses the pill's insets; badge and clip-fade widths derive from
@@ -400,14 +400,19 @@ and lets every other key flow to the focus system.
 Six keys sit outside that model. **A and B are there for latency** — every stock Android
 path for them fires on the button *release*, which on a handheld means sitting out the
 whole ~100ms hold before anything starts. SELECT, START, X and D-pad left/right are there
-for dispatch reasons instead:
+for dispatch reasons instead.
 
-- **A** activates the focused row from an `onPreviewKeyEvent` in `Modifier.menuClickable`,
-  on the key *down*. `Modifier.clickable` is still in the chain for touch, but it runs
-  `onClick` from its **KeyUp** handler. It must be `onPreviewKeyEvent`, not `onKeyEvent`:
-  preview handlers all run before any `onKeyEvent`, whereas key dispatch starts at the
-  *last* key-input node in the row's chain — `clickable`'s — and bubbles outwards, so a
-  plain `onKeyEvent` would lose to it.
+A row states all of its own in one place: `RowKeys` names what A, START, X and left/right
+do on it, and `Modifier.menuRowKeys` is the single `onPreviewKeyEvent` that runs them, with
+`clickable` under it for touch. A null action there is a key the row does not take, left to
+the focus search. So the rows differ in what they *draw* — a list row against an options
+row — not in how they listen, and the keys below say what the one handler does with each:
+
+- **A** activates the focused row on the key *down*. `Modifier.clickable` is still in the
+  chain for touch, but it runs `onClick` from its **KeyUp** handler. It must be
+  `onPreviewKeyEvent`, not `onKeyEvent`: preview handlers all run before any `onKeyEvent`,
+  whereas key dispatch starts at the *last* key-input node in the row's chain —
+  `clickable`'s — and bubbles outwards, so a plain `onKeyEvent` would lose to it.
 - **B** leaves a sub-screen for its `Screen.parent` from `MainActivity.dispatchKeyEvent`,
   also on the down, because the back dispatch `BackHandler` listens on runs on the release.
   That works because
@@ -421,23 +426,24 @@ for dispatch reasons instead:
   screen has — the options screen from home, a console's own settings from its game list —
   and is consumed everywhere else.
 - **START** has no fallback mapping either, so it reaches the focused row as itself: a row
-  with a `MenuEntry.onStart` takes it from an `onPreviewKeyEvent` in `MenuRow`, on the down
-  like A. With nothing focused it does nothing, as stock. A screen without rows says so
+  with a `MenuEntry.onStart` takes it through its `RowKeys`, on the down like A. With
+  nothing focused it does nothing, as stock. A screen without rows says so
   itself — `Screen.rowless`, true for Metadata, Game, Files, Remove Console and the setup's
   Cores, Shaders and Configuration — and `dispatchKeyEvent` takes A, DPAD_CENTER, START, X
   and Y for those screens only, so a list's DPAD_CENTER still reaches Compose. All five are
   consumed there whether or not the screen gives one a meaning, and what each one does is
   `rowlessAction()`: one branch per screen, not one per key, so a screen added to the
   family cannot be given half a keypad. Y on Cores and Shaders opens RetroArch's menu.
-- **X** is START's twin: `MenuEntry.onX`, taken by the same preview handler in `MenuRow`
-  (BUTTON_X's fallback is DEL, which only applies to a press nothing handled), and on the
+- **X** is START's twin: `MenuEntry.onX`, taken by the same handler (BUTTON_X's fallback is
+  DEL, which only applies to a press nothing handled), and on the
   Game screen by `dispatchKeyEvent`. It resumes the game in front when it has a resume
   state (`SaveStates.kt`), and does nothing otherwise. The list row carries the X hint; the
   game screen keeps the shortcut but not the hint, its left hint being Y FILES.
-- **D-pad left/right** on an option row are consumed by the row itself to step through the
-  option's values — otherwise the focus search would wander sideways out of the row. That
-  one is a plain `onKeyEvent`, which is safe only because `clickable` passes left/right
-  through (it activates on centre/enter/space alone).
+- **D-pad left/right** are `RowKeys.onStep`, which only an options row with a value to walk
+  names; they are consumed there so the focus search does not wander sideways out of the
+  row, and a row without a value leaves them alone. They are the one pair that acts on key
+  *repeats* as well as the first press, so a held key walks a long list of values — A,
+  START and X fire once per press and swallow the repeats and the release with it.
 
 Two rendering details exist purely to keep a screen swap down to one heavy frame; verify
 with `dumpsys gfxinfo <pkg> framestats` before changing either. A swap is the one frame that

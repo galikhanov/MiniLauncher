@@ -21,11 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -40,7 +35,7 @@ import androidx.compose.ui.unit.Density
  * brings the focused row into view (composing rows beyond the viewport as
  * needed). Gamepad buttons arrive via Android's fallback keymap: an unhandled
  * BUTTON_A is re-dispatched as DPAD_CENTER, which the row takes on the key down
- * (MenuStyle.menuClickable); BUTTON_B becomes BACK, handled by the host (key
+ * (MenuStyle.menuRowKeys); BUTTON_B becomes BACK, handled by the host (key
  * interception in MainActivity and in OverlayService).
  *
  * A window gaining focus lands the default focus on the first row by itself
@@ -285,22 +280,9 @@ private fun MenuRow(
                 onFocused(it)
             }
             .menuInitialFocus(initialFocus)
-            // START and X reach the focused row as themselves (a fallback
-            // keymap only applies to a key nothing handled); taken on the
-            // down like A (MenuStyle.menuClickable)
-            .onPreviewKeyEvent { event ->
-                val action = when (event.key) {
-                    Key.ButtonStart -> onStart
-                    Key.ButtonX -> onX
-                    else -> null
-                }
-                if (action == null || !enabled) return@onPreviewKeyEvent false
-                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-                    action()
-                }
-                true
-            }
-            .menuClickable(enabled, onClick)
+            // START and X reach the focused row as themselves; a fallback
+            // keymap only applies to a key nothing handled (MenuStyle.RowKeys)
+            .menuRowKeys(enabled, RowKeys(onActivate = onClick, onStart = onStart, onX = onX))
             .menuRowGap(),
     ) {
         PillLabel(label, focused = focused, enabled = enabled)

@@ -23,11 +23,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -164,22 +159,21 @@ private fun OptionRow(
             .menuInitialFocus(initialFocus)
             .fillMaxWidth()
             .padding(horizontal = OptionTableInset)
-            // Consumed so the focus search does not wander sideways out of the row
-            .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || option.value == null) {
-                    return@onKeyEvent false
-                }
-                when (event.key) {
-                    Key.DirectionLeft -> option.onCycle(-1)
-                    Key.DirectionRight -> option.onCycle(1)
-                    else -> return@onKeyEvent false
-                }
-                true
-            }
-            .menuClickable(option.enabled) {
-                val select = option.onSelect
-                if (select != null) select() else if (option.value != null) option.onCycle(1)
-            }
+            .menuRowKeys(
+                option.enabled,
+                RowKeys(
+                    // A steps the value forward, unless the row names something
+                    // else for it to do - an action row, or one whose value is
+                    // set somewhere the row cannot walk to
+                    onActivate = {
+                        val select = option.onSelect
+                        if (select != null) select() else if (option.value != null) option.onCycle(1)
+                    },
+                    // Left/right step a value where there is one; a valueless
+                    // row leaves them to the focus search
+                    onStep = if (option.value != null) option.onCycle else null,
+                ),
+            )
             .menuRowGap(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
