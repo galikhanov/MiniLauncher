@@ -72,10 +72,10 @@ class OverlayService : Service() {
     }
 
     // The slot panel (SlotPicker.kt) follows the highlight, as in MinUI: it is
-    // beside the menu whenever Save or Load is the focused row, left/right
+    // beside the menu whenever Save or Load is the highlighted row, left/right
     // pick the slot, and A on the row is the confirm. The slot is kept across
     // opens, so the next save or load offers the one used last.
-    private var focusedAction by mutableStateOf<SlotAction?>(null)
+    private val selection = Selection()
     private var selectedSlot by mutableIntStateOf(0)
     private var takenSlots by mutableStateOf(List(SaveStates.SLOT_COUNT) { false })
     private var slotImages by mutableStateOf(List<ImageBitmap?>(SaveStates.SLOT_COUNT) { null })
@@ -84,11 +84,19 @@ class OverlayService : Service() {
 
     private val menuEntries = listOf(
         MenuEntry("Continue") { hide() },
-        slotEntry("Save", SlotAction.Save),
-        slotEntry("Load", SlotAction.Load),
+        MenuEntry("Save") { runSlotAction(SlotAction.Save) },
+        MenuEntry("Load") { runSlotAction(SlotAction.Load) },
         MenuEntry("Settings") { openRetroArchMenu() },
         MenuEntry("Quit") { closeGame() },
     )
+
+    // Which rows the slot panel belongs to, by position in the menu above: the
+    // panel is up while the highlight is on one of them, and it is that row's
+    // command the slot is stepped for. Derived from the highlight rather than
+    // reported by the rows, so there is one answer and no order to get wrong.
+    private val slotActions = mapOf(1 to SlotAction.Save, 2 to SlotAction.Load)
+
+    private val highlightedAction: SlotAction? get() = slotActions[selection.index]
 
     // The door into RetroArch's own menu, for the settings the launcher has
     // none of (doc §7.2). MENU_TOGGLE is honoured while RetroArch is idle -
@@ -99,16 +107,6 @@ class OverlayService : Service() {
         hide()
         NciClient.send("MENU_TOGGLE")
     }
-
-    // Focus lost and gained can arrive in either order when the highlight
-    // moves between the two rows, hence the check before clearing
-    private fun slotEntry(label: String, action: SlotAction) = MenuEntry(
-        label,
-        onFocused = { focused ->
-            if (focused) focusedAction = action
-            else if (focusedAction == action) focusedAction = null
-        },
-    ) { runSlotAction(action) }
 
     // Slot commands are the argument-taking form, the kind RetroArch executes
     // while the overlay holds focus (doc §7.1). The overlay hides in the same
@@ -228,6 +226,9 @@ class OverlayService : Service() {
         }
         ensureOverlayView()
         isShowing = true
+        // Opens on the first row, as MinUI reopens on Resume. The window
+        // gaining focus used to do this by itself; an index has to be told.
+        selection.moveTo(0, menuEntries.size) { true }
         readSlots()
         overlayView?.visibility = View.VISIBLE
         // Make focusable so D-pad/keys go to overlay and RetroArch loses focus
@@ -239,8 +240,6 @@ class OverlayService : Service() {
                 Log.e(TAG, "updateViewLayout show failed", e)
             }
         }
-        // No requestFocus(): the window gaining focus lands the default focus
-        // on the first row by itself (doc §6.2)
         Log.d(TAG, "overlay shown (focusable)")
     }
 
@@ -272,26 +271,36 @@ class OverlayService : Service() {
         NciClient.send("QUIT")
     }
 
-    // Every key the window gets, before the ComposeView sees it. B/BACK is
-    // taken here (a service window has no activity back-dispatch, so
-    // BackHandler cannot be used), on the down like the launcher's B and for
-    // the same latency reason. Left/right on the Save and Load rows step the
-    // slot - taken here rather than by the row so the focus search never
-    // wanders sideways out of it. Everything else flows down to Compose,
-    // which is what moves the highlight and fires A on the focused row.
+    // Every key the window gets, before the ComposeView sees it - and the only
+    // reader of one, since nothing in the overlay's composition is focusable
+    // (MenuList.kt). B/BACK is taken here rather than through a BackHandler (a
+    // service window has no activity back-dispatch), on the down like the
+    // launcher's B and for the same latency reason. Up and down walk the menu,
+    // left and right step the slot while the highlight is on Save or Load, and
+    // A runs the highlighted row.
     private fun onKey(event: KeyEvent): Boolean {
         val down = event.action == KeyEvent.ACTION_DOWN
+        val pressed = down && event.repeatCount == 0
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
-                if (down && event.repeatCount == 0) hide()
+                if (pressed) hide()
                 return true // consume the UP too, so no one sees half a press
             }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                val walk = if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
+                if (down) selection.step(walk, menuEntries.size) { true }
+                return true
+            }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (focusedAction == null) return false
+                if (highlightedAction == null) return true
                 if (down) {
                     val step = if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
                     selectedSlot = (selectedSlot + step).coerceIn(0, SaveStates.SLOT_COUNT - 1)
                 }
+                return true
+            }
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> {
+                if (pressed) menuEntries[selection.index].onSelect()
                 return true
             }
         }
@@ -316,7 +325,8 @@ class OverlayService : Service() {
                     OverlayScreen(
                         title = romPath?.let { File(it).nameWithoutExtension } ?: "MiniLauncher",
                         entries = menuEntries,
-                        slots = if (focusedAction == null) null else SlotPanel(
+                        selection = selection,
+                        slots = if (highlightedAction == null) null else SlotPanel(
                             taken = takenSlots[selectedSlot],
                             image = slotImages[selectedSlot],
                             aspect = slotAspect(),

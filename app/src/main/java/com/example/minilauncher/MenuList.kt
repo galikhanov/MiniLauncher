@@ -1,22 +1,15 @@
-@file:OptIn(ExperimentalFoundationApi::class)
-
 package com.example.minilauncher
 
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.snap
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -30,26 +23,23 @@ import androidx.compose.ui.unit.Density
  * game list, in-game overlay, and - through MenuBody - the options screens in
  * OptionsMenu.kt).
  *
- * Navigation is Compose's stock focus behaviour: rows are focusable, the
- * D-pad moves focus, the focused row is the highlighted one, and LazyColumn
- * brings the focused row into view (composing rows beyond the viewport as
- * needed). Gamepad buttons arrive via Android's fallback keymap: an unhandled
- * BUTTON_A is re-dispatched as DPAD_CENTER, which the row takes on the key down
- * (MenuStyle.menuRowKeys); BUTTON_B becomes BACK, handled by the host (key
- * interception in MainActivity and in OverlayService).
+ * Navigation is an index, not Compose's focus system: the highlighted row is
+ * [Selection.index], the D-pad moves it, and the host - MainActivity for the
+ * launcher, OverlayService for the overlay - is the one place that reads a key
+ * and decides what it means. Nothing here is focusable, so no focus search
+ * runs, no window-focus change lands a highlight of its own, and a row that
+ * the lazy list composes again (scrolled back into view, or precomposed by the
+ * prefetcher) paints from the same index as every other row.
  *
- * A window gaining focus lands the default focus on the first row by itself
- * (the launcher at start, the overlay on open). A screen swapped in within a
- * focused window would have nothing focused until the first D-pad press, so
- * the list asks for it: the row named by its [MenuPosition] - the first on a
- * screen never shown before, the one left highlighted on a screen returned to.
+ * What that costs is the scrolling Compose would otherwise do for free when
+ * focus moved: [MenuBody] scrolls the selected row into view itself, which is
+ * the LaunchedEffect below.
  */
 
 /**
  * One activatable row of a menu screen. A row with [enabled] false is dimmed and
- * drops out of the focus search entirely, so the D-pad steps over it.
- * [onFocused] reports the row gaining and losing the highlight, for a screen
- * that shows something beside the highlighted row (the overlay's slot panel).
+ * skipped by the D-pad. [onSelected] fires when the highlight lands on the row,
+ * for a screen that shows something beside it (the game list's resume hint).
  * [onStart] is the row's second action, on the START button - a game list
  * launches the game from it while A opens the game's screen - and [onX] its
  * third, on X, which a game with a resume state resumes from.
@@ -57,61 +47,78 @@ import androidx.compose.ui.unit.Density
 data class MenuEntry(
     val label: String,
     val enabled: Boolean = true,
-    val onFocused: (Boolean) -> Unit = {},
+    val onSelected: () -> Unit = {},
     val onStart: (() -> Unit)? = null,
     val onX: (() -> Unit)? = null,
     val onSelect: () -> Unit,
 )
 
+/** What the host runs for this row (MainActivity.dispatchKeyEvent, OverlayService.onKey). */
+fun MenuEntry.keys(): RowKeys =
+    RowKeys(onActivate = onSelect, onStart = onStart, onX = onX)
+
 /**
- * Where a menu screen was left: the row at the top of the viewport and the
- * highlighted one, restored when the screen is shown again. Kept by the screen
- * rather than remembered inside the list, because a screen swap disposes the
- * list and everything remembered in it (MainActivity's key()); a screen that
- * has never been shown starts on its first row.
+ * Which row of a screen is highlighted, and where its list was scrolled. Kept
+ * by the screen rather than remembered inside the list, because a screen swap
+ * disposes the list and everything remembered in it (MainActivity's key()); a
+ * screen that has never been shown starts on its first row.
  *
- * Plain fields: read once when the list is built, written from focus and
- * dispose callbacks - nothing composes from them.
+ * [index] is snapshot state - it is what the rows paint from - while
+ * [firstVisible] is a plain field, written from a dispose callback and read
+ * once when the list is built.
  */
-class MenuPosition {
+class Selection {
+    var index by mutableIntStateOf(0)
+        private set
+
     var firstVisible = 0
-    var focused = 0
 
     /**
-     * Whether any row of this screen holds the highlight, or has held it.
-     * Only while it is false does the opening row ask for the focus: the
-     * opening row is named by its index for the screen's whole life, but a
-     * lazy list composes that row afresh every time it comes back into view
-     * (the prefetcher composes it a row before that), and a second request
-     * would pull the highlight off wherever the D-pad left it.
+     * Puts the highlight on [index] if it can go there, else on the nearest
+     * [enabled] row after it, else before it. Answers whether it moved, so a
+     * host can tell a press that did nothing from one that did.
      */
-    var focusLanded = false
-
-    /**
-     * The row the highlight should start on: the remembered one, or the nearest
-     * [enabled] row after it (then before it) when that one has since been
-     * disabled or dropped - the catalogue disables a system's row once it is
-     * added, and the home screen loses its Setup row once the setup is done.
-     *
-     * Called once per showing of the screen, which is also what arms
-     * [focusLanded] for it.
-     */
-    fun target(count: Int, enabled: (Int) -> Boolean = { true }): Int {
-        focusLanded = false
-        if (count == 0) return 0
-        val wanted = focused.coerceIn(0, count - 1)
-        return (wanted until count).firstOrNull(enabled)
+    fun moveTo(index: Int, count: Int, enabled: (Int) -> Boolean): Boolean {
+        if (count == 0) return false
+        val wanted = index.coerceIn(0, count - 1)
+        val landed = (wanted until count).firstOrNull(enabled)
             ?: (wanted downTo 0).firstOrNull(enabled)
-            ?: wanted
+            ?: return false
+        val moved = landed != this.index
+        this.index = landed
+        return moved
+    }
+
+    /**
+     * Steps [delta] rows, stopping at the ends rather than wrapping and
+     * stepping over the disabled rows on the way - the catalogue disables a
+     * system's row once it is added.
+     */
+    fun step(delta: Int, count: Int, enabled: (Int) -> Boolean): Boolean {
+        var next = index + delta
+        while (next in 0 until count && !enabled(next)) next += delta
+        if (next !in 0 until count) return false
+        return moveTo(next, count, enabled)
+    }
+
+    /**
+     * Where the highlight starts when the screen is shown: the row it was left
+     * on, or the nearest enabled one when that row has since been disabled (a
+     * system just added, in the catalogue) or dropped (a done setup row, on
+     * home).
+     */
+    fun settle(count: Int, enabled: (Int) -> Boolean) {
+        moveTo(index, count, enabled)
     }
 }
 
 private enum class MenuListSlot { Probe, List }
 
 /**
- * Cached height of one menu row, for the viewport rounding in [MenuList]. The
+ * Cached height of one menu row, for the viewport rounding in [MenuBody]. The
  * height only depends on the width, the density and the font scale, but the
- * measure block below reruns on every scroll step and every focus move.
+ * measure block below reruns on every scroll step and every move of the
+ * highlight.
  *
  * Plain fields rather than snapshot state: this is written from inside a
  * measure block, where a snapshot write would invalidate the layout that
@@ -140,41 +147,20 @@ class MenuRowHeight {
 /** Provided outside MainActivity's key(current), so a screen swap reuses the measurement. */
 val LocalMenuRowHeight = staticCompositionLocalOf { MenuRowHeight() }
 
-// Instant bring-into-view: a D-pad step lands like MinUI instead of running
-// the default spring animation (which also lags behind key repeats and starts
-// with the highlight momentarily off-screen)
-private val InstantBringIntoView = object : BringIntoViewSpec {
-    override val scrollAnimationSpec: AnimationSpec<Float> = snap()
-}
-
 @Composable
 fun MenuList(
     entries: List<MenuEntry>,
     modifier: Modifier = Modifier,
-    position: MenuPosition = remember { MenuPosition() },
+    selection: Selection = remember { Selection() },
 ) {
-    val initialFocus = remember { position.target(entries.size) { entries[it].enabled } }
-    MenuBody(
-        entries.size,
-        modifier,
-        position = position,
-        initialFocus = initialFocus,
-    ) { index, focusOnEntry ->
+    MenuBody(entries.size, modifier, selection = selection) { index ->
         val entry = entries[index]
         MenuRow(
             entry.label,
             entry.enabled,
-            initialFocus = focusOnEntry,
-            onFocused = { focused ->
-                if (focused) {
-                    position.focused = index
-                    position.focusLanded = true
-                }
-                entry.onFocused(focused)
-            },
-            onStart = entry.onStart,
-            onX = entry.onX,
-            onClick = entry.onSelect,
+            selected = index == selection.index,
+            onTap = { selection.moveTo(index, entries.size) { entries[it].enabled } },
+            onActivate = entry.onSelect,
         )
     }
 }
@@ -192,29 +178,43 @@ fun MenuList(
  * leaves a row clipped mid-glyph at either edge; the leftover fraction of a
  * row stays empty. Touch flings can still stop between boundaries - accepted.
  *
- * The list opens scrolled to where [position] says it was left, and tells the
- * row at [initialFocus] - the caller's pick, through [MenuPosition.target] -
- * that the highlight starts on it. Only the scroll is written back here, on
- * the way out; the highlighted row is the caller's to report, since the rows
- * are its own.
+ * The list opens scrolled to where [selection] says it was left, and follows
+ * the highlight from then on: the effect below scrolls by whole rows, and only
+ * far enough to bring the selected row back inside the viewport, so a step down
+ * the list moves it one row rather than recentring it.
  */
 @Composable
 fun MenuBody(
     count: Int,
     modifier: Modifier = Modifier,
     centred: Boolean = false,
-    position: MenuPosition = remember { MenuPosition() },
-    initialFocus: Int = 0,
-    row: @Composable (index: Int, initialFocus: Boolean) -> Unit,
+    selection: Selection = remember { Selection() },
+    row: @Composable (index: Int) -> Unit,
 ) {
     val rowHeights = LocalMenuRowHeight.current
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = position.firstVisible)
-    DisposableEffect(position) {
-        onDispose { position.firstVisible = listState.firstVisibleItemIndex }
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = selection.firstVisible)
+    DisposableEffect(selection) {
+        onDispose { selection.firstVisible = listState.firstVisibleItemIndex }
+    }
+    // What Compose does for free while focus drives a list, and does not once
+    // an index does. Read off layoutInfo rather than the row height above: it
+    // already accounts for the rounded viewport, and it is what a touch scroll
+    // leaves behind.
+    LaunchedEffect(selection.index, count) {
+        val info = listState.layoutInfo
+        val whole = info.visibleItemsInfo.count {
+            it.offset >= info.viewportStartOffset && it.offset + it.size <= info.viewportEndOffset
+        }
+        val first = listState.firstVisibleItemIndex
+        when {
+            selection.index < first -> listState.scrollToItem(selection.index)
+            whole > 0 && selection.index >= first + whole ->
+                listState.scrollToItem(selection.index - whole + 1)
+        }
     }
     SubcomposeLayout(modifier) { constraints ->
         val rowHeight = rowHeights.get(constraints.maxWidth, this) {
-            subcompose(MenuListSlot.Probe) { MenuRow("Ag", onClick = {}) }
+            subcompose(MenuListSlot.Probe) { MenuRow("Ag", selected = false) }
                 .first()
                 .measure(
                     constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity)
@@ -225,19 +225,11 @@ fun MenuBody(
             if (rowHeight > 0) constraints.maxHeight - constraints.maxHeight % rowHeight
             else constraints.maxHeight
         val list = subcompose(MenuListSlot.List) {
-            CompositionLocalProvider(LocalBringIntoViewSpec provides InstantBringIntoView) {
-                LazyColumn(
-                    state = listState,
-                    verticalArrangement =
-                        if (centred) Arrangement.Center else Arrangement.Top
-                ) {
-                    // The opening row asks for the focus only while no row of
-                    // this screen has it (MenuPosition.focusLanded), so a row
-                    // composed again on the way back up does not reclaim it
-                    items(count) { index ->
-                        row(index, index == initialFocus && !position.focusLanded)
-                    }
-                }
+            LazyColumn(
+                state = listState,
+                verticalArrangement = if (centred) Arrangement.Center else Arrangement.Top
+            ) {
+                items(count) { index -> row(index) }
             }
         }.first().measure(
             constraints.copy(minHeight = if (centred) listHeight else 0, maxHeight = listHeight)
@@ -257,34 +249,22 @@ fun MenuBody(
 private fun MenuRow(
     label: String,
     enabled: Boolean = true,
-    initialFocus: Boolean = false,
-    onFocused: (Boolean) -> Unit = {},
-    onStart: (() -> Unit)? = null,
-    onX: (() -> Unit)? = null,
-    onClick: () -> Unit,
+    selected: Boolean,
+    onTap: () -> Unit = {},
+    onActivate: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    // Painted highlighted from its first frame when the focus is to start
-    // here; the focus itself arrives a frame later (MenuStyle.menuInitialFocus)
-    var focused by remember { mutableStateOf(initialFocus && enabled) }
-    // The focusable spans the row rather than the pill: the D-pad search
-    // weighs the horizontal offset between centres against the vertical
-    // distance, and with a 4dp gap between rows a short name between two
-    // long ones would lose to the row beyond it. Equal widths make every
-    // centre the same, so the nearest row always wins.
+    // Full width for the tap target and so every row reports the same size to
+    // accessibility, the pill being only as wide as its text
     Box(
         modifier
             .fillMaxWidth()
-            .menuRowFocus {
-                focused = it
-                onFocused(it)
+            .menuRowTap(enabled, selected) {
+                onTap()
+                onActivate()
             }
-            .menuInitialFocus(initialFocus)
-            // START and X reach the focused row as themselves; a fallback
-            // keymap only applies to a key nothing handled (MenuStyle.RowKeys)
-            .menuRowKeys(enabled, RowKeys(onActivate = onClick, onStart = onStart, onX = onX))
             .menuRowGap(),
     ) {
-        PillLabel(label, focused = focused, enabled = enabled)
+        PillLabel(label, selected = selected, enabled = enabled)
     }
 }

@@ -35,14 +35,25 @@ import java.io.IOException
 
 private const val STATE_PICKING_ROMS_DIR_FOR = "picking_roms_dir_for"
 
-// The keys a screen without rows takes for itself (Screen.rowless); B and
-// SELECT are every screen's and are taken before these.
+// The keys a screen with no rows takes for itself, through rowlessAction();
+// B and SELECT are every screen's and are taken before these.
 private val ROWLESS_KEYS = setOf(
     KeyEvent.KEYCODE_BUTTON_A,
     KeyEvent.KEYCODE_DPAD_CENTER,
     KeyEvent.KEYCODE_BUTTON_START,
     KeyEvent.KEYCODE_BUTTON_X,
     KeyEvent.KEYCODE_BUTTON_Y,
+)
+
+// The keys the highlighted row of a screen takes; up and down are handled
+// before these, being the screen's own rather than any row's.
+private val ROW_KEYS = setOf(
+    KeyEvent.KEYCODE_BUTTON_A,
+    KeyEvent.KEYCODE_DPAD_CENTER,
+    KeyEvent.KEYCODE_BUTTON_START,
+    KeyEvent.KEYCODE_BUTTON_X,
+    KeyEvent.KEYCODE_DPAD_LEFT,
+    KeyEvent.KEYCODE_DPAD_RIGHT,
 )
 
 // What All Files Access is below Android 11 (manifest); write is what the
@@ -69,26 +80,26 @@ class MainActivity : AppCompatActivity() {
         val parent: Screen? get() = null
 
         /**
-         * Whether the screen has no focusable row. Its A/START/X/Y then reach
-         * nobody through Compose, so dispatchKeyEvent takes them for it and
-         * rowlessAction() says what each one does - one place per screen
-         * rather than one branch per key.
+         * The highlighted row and the scroll of a screen built out of rows;
+         * null for one with none, which is also what makes it "rowless" to
+         * dispatchKeyEvent - there A/START/X/Y are the screen's own, through
+         * rowlessAction(), rather than the selected row's.
          */
-        val rowless: Boolean get() = false
+        val selection: Selection? get() = null
 
         /** The console list; its rows are built in homeEntries(). */
         object Home : Screen {
-            val position = MenuPosition()
+            override val selection = Selection()
         }
 
         /** The global options screen; its rows are built in optionEntries(). */
         object Options : Screen {
-            val position = MenuPosition()
+            override val selection = Selection()
         }
 
         /** The console catalogue; its rows are built in consoleTypeEntries(). Opened from Options. */
         class ConsolePicker(override val parent: Screen) : Screen {
-            val position = MenuPosition()
+            override val selection = Selection()
         }
 
         /**
@@ -98,38 +109,29 @@ class MainActivity : AppCompatActivity() {
          * and every later visit, and a step is skipped by not entering it.
          */
         class Setup(override val parent: Screen) : Screen {
-            val position = MenuPosition()
+            override val selection = Selection()
         }
 
         /** The setup's permission rows; built in permissionEntries(). */
         class Permissions(override val parent: Screen) : Screen {
-            val position = MenuPosition()
+            override val selection = Selection()
         }
 
         /** The setup's core list (SetupScreens.kt). */
-        class Cores(override val parent: Screen) : Screen {
-            override val rowless = true
-        }
+        class Cores(override val parent: Screen) : Screen
 
         /** The setup's shader instruction (SetupScreens.kt). */
-        class Shaders(override val parent: Screen) : Screen {
-            override val rowless = true
-        }
+        class Shaders(override val parent: Screen) : Screen
 
         /** The Configuration step's confirmation (SetupScreens.kt): A writes, B leaves. */
-        class Configuration(override val parent: Screen) : Screen {
-            override val rowless = true
-        }
+        class Configuration(override val parent: Screen) : Screen
 
         /** The Remove Console question (SetupScreens.kt), opened from the console's settings: A removes, B keeps. */
-        class RemoveConsole(val consoleId: String, override val parent: Screen) : Screen {
-            override val rowless = true
-        }
+        class RemoveConsole(val consoleId: String, override val parent: Screen) : Screen
 
         /** The metadata download (MetadataScreen.kt); its numbers are the scraper's. */
         object Metadata : Screen {
             override val parent: Screen get() = Options
-            override val rowless = true
         }
 
         /** One game's details (GameScreen.kt), opened from its console's game list. */
@@ -137,17 +139,13 @@ class MainActivity : AppCompatActivity() {
             val consoleId: String,
             val romPath: String,
             override val parent: Screen,
-        ) : Screen {
-            override val rowless = true
-        }
+        ) : Screen
 
         /** The files a game is made of (FilesScreen.kt), opened from the game's screen. */
         class Files(
             val files: List<String>,
             override val parent: Screen,
-        ) : Screen {
-            override val rowless = true
-        }
+        ) : Screen
 
         class Menu(
             val title: String,
@@ -163,7 +161,7 @@ class MainActivity : AppCompatActivity() {
              */
             val consoleId: String? = null,
         ) : Screen {
-            val position = MenuPosition()
+            override val selection = Selection()
         }
 
         /**
@@ -182,7 +180,7 @@ class MainActivity : AppCompatActivity() {
              */
             override var parent: Screen? = null,
         ) : Screen {
-            val position = MenuPosition()
+            override val selection = Selection()
         }
     }
 
@@ -193,13 +191,8 @@ class MainActivity : AppCompatActivity() {
     // the X hint on either screen and what X acts on. Read off the file
     // system per game rather than per list, and again in onResume: the game
     // just quit has a state its list was built without. Set with every screen
-    // swap - to the game whose screen it lands on, or to nothing, for the row
-    // the new screen opens on to set again.
-    //
-    // Compared by identity, not by value: a row reports its focus lost while
-    // the screen swap that disposes it is being composed, after the game
-    // screen opened from that row has recorded the same game - a report that
-    // must not clear it.
+    // swap - to the game whose screen it lands on, or to the game of the row
+    // the new screen opens on (MenuEntry.onSelected), or to nothing.
     private class FocusedGame(val consoleId: String, val romPath: String)
 
     private var focusedGame: FocusedGame? = null
@@ -209,7 +202,17 @@ class MainActivity : AppCompatActivity() {
         get() = currentScreen.value
         set(value) {
             currentScreen.value = value
+            // The game screen names its own game; every other screen clears it
+            // first, so a game list's opening row can name one below
             focusGame((value as? Screen.Game)?.let { FocusedGame(it.consoleId, it.romPath) })
+            val selection = value.selection
+            if (selection != null) {
+                val rows = rowsOf(value)
+                if (rows != null) {
+                    selection.settle(rows.count, rows.enabled)
+                    if (rows.count > 0) rows.onSelected(selection.index)
+                }
+            }
             confirmingReset = false
         }
 
@@ -274,7 +277,7 @@ class MainActivity : AppCompatActivity() {
             CompositionLocalProvider(LocalMenuRowHeight provides remember { MenuRowHeight() }) {
                 // key(): each screen gets its own scroll and focus state instead
                 // of inheriting the previous screen's; what it carries over is
-                // its MenuPosition. The screens whose rows are rebuilt on every
+                // its Selection. The screens whose rows are rebuilt on every
                 // recomposition - so a changed console or option value shows
                 // up - stay the same object across the change, so key() keeps
                 // their row focus.
@@ -285,7 +288,7 @@ class MainActivity : AppCompatActivity() {
                             entries = homeEntries(),
                             hints = listOf("A" to "OPEN"),
                             leadingHints = listOf("SELECT" to "OPTIONS"),
-                            position = Screen.Home.position,
+                            selection = Screen.Home.selection,
                         )
                         is Screen.Menu -> MenuScreen(
                             title = current.title,
@@ -293,27 +296,27 @@ class MainActivity : AppCompatActivity() {
                             hints = current.hints,
                             leadingHints = listOfNotNull(ResumeHint.takeIf { focusedGameResumable }),
                             emptyText = current.emptyText,
-                            position = current.position,
+                            selection = current.selection,
                         )
                         Screen.Options -> OptionsScreen(
                             title = "Options",
                             options = optionEntries(),
-                            position = Screen.Options.position,
+                            selection = Screen.Options.selection,
                         )
                         is Screen.ConsolePicker -> OptionsScreen(
                             title = "Add Console",
                             options = consoleTypeEntries(),
-                            position = current.position,
+                            selection = current.selection,
                         )
                         is Screen.Setup -> OptionsScreen(
                             title = "Setup",
                             options = setupEntries(current),
-                            position = current.position,
+                            selection = current.selection,
                         )
                         is Screen.Permissions -> OptionsScreen(
                             title = "Permissions",
                             options = permissionEntries(),
-                            position = current.position,
+                            selection = current.selection,
                         )
                         is Screen.Cores -> CoresScreen(requiredCores().map { it.displayName })
                         is Screen.Shaders -> ShadersScreen()
@@ -326,7 +329,7 @@ class MainActivity : AppCompatActivity() {
                         is Screen.ConsoleOptions -> OptionsScreen(
                             title = consoles.find(current.consoleId)?.type?.name.orEmpty(),
                             options = consoleEntries(current.consoleId),
-                            position = current.position,
+                            selection = current.selection,
                         )
                         Screen.Metadata -> MetadataScreen(
                             stats = scraper.stats,
@@ -377,12 +380,15 @@ class MainActivity : AppCompatActivity() {
     // dispatch BackHandler listens on runs on the release; this runs before
     // ViewRootImpl routes BACK to that dispatcher, and catches BUTTON_B before
     // the fallback keymap turns it into BACK. A, START, X and Y are taken here
-    // on the screens with no row to focus (Screen.rowless) and consumed there
-    // whether or not that screen gives the key a meaning, so the fallback
-    // keymap never turns an unhandled one into something else; everywhere else
-    // they reach the focused row through Compose (MenuList.kt).
+    // by the highlighted row of a screen that has rows, and by the screen
+    // itself where it has none (Screen.selection null, rowlessAction). Either
+    // way they are consumed whether or not anything gives them a meaning, so
+    // the fallback keymap never turns an unhandled one into something else.
+    // Nothing in the composition listens for a key: the rows are not
+    // focusable, and this is the only reader (MenuList.kt).
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val pressed = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val pressed = down && event.repeatCount == 0
         val current = screen
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_SELECT -> {
@@ -393,14 +399,93 @@ class MainActivity : AppCompatActivity() {
                 if (pressed) back()
                 return true // on home this only consumes, so the activity never finishes
             }
-            in ROWLESS_KEYS -> {
-                if (!current.rowless) return super.dispatchKeyEvent(event)
-                if (pressed) rowlessAction(current, event.keyCode)?.invoke()
-                return true
-            }
         }
-        return super.dispatchKeyEvent(event)
+        val selection = current.selection
+            ?: return if (event.keyCode in ROWLESS_KEYS) {
+                if (pressed) rowlessAction(current, event.keyCode)?.invoke()
+                true
+            } else {
+                super.dispatchKeyEvent(event)
+            }
+        val rows = rowsOf(current) ?: return super.dispatchKeyEvent(event)
+
+        // Up and down walk the rows, the repeats of a held key with them
+        val walk = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> -1
+            KeyEvent.KEYCODE_DPAD_DOWN -> 1
+            else -> 0
+        }
+        if (walk != 0) {
+            if (down && selection.step(walk, rows.count, rows.enabled)) rows.onSelected(selection.index)
+            return true
+        }
+        if (event.keyCode !in ROW_KEYS) return super.dispatchKeyEvent(event)
+        // Everything below belongs to the highlighted row, and is swallowed on
+        // its behalf even where the row gives it no meaning, so the fallback
+        // keymap never turns an unhandled press into something else
+        val keys = rows.keysAt(selection.index) ?: return true
+        val step = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> -1
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+            else -> 0
+        }
+        if (step != 0) {
+            // Stepping a value repeats with the key, so a held press walks a
+            // long list of them; the actions below fire once per press
+            if (down) keys.onStep?.invoke(step)
+            return true
+        }
+        if (!pressed) return true
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> keys.onActivate()
+            KeyEvent.KEYCODE_BUTTON_START -> keys.onStart?.invoke()
+            KeyEvent.KEYCODE_BUTTON_X -> keys.onX?.invoke()
+        }
+        return true
     }
+
+    /**
+     * The rows of a screen as the key handler needs them - how many there are,
+     * which can take the highlight, and what each one's keys do - built from
+     * the very lists the screen draws, so the two cannot disagree about what
+     * row 3 is. Null for a screen with no rows.
+     */
+    private class Rows(
+        val count: Int,
+        val enabled: (Int) -> Boolean,
+        val keys: (Int) -> RowKeys,
+        val onSelected: (Int) -> Unit = {},
+    ) {
+        /** The keys of the row at [index]; null where there is no row there to act on. */
+        fun keysAt(index: Int): RowKeys? =
+            if (index in 0 until count && enabled(index)) keys(index) else null
+    }
+
+    private fun rowsOf(current: Screen): Rows? = when (current) {
+        Screen.Home -> rowsFrom(homeEntries())
+        is Screen.Menu -> rowsFrom(current.entries)
+        Screen.Options -> rowsFrom(optionEntries())
+        is Screen.ConsolePicker -> rowsFrom(consoleTypeEntries())
+        is Screen.Setup -> rowsFrom(setupEntries(current))
+        is Screen.Permissions -> rowsFrom(permissionEntries())
+        is Screen.ConsoleOptions -> rowsFrom(consoleEntries(current.consoleId))
+        else -> null
+    }
+
+    @JvmName("menuRows")
+    private fun rowsFrom(entries: List<MenuEntry>) = Rows(
+        count = entries.size,
+        enabled = { entries[it].enabled },
+        keys = { entries[it].keys() },
+        onSelected = { entries[it].onSelected() },
+    )
+
+    @JvmName("optionRows")
+    private fun rowsFrom(entries: List<OptionEntry>) = Rows(
+        count = entries.size,
+        enabled = { entries[it].enabled },
+        keys = { entries[it].keys() },
+    )
 
     /**
      * What a key does on a screen with no row to focus; null for one the
@@ -471,7 +556,7 @@ class MainActivity : AppCompatActivity() {
     // SELECT opens whatever settings the current screen has: the global options
     // from home, a console's own form from that console's game list. Keeping
     // the game list as the form's parent is what lets B land back on it with
-    // its scroll and focus intact (its MenuPosition).
+    // its scroll and highlight intact (its Selection).
     private fun openSettings() {
         val current = screen
         when {
@@ -580,7 +665,7 @@ class MainActivity : AppCompatActivity() {
                 )
                 // B from the form lands back in the catalogue, on the row just
                 // added - now disabled, so the highlight falls to its neighbour
-                // (MenuPosition.target) - ready for the next system
+                // (Selection.settle) - ready for the next system
                 screen = Screen.ConsoleOptions(type.id, parent = screen)
             },
         )
@@ -814,12 +899,7 @@ class MainActivity : AppCompatActivity() {
                     val game = FocusedGame(typeId, rom.absolutePath)
                     MenuEntry(
                         label,
-                        // Lost and gained arrive in either order when the
-                        // highlight moves, hence the check before clearing
-                        onFocused = { focused ->
-                            if (focused) focusGame(game)
-                            else if (focusedGame === game) focusGame(null)
-                        },
+                        onSelected = { focusGame(game) },
                         onStart = { launchGame(typeId, game.romPath) },
                         onX = { resumeFocusedGame() },
                         onSelect = { openGame(typeId, game.romPath) },

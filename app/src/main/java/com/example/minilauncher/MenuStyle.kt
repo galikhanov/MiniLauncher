@@ -1,8 +1,7 @@
 package com.example.minilauncher
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,19 +16,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -128,7 +127,7 @@ object MenuColors {
     /** The charging bolt, laid over the battery icon's white fill. */
     val BatteryBolt = Color(0xFF4D4D4D)
 
-    val PillFocused = Color.White
+    val PillSelected = Color.White
     val PillIdle = Color.Transparent
 
     /** The title pill and the hint bar: invisible on black, legible over a game. */
@@ -145,16 +144,11 @@ fun Modifier.pill(background: Color): Modifier = this
     .background(background)
     .padding(MenuDimens.PillInsets)
 
-fun Modifier.menuRowFocus(onFocused: (Boolean) -> Unit): Modifier = this
-    .onFocusChanged { onFocused(it.isFocused) }
-
 /**
- * Puts the focus on this row once it is in the composition, for the row a
- * screen opens on (MenuList.MenuPosition). Asked for from the row rather
- * than from the list around it: a lazy row exists only once the list has
- * measured, so a request issued alongside the list would find no row yet
- * and throw. Runs after the row's first frame - the row paints itself
- * highlighted from that frame so nothing is seen of the wait.
+ * Puts the focus on a screen's body once it is in the composition. The menu
+ * rows want none of this - their highlight is an index (MenuList.Selection) -
+ * so the one caller is the scrolling body of a screen with no rows at all
+ * (FilesScreen.ScrollingBody), which has to hold the focus to be sent keys.
  */
 @Composable
 fun Modifier.menuInitialFocus(take: Boolean): Modifier {
@@ -165,21 +159,20 @@ fun Modifier.menuInitialFocus(take: Boolean): Modifier {
 }
 
 /**
- * The gap above a row. Applied after [menuRowKeys], inside the focus target:
- * what the list scrolls into view is the focusable's rect, and a gap outside it
- * would leave a scrolled list one gap short of a row boundary.
+ * The gap above a row. Applied after [menuRowTap], so it sits inside the tap
+ * target rather than in a dead strip between rows.
  */
 fun Modifier.menuRowGap(): Modifier = this.padding(top = MenuDimens.RowGap)
 
 /**
  * Every key a menu row answers to, in one place. [onActivate] is A, and the
- * touch click, which is the same act; [onStart] and [onX] are the row's second
+ * touch tap, which is the same act; [onStart] and [onX] are the row's second
  * and third actions, where it has them - a game list launches from START and
  * resumes from X. [onStep] is the options rows' left/right, walking a value.
  *
- * A null action is a key this row does not take: it is left to the focus
- * search, which is what lets left/right move between columns on a row with no
- * value to step.
+ * A null action is a key this row does not take. The rows themselves listen to
+ * nothing: the host reads the key, looks the selected row's [RowKeys] up and
+ * runs it (MainActivity.dispatchKeyEvent, OverlayService.onKey).
  */
 class RowKeys(
     val onActivate: () -> Unit,
@@ -189,74 +182,47 @@ class RowKeys(
 )
 
 /**
- * A row's whole input contract: the keys of [keys], and touch under them. One
- * handler for all of them, so what a row listens to can be read in one place -
- * a list row and an options row then differ in what they draw, not in how they
- * listen.
+ * The row's touch half, and what it reports to accessibility. Deliberately not
+ * [clickable]: that makes the row focusable, and a focusable row would put a
+ * second, invisible highlight on the screen beside the one [Selection] draws -
+ * a D-pad press would move the focus while the index stayed put.
  *
- * It also makes the row focusable for the D-pad focus search. indication =
- * null: the default ripple draws a gray focus state layer over the pill; the
- * inverted pill IS our focus indication. [enabled] false is clickable's own
- * disabled state, which drops the row out of the focus search - so the D-pad
- * steps over it - and marks it disabled for accessibility. Pair it with
- * [PillLabel]'s enabled for the matching colour.
+ * A tap both moves the highlight to the row and activates it, which is what a
+ * touch does on any launcher. [enabled] false drops both, and marks the row
+ * disabled for accessibility; pair it with [PillLabel]'s enabled for the
+ * matching colour.
  */
 @Composable
-fun Modifier.menuRowKeys(enabled: Boolean = true, keys: RowKeys): Modifier = this
-    // clickable activates on the key UP, which costs the length of the hold.
-    // Preview rather than onKeyEvent: dispatch starts at the last key-input node
-    // in the chain (clickable's) and bubbles outwards, but every preview handler
-    // runs before all of those. clickable is left below to handle touch.
-    .onPreviewKeyEvent { event ->
-        if (!enabled) return@onPreviewKeyEvent false
-        val down = event.type == KeyEventType.KeyDown
-        val press = when {
-            event.isMenuActivate -> keys.onActivate
-            event.key == Key.ButtonStart -> keys.onStart
-            event.key == Key.ButtonX -> keys.onX
-            else -> null
+fun Modifier.menuRowTap(enabled: Boolean, selected: Boolean, onTap: () -> Unit): Modifier = this
+    .semantics {
+        role = Role.Button
+        this.selected = selected
+        if (!enabled) disabled()
+        onClick {
+            onTap()
+            true
         }
-        if (press != null) {
-            if (down && event.nativeKeyEvent.repeatCount == 0) press()
-            return@onPreviewKeyEvent true // the UP and any repeats too, so no one sees half a press
-        }
-        val delta = when (event.key) {
-            Key.DirectionLeft -> -1
-            Key.DirectionRight -> 1
-            else -> return@onPreviewKeyEvent false
-        }
-        val step = keys.onStep ?: return@onPreviewKeyEvent false
-        // A repeat steps again, so a held key walks a long list of values.
-        // Only the downs are consumed, which is all it takes to stop the focus
-        // search wandering sideways out of the row.
-        if (down) step(delta)
-        down
     }
-    .clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null,
-        enabled = enabled,
-        onClick = keys.onActivate,
+    .then(
+        if (!enabled) Modifier
+        else Modifier.pointerInput(Unit) { detectTapGestures { onTap() } }
     )
-
-private val KeyEvent.isMenuActivate: Boolean
-    get() = key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter
 
 @Composable
 fun PillLabel(
     text: String,
-    focused: Boolean,
+    selected: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
     MenuText(
         text,
         color = when {
-            focused -> MenuColors.ContentInverted
+            selected -> MenuColors.ContentInverted
             enabled -> MenuColors.Content
             else -> MenuColors.ContentDisabled
         },
-        modifier = modifier.pill(if (focused) MenuColors.PillFocused else MenuColors.PillIdle),
+        modifier = modifier.pill(if (selected) MenuColors.PillSelected else MenuColors.PillIdle),
         singleLine = true,
     )
 }

@@ -110,7 +110,7 @@ fun MenuScreen(
     modifier: Modifier = Modifier,
     leadingHints: List<Pair<String, String>> = emptyList(),
     emptyText: String = "Empty",
-    position: MenuPosition = remember { MenuPosition() },
+    selection: Selection = remember { Selection() },
 ) {
     MenuScaffold(
         title = title,
@@ -124,7 +124,7 @@ fun MenuScreen(
                 modifier = Modifier.padding(MenuDimens.PillInsets),
             )
         } else {
-            MenuList(entries, position = position)
+            MenuList(entries, selection = selection)
         }
     }
 }
@@ -172,7 +172,7 @@ private fun HintKey(label: String) {
         modifier = Modifier
             .height(size)
             .then(if (named) Modifier else Modifier.width(size))
-            .background(MenuColors.PillFocused, if (named) PillShape else CircleShape)
+            .background(MenuColors.PillSelected, if (named) PillShape else CircleShape)
             .padding(horizontal = if (named) MenuDimens.HintKeyWordInset else 0.dp),
         contentAlignment = Alignment.Center,
     ) {

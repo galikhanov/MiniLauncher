@@ -63,7 +63,7 @@ fun SlotPicker(
     Column(
         modifier = Modifier
             .width(width)
-            .background(MenuColors.PillFocused, SlotPickerShape)
+            .background(MenuColors.PillSelected, SlotPickerShape)
             .padding(inset),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

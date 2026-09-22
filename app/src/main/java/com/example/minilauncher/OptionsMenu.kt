@@ -34,18 +34,18 @@ import kotlin.math.roundToInt
 /*
  * MinUI-style options screen: the same chrome and pill rows as the launcher
  * menus, but the rows sit as a label/value table centred down the screen, and
- * the bottom line explains the focused option instead of listing button hints.
- * It serves the Options screen, a console's own settings and the console
+ * the bottom line explains the highlighted option instead of listing button
+ * hints. It serves the Options screen, a console's own settings and the console
  * catalogue alike (MainActivity.kt) - the catalogue being a screenful of action
  * rows whose names say enough, so it leaves that bottom line empty.
  *
  * The body is MenuList.kt's, so a list too long for the screen scrolls the same
- * way a game list does; a short one gathers around the middle of the screen.
- * Navigation is that same shared focus model - the focused row is the
- * highlighted one. Rows here take D-pad left/right as well, stepping through
- * the option's values; A steps forward too, via the row's clickable, unless the
- * row names an [OptionEntry.onSelect] - which is what A runs instead, on the
- * action rows and on a row whose value is set somewhere else entirely.
+ * way a game list does; a short one gathers around the middle of the screen,
+ * and the highlight is that same index. What a row's keys do is [keys] below,
+ * which the host runs: left and right step the option's values, and A steps
+ * forward too unless the row names an [OptionEntry.onSelect] - which is what A
+ * runs instead, on the action rows and on a row whose value is set somewhere
+ * else entirely.
  */
 
 /**
@@ -56,7 +56,7 @@ import kotlin.math.roundToInt
 data class OptionEntry(
     val label: String,
     /**
-     * Help text shown at the bottom of the screen while this row is focused.
+     * Help text shown at the bottom of the screen while this row is highlighted.
      * Empty on a screen whose rows speak for themselves - the line still holds
      * its space, so the table above it sits where it does on every other screen.
      */
@@ -97,23 +97,19 @@ private val OptionTableInset = 80.dp
 fun OptionsScreen(
     title: String,
     options: List<OptionEntry>,
-    position: MenuPosition = remember { MenuPosition() },
+    selection: Selection = remember { Selection() },
 ) {
-    val initialFocus = remember { position.target(options.size) { options[it].enabled } }
-    // Tracked by index, not by entry: the caller rebuilds the list whenever a
-    // value changes, so the entry objects are not stable across recomposition.
-    var describedIndex by remember { mutableIntStateOf(initialFocus) }
     MenuScaffold(
         title = title,
         titleAlignment = Alignment.CenterHorizontally,
         footer = {
             MenuText(
-                options.getOrNull(describedIndex)?.description.orEmpty(),
+                options.getOrNull(selection.index)?.description.orEmpty(),
                 color = MenuColors.Content,
                 fontSize = MenuTextSize.Caption,
                 textAlign = TextAlign.Center,
                 // Two lines are always reserved: a one-line description would
-                // otherwise let the centred table jump as focus moves
+                // otherwise let the centred table jump as the highlight moves
                 minLines = 2,
                 // A screen-wide footer, deliberately not tied to the width of
                 // the table above it - only to the screen's padding
@@ -126,17 +122,12 @@ fun OptionsScreen(
         MenuBody(
             options.size,
             centred = true,
-            position = position,
-            initialFocus = initialFocus,
-        ) { index, focusOnEntry ->
+            selection = selection,
+        ) { index ->
             OptionRow(
                 options[index],
-                initialFocus = focusOnEntry,
-                onFocused = {
-                    position.focused = index
-                    position.focusLanded = true
-                    describedIndex = index
-                },
+                selected = index == selection.index,
+                onTap = { selection.moveTo(index, options.size) { options[it].enabled } },
             )
         }
     }
@@ -145,39 +136,22 @@ fun OptionsScreen(
 @Composable
 private fun OptionRow(
     option: OptionEntry,
-    initialFocus: Boolean,
-    onFocused: () -> Unit,
+    selected: Boolean,
+    onTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var focused by remember { mutableStateOf(initialFocus && option.enabled) }
     Row(
         modifier = modifier
-            .menuRowFocus {
-                focused = it
-                if (it) onFocused()
-            }
-            .menuInitialFocus(initialFocus)
             .fillMaxWidth()
             .padding(horizontal = OptionTableInset)
-            .menuRowKeys(
-                option.enabled,
-                RowKeys(
-                    // A steps the value forward, unless the row names something
-                    // else for it to do - an action row, or one whose value is
-                    // set somewhere the row cannot walk to
-                    onActivate = {
-                        val select = option.onSelect
-                        if (select != null) select() else if (option.value != null) option.onCycle(1)
-                    },
-                    // Left/right step a value where there is one; a valueless
-                    // row leaves them to the focus search
-                    onStep = if (option.value != null) option.onCycle else null,
-                ),
-            )
+            .menuRowTap(option.enabled, selected) {
+                onTap()
+                option.keys().onActivate()
+            }
             .menuRowGap(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PillLabel(option.label, focused = focused, enabled = option.enabled)
+        PillLabel(option.label, selected = selected, enabled = option.enabled)
         Spacer(modifier = Modifier.width(OptionLabelValueGutter))
         if (option.value != null) {
             // Weighted, so the value column is the rest of the row: the label
@@ -185,7 +159,7 @@ private fun OptionRow(
             // remainder and ends on the row's right edge
             OptionValue(
                 option.value,
-                scrolling = focused,
+                scrolling = selected,
                 enabled = option.enabled,
                 modifier = Modifier
                     .weight(1f)
@@ -194,6 +168,20 @@ private fun OptionRow(
         }
     }
 }
+
+/**
+ * What the host runs for this row (MainActivity.dispatchKeyEvent). A steps the
+ * value forward, unless the row names something else for it to do - an action
+ * row, or one whose value is set somewhere the row cannot walk to; left and
+ * right step a value where there is one, and a valueless row takes neither.
+ */
+fun OptionEntry.keys(): RowKeys = RowKeys(
+    onActivate = {
+        val select = onSelect
+        if (select != null) select() else if (value != null) onCycle(1)
+    },
+    onStep = if (value != null) onCycle else null,
+)
 
 /** How much of a value is hidden past the end of its column, in pixels. */
 private class ValueOverflow {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -38,6 +39,7 @@ fun OverlayScreen(
     title: String,
     entries: List<MenuEntry>,
     slots: SlotPanel?,
+    selection: Selection = remember { Selection() },
 ) {
     MenuScaffold(
         title = title,
@@ -54,7 +56,11 @@ fun OverlayScreen(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             if (maxWidth >= MenuDimens.OverlayColumnsMinWidth) {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    MenuList(entries, modifier = Modifier.weight(1f - SlotPickerWidth))
+                    MenuList(
+                        entries,
+                        modifier = Modifier.weight(1f - SlotPickerWidth),
+                        selection = selection,
+                    )
                     Box(
                         modifier = Modifier
                             .weight(SlotPickerWidth)
@@ -69,7 +75,7 @@ fun OverlayScreen(
                 // Each block is as tall as its content: the rows take theirs,
                 // the panel what is left up to its cap, not a forced half
                 Column(modifier = Modifier.fillMaxSize()) {
-                    MenuList(entries)
+                    MenuList(entries, selection = selection)
                     Box(
                         modifier = Modifier
                             .weight(1f, fill = false)
