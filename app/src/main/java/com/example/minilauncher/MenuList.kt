@@ -7,7 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -32,8 +32,8 @@ import androidx.compose.ui.unit.Density
  * prefetcher) paints from the same index as every other row.
  *
  * What that costs is the scrolling Compose would otherwise do for free when
- * focus moved: [MenuBody] scrolls the selected row into view itself, which is
- * the LaunchedEffect below.
+ * focus moved: [MenuBody] scrolls the selected row into view itself, and has
+ * to do it in the frame that paints the row - see its SideEffect.
  */
 
 /**
@@ -115,6 +115,16 @@ class Selection {
 private enum class MenuListSlot { Probe, List }
 
 /**
+ * How many whole rows the viewport holds, which is what the scroll in
+ * [MenuBody] measures against. A plain field for the same reason
+ * [MenuRowHeight] is: it is written from inside a measure block, where a
+ * snapshot write would invalidate the layout that produced it.
+ */
+private class RowViewport {
+    var rows = 0
+}
+
+/**
  * Cached height of one menu row, for the viewport rounding in [MenuBody]. The
  * height only depends on the width, the density and the font scale, but the
  * measure block below reruns on every scroll step and every move of the
@@ -179,9 +189,8 @@ fun MenuList(
  * row stays empty. Touch flings can still stop between boundaries - accepted.
  *
  * The list opens scrolled to where [selection] says it was left, and follows
- * the highlight from then on: the effect below scrolls by whole rows, and only
- * far enough to bring the selected row back inside the viewport, so a step down
- * the list moves it one row rather than recentring it.
+ * the highlight from then on, in the same frame that paints it - see the
+ * SideEffect below for why that matters.
  */
 @Composable
 fun MenuBody(
@@ -193,23 +202,32 @@ fun MenuBody(
 ) {
     val rowHeights = LocalMenuRowHeight.current
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = selection.firstVisible)
+    val viewport = remember { RowViewport() }
     DisposableEffect(selection) {
         onDispose { selection.firstVisible = listState.firstVisibleItemIndex }
     }
+    // Read here, not only in the rows, so this composable recomposes when the
+    // highlight moves - which is what gets the scroll below into the same
+    // frame that paints the new row.
+    val selected = selection.index
     // What Compose does for free while focus drives a list, and does not once
-    // an index does. Read off layoutInfo rather than the row height above: it
-    // already accounts for the rounded viewport, and it is what a touch scroll
-    // leaves behind.
-    LaunchedEffect(selection.index, count) {
-        val info = listState.layoutInfo
-        val whole = info.visibleItemsInfo.count {
-            it.offset >= info.viewportStartOffset && it.offset + it.size <= info.viewportEndOffset
-        }
-        val first = listState.firstVisibleItemIndex
-        when {
-            selection.index < first -> listState.scrollToItem(selection.index)
-            whole > 0 && selection.index >= first + whole ->
-                listState.scrollToItem(selection.index - whole + 1)
+    // an index does: keep the highlighted row inside the viewport. It must
+    // land in the frame that paints it, or the row is briefly neither drawn
+    // where it was nor drawn where it is going, which reads as a blink at
+    // every step of a held key - hence requestScrollToItem, which the next
+    // remeasure applies, from a SideEffect, which runs before that remeasure.
+    // A suspending scrollToItem would land a frame or more later.
+    //
+    // The scroll is measured from what the list actually shows rather than
+    // from anything remembered, so a touch scroll is where it starts, and only
+    // the distance that brings the row back inside is taken - a step down the
+    // list moves it one row rather than recentring it.
+    SideEffect {
+        val rows = viewport.rows
+        if (rows > 0) {
+            val first = listState.firstVisibleItemIndex
+            val target = first.coerceIn(maxOf(0, selected - rows + 1), selected)
+            if (target != first) listState.requestScrollToItem(target)
         }
     }
     SubcomposeLayout(modifier) { constraints ->
@@ -224,6 +242,7 @@ fun MenuBody(
         val listHeight =
             if (rowHeight > 0) constraints.maxHeight - constraints.maxHeight % rowHeight
             else constraints.maxHeight
+        viewport.rows = if (rowHeight > 0) listHeight / rowHeight else 0
         val list = subcompose(MenuListSlot.List) {
             LazyColumn(
                 state = listState,
