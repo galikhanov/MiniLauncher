@@ -30,22 +30,22 @@ import java.io.File
 
 /*
  * One game, as the game list's A opens it: its title heading what the
- * metadata store knows - region and year, genre, developer, publisher, and the
- * record's own name and system - then what the launcher will do with it: the
- * console, the core, and the file itself. The box art sits to the right. The
- * title is a row of the content rather than the screen's title, since a game's
- * full name wraps where the title row would fade it, and the title row is left
- * empty so the body starts where it does on every other screen.
+ * metadata store knows - region and year, genre, developer, publisher - with
+ * the box art to the right. The title is a row of the content rather than
+ * the screen's title, since a game's full name wraps where the title row
+ * would fade it, and the title row is left empty so the body starts where it
+ * does on every other screen.
  *
- * That is more than a screenful, so the column scrolls on D-pad up and down
- * (FilesScreen.ScrollingBody, which holds the focus to be sent those keys).
- * Every other key is MainActivity.dispatchKeyEvent's: A and START launch the
- * game, X resumes it where the overlay's Quit left it (unhinted, as the list
- * row's X is hinted already), Y opens the game's files and B leaves. The box
- * art is read from disk here rather than handed in decoded, so the screen swap
- * does not wait on a file - and its column is laid out from the first frame
- * whenever there is a file to read, so the title does not rewrap when the
- * picture lands.
+ * The details column scrolls on D-pad up and down (FilesScreen.ScrollingBody,
+ * which holds the focus to be sent those keys): a long title and a long genre
+ * outgrow a small screen between them, and at a large system font scale so do
+ * fewer. Every other key is MainActivity.dispatchKeyEvent's: A and START launch
+ * the game, X resumes it where the overlay's Quit left it (unhinted, as the
+ * list row's X is hinted already), Y opens the game's files and B leaves. The
+ * box art is read from disk here rather than handed in decoded, so the screen
+ * swap does not wait on a file - and its column is laid out from the first
+ * frame whenever there is a file to read, so the title does not rewrap when
+ * the picture lands.
  */
 
 /**
@@ -81,9 +81,8 @@ private fun GameScreen(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val artWidth = minOf(maxWidth * BoxArtWidth, MenuDimens.BoxArtMaxWidth)
             Row(modifier = Modifier.fillMaxSize()) {
-                // The details outgrow the screen once a game has its whole
-                // record, so the column is the rowless screens' scrolling one
-                // (FilesScreen.kt): D-pad up and down read the rest of it
+                // The rowless screens' scrolling column (FilesScreen.kt), so
+                // details too tall for the screen can be read with the D-pad
                 ScrollingBody(modifier = Modifier.weight(1f)) {
                     for ((label, value) in listOf(null to title) + details) {
                         if (label != null) {
@@ -145,13 +144,6 @@ private fun GameScreenPreview() {
             null to "Action / Adventure",
             "Developer" to "Nintendo",
             "Publisher" to "Nintendo",
-            "Database" to "Legend of Zelda, The - A Link to the Past (USA)",
-            "System" to "Nintendo - Super Nintendo Entertainment System",
-            "Console" to "SNES",
-            "Core" to "Nintendo - SNES / SFC (Snes9x - Current)",
-            "File" to "Legend of Zelda, The - A Link to the Past (USA).sfc",
-            "Size" to "1.0 MB",
-            "Folder" to "/storage/emulated/0/ROMs/SNES",
         ),
     )
 }
