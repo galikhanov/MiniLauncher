@@ -949,18 +949,38 @@ class MainActivity : AppCompatActivity() {
     private fun gameScreen(game: Screen.Game) {
         val rom = File(game.romPath)
         val entry = metadata.get(game.consoleId, rom)
+        val console = consoles.find(game.consoleId)
+        // One stat per game rather than per composition
+        val size = remember(game.romPath) { rom.length() }
         GameScreen(
             title = entry?.displayTitle ?: rom.nameWithoutExtension,
             boxArt = metadata.boxArt(game.consoleId, rom).takeIf { entry != null },
-            details = entry?.let {
-                listOfNotNull(
-                    listOfNotNull(it.region, it.year?.toString()).joinToString(" ").ifEmpty { null }?.let { null to it },
-                    it.genre?.let { genre -> null to genre },
-                    it.developer?.let { developer -> "Developer" to developer },
-                    it.publisher?.let { publisher -> "Publisher" to publisher },
-                )
-            }.orEmpty(),
+            details = buildList {
+                // What the database knows first - it is what the screen is
+                // mostly for - then what the launcher will do with the game
+                entry?.let {
+                    listOfNotNull(it.region, it.year?.toString()).joinToString(" ")
+                        .ifEmpty { null }?.let { line -> add(null to line) }
+                    it.genre?.let { genre -> add(null to genre) }
+                    it.developer?.let { developer -> add("Developer" to developer) }
+                    it.publisher?.let { publisher -> add("Publisher" to publisher) }
+                    add("Database" to it.name)
+                    add("System" to it.system)
+                }
+                console?.type?.let { add("Console" to it.name) }
+                console?.coreEntry?.let { add("Core" to it.displayName) }
+                add("File" to rom.name)
+                add("Size" to fileSize(size))
+                rom.parent?.let { add("Folder" to it) }
+            },
         )
+    }
+
+    /** A ROM's size as a game list would say it: one decimal, and bytes only for the tiny ones. */
+    private fun fileSize(bytes: Long): String = when {
+        bytes >= 1L shl 20 -> "%.1f MB".format(bytes / (1L shl 20).toDouble())
+        bytes >= 1L shl 10 -> "%.1f KB".format(bytes / (1L shl 10).toDouble())
+        else -> "$bytes bytes"
     }
 
     /** The folder RetroArch files this console's states under (SaveStates.kt); null for a core the catalogue lacks. */

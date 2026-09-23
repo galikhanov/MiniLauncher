@@ -51,12 +51,12 @@ fun FilesScreen(files: List<String>) {
  * either way, so the focus search never runs on them.
  */
 @Composable
-fun ScrollingBody(content: @Composable ColumnScope.() -> Unit) {
+fun ScrollingBody(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     var viewportHeight by remember { mutableIntStateOf(0) }
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .onSizeChanged { viewportHeight = it.height }
             .menuInitialFocus(true)
