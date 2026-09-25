@@ -20,8 +20,8 @@ import java.util.zip.CRC32
 import java.util.zip.ZipFile
 
 /*
- * The download behind Options > Metadata: for every game the store
- * (Metadata.kt) has no entry for, a lookup in libretro's database for the
+ * The download behind Options > Metadata: for every game the library
+ * (GameLibrary.kt) has no entry for, a lookup in libretro's database for the
  * console's system and, on a hit, the box art from libretro's thumbnail
  * server. Both are what RetroArch's own scanner and thumbnail downloader use,
  * and neither takes an account or a key.
@@ -36,9 +36,10 @@ import java.util.zip.ZipFile
  *
  * One job at a time, on its own thread; [progress] is Compose state, read by
  * the metadata screen alone. Cancelling keeps every entry written so far; the
- * way to start over is [reset], which removes everything the store holds.
+ * way to start over is [reset], which removes every entry, box art and
+ * database.
  */
-class MetadataScraper(private val store: MetadataStore, private val scope: CoroutineScope) {
+class MetadataScraper(private val library: GameLibrary, private val scope: CoroutineScope) {
 
     companion object {
         private const val DATABASE_URL =
@@ -92,8 +93,8 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
     val running: Boolean get() = job?.isCompleted == false
 
     /**
-     * Counts what a run would cover, off the main thread - the scan reads
-     * every ROM folder and opens every playlist in it. Held by [job] like a
+     * Counts what a run would cover, off the main thread - a ROM folder
+     * changed since its last scan is scanned again first. Held by [job] like a
      * run is, so it neither starts beside one nor lets one start beside it;
      * a call made while a run is going is simply dropped, the run ending with
      * a count of its own.
@@ -103,8 +104,8 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
         job = scope.launch(Dispatchers.IO) { refreshStats(consoles) }
     }
 
-    // Scans every ROM folder, so it is called when the screen opens and when
-    // a run ends rather than on every recomposition in between
+    // Counts only the consoles whose folder can be read: the games of one
+    // that cannot (an SD card taken out) keep their rows, but a run skips them
     private fun refreshStats(consoles: List<Console>) {
         var games = 0
         var withFolder = 0
@@ -112,13 +113,14 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
         var unscrapeable = 0
         for (console in consoles) {
             val type = console.type ?: continue
-            val roms = console.games()
-            if (console.romsDir.isNotEmpty()) withFolder++
-            games += roms.size
+            if (!library.refresh(console)) continue
+            val count = library.count(console.typeId)
+            withFolder++
+            games += count
             if (type.libretroNames.isEmpty()) {
-                unscrapeable += roms.size
+                unscrapeable += count
             } else {
-                withMetadata += roms.count { store.get(console.typeId, it) != null }
+                withMetadata += library.countScraped(console.typeId)
             }
         }
         stats = Stats(games, withFolder, withMetadata, unscrapeable)
@@ -159,7 +161,7 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
         if (running) return
         error = null
         job = scope.launch(Dispatchers.IO) {
-            store.clear()
+            library.clearMetadata()
             refreshStats(consoles)
         }
     }
@@ -167,34 +169,32 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
     private suspend fun scrape(consoles: List<Console>) {
         val work = consoles.mapNotNull { console ->
             val type = console.type ?: return@mapNotNull null
-            if (type.libretroNames.isEmpty()) return@mapNotNull null
-            Triple(console, type, console.games())
+            if (type.libretroNames.isEmpty() || !library.refresh(console)) return@mapNotNull null
+            console to type
         }
-        val total = work.sumOf { it.third.size }
-        var done = work.sumOf { (console, _, roms) ->
-            roms.count { store.get(console.typeId, it) != null }
-        }
+        val total = work.sumOf { (console, _) -> library.count(console.typeId) }
+        var done = work.sumOf { (console, _) -> library.countScraped(console.typeId) }
         progress = Progress(done, total, null)
-        for ((console, type, roms) in work) {
-            val pending = roms.filter { store.get(console.typeId, it) == null }
+        for ((console, type) in work) {
+            val pending = library.unscraped(console.typeId)
             if (pending.isEmpty()) continue
             progress = Progress(done, total, type.name)
             val databases = type.libretroNames.map { system -> system to database(system) }
-            for (rom in pending) {
+            for ((gameId, fileName) in pending) {
                 currentCoroutineContext().ensureActive()
+                val rom = File(console.romsDir, fileName)
                 val hit = databases.firstNotNullOfOrNull { (system, database) ->
                     database.find(rom, type.extensions)?.let { system to it }
                 }
                 if (hit != null) {
                     val (system, record) = hit
-                    val art = store.boxArt(console.typeId, rom)
+                    val art = library.boxArt(console.typeId, fileName)
                     if (!art.exists()) download(boxArtUrl(system, record.name), art)
                     // A playlist is found through one disc but stands for all
                     // of them, so it is not titled after that disc
                     val playlist = rom.extension.equals("m3u", ignoreCase = true)
-                    store.put(
-                        console.typeId,
-                        rom,
+                    library.putMetadata(
+                        gameId,
                         GameMetadata(
                             name = if (playlist) discSetName(record.name) else record.name,
                             system = system,
@@ -214,7 +214,7 @@ class MetadataScraper(private val store: MetadataStore, private val scope: Corou
     // Downloaded once and kept: the next run, for a handful of new games, then
     // costs one small download per game rather than megabytes per console
     private fun database(system: String): DatabaseIndex {
-        val file = store.database(system)
+        val file = library.database(system)
         if (!file.exists()) download(databaseUrl(system), file)
         // A system the catalogue names but libretro has no database for
         // (a thumbnail-only folder) simply matches nothing

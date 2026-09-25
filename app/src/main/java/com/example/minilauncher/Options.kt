@@ -12,13 +12,10 @@ import androidx.core.content.edit
  * (MainActivity builds its rows, OptionsMenu.kt renders them). Settings that
  * belong to one console live in Consoles.kt instead.
  *
- * Like the console list, this is Compose state as well as a SharedPreferences
- * entry: reading it inside composition redraws the row, writing it keeps the
- * choice for the next launch.
+ * This is Compose state as well as a SharedPreferences entry: reading it
+ * inside composition redraws the row, writing it keeps the choice for the
+ * next launch.
  */
-
-/** The one preferences file both stores write to (ConsoleStore is the other). */
-internal const val LAUNCHER_PREFS = "launcher_options"
 
 /**
  * A button the in-game menu can be bound to. [padButton] is what goes into the
@@ -40,6 +37,7 @@ enum class MenuButton(val label: String, val padButton: Int) {
 class OptionsStore(context: Context) {
 
     companion object {
+        private const val PREFS = "launcher_options"
         private const val KEY_MENU_BUTTON = "menu_button"
 
         // Back is the one choice that is not also a RetroPad button, so it is
@@ -47,7 +45,7 @@ class OptionsStore(context: Context) {
         val DEFAULT_MENU_BUTTON = MenuButton.Back
     }
 
-    private val prefs = context.getSharedPreferences(LAUNCHER_PREFS, Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private var storedMenuButton by mutableStateOf(loadMenuButton())
 

@@ -1,11 +1,7 @@
 package com.example.minilauncher
 
-import android.content.Context
+import android.content.ContentValues
 import androidx.compose.runtime.mutableStateListOf
-import androidx.core.content.edit
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
 
 /*
  * The consoles the user has added - the launcher home screen's list, and the
@@ -14,9 +10,10 @@ import java.io.File
  * A console is a ConsoleType from the generated catalogue (ConsoleTypes.kt)
  * plus the choices that catalogue cannot make: which RetroArch build to launch
  * into, which of the type's cores to run, and where its games are kept. The
- * list is Compose state as well as a SharedPreferences entry: reading it
- * inside composition makes the home screen redraw when a console is added or
- * removed, writing it persists the list for the next launch.
+ * list is Compose state as well as rows in the launcher database
+ * (LauncherDatabase.kt): reading it inside composition makes the home screen
+ * redraw when a console is added or removed, and every change is written
+ * through to its row.
  */
 
 /**
@@ -45,137 +42,102 @@ data class Console(
      */
     val coreEntry: Core?
         get() = type?.core(core)
-
-    /**
-     * The ROM files in [romsDir], by name, a multi-file game counted once: a
-     * playlist or cue sheet stands in for the files it names (DiscSets.kt).
-     * Scanned afresh on every call, so a newly copied ROM appears without an
-     * app restart. Finds nothing without All Files Access on stock Android
-     * 11+, which is what the home screen's storage row grants (doc §8).
-     */
-    fun games(): List<File> {
-        val extensions = type?.extensions ?: return emptyList()
-        if (romsDir.isEmpty()) return emptyList()
-        val files = File(romsDir).listFiles()
-            .orEmpty()
-            .filter {
-                it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in extensions
-            }
-        val members = files.filter(::isDiscSet).flatMap(::discSetMembers).mapTo(HashSet()) { it.lowercase() }
-        return files
-            .filterNot { it.name.lowercase() in members }
-            .sortedBy { it.name.lowercase() }
-    }
 }
 
-class ConsoleStore(context: Context) {
+/** A RetroArch build games can be launched into (doc §4), as the retroarch_builds table has it. */
+data class RetroArchBuild(
+    val pkg: String,
+    /** What the form's RetroArch row displays - the package names are too long for a row. */
+    val abi: String,
+    /** What the Play Store lists the build as - the name to look for there. */
+    val storeName: String,
+)
+
+class ConsoleStore(private val database: LauncherDatabase) {
 
     companion object {
-        private const val KEY_CONSOLES = "consoles"
-
-        private const val FIELD_TYPE = "type"
-        private const val FIELD_PKG = "pkg"
-        private const val FIELD_CORE = "core"
-        private const val FIELD_ROMS_DIR = "roms"
-
-        // The RetroArch builds we can launch into (doc §4), keyed by the label
-        // the settings row shows - the package names are too long for a row,
-        // so its description names the selected one instead. Every package
-        // here must also be in the manifest's <queries> block, or it looks
-        // "not installed" to us even when it is (Android 11+ visibility).
-        val RETROARCH_BUILDS = mapOf(
-            "Universal" to "com.retroarch",
-            "AArch32" to "com.retroarch.ra32",
-            "AArch64" to "com.retroarch.aarch64",
-        )
-
-        // Not the first entry: the 64-bit build is the one this design was
-        // verified against (doc §1) and the one the target device runs
+        // Not the first build: the 64-bit one is what this design was
+        // verified against (doc §1) and what the target device runs
         const val DEFAULT_RETROARCH_PKG = "com.retroarch.aarch64"
-
-        // What the Play Store lists each build as - the name to look for
-        // there (the setup's Install RetroArch step). The 32-bit build is
-        // not on the store at all; it comes from retroarch.com.
-        private val RETROARCH_STORE_NAMES = mapOf(
-            "com.retroarch" to "RetroArch",
-            "com.retroarch.ra32" to "RetroArch (32-bit)",
-            "com.retroarch.aarch64" to "RetroArch Plus",
-        )
-
-        /** ABI label of a build - what the form's RetroArch row displays. */
-        fun retroarchAbi(pkg: String): String =
-            RETROARCH_BUILDS.entries.first { it.value == pkg }.key
-
-        /** A build as the Play Store names it. */
-        fun retroarchStoreName(pkg: String): String = RETROARCH_STORE_NAMES.getValue(pkg)
     }
 
-    private val prefs = context.getSharedPreferences(LAUNCHER_PREFS, Context.MODE_PRIVATE)
+    /** The builds a console can launch into, in the order its form steps through them. */
+    val builds: List<RetroArchBuild> = loadBuilds()
+
+    fun build(pkg: String): RetroArchBuild = builds.first { it.pkg == pkg }
 
     /** Added consoles, by name - the order the home screen lists them in. */
     val consoles = mutableStateListOf<Console>().apply { addAll(load().sortedBy(::sortKey)) }
 
     fun find(typeId: String): Console? = consoles.find { it.typeId == typeId }
 
-    /** Adds a console, or replaces the one already registered for its type. */
+    /**
+     * Adds a console, or replaces the one already registered for its type. A
+     * changed folder forgets when the old one was scanned, so the next game
+     * list scans the new one (GameLibrary.kt).
+     */
     fun save(console: Console) {
         val existing = consoles.indexOfFirst { it.typeId == console.typeId }
+        val values = ContentValues().apply {
+            put("retroarch_package", console.retroarchPkg)
+            put("core", console.core)
+            put("roms_dir", console.romsDir)
+        }
         if (existing >= 0) {
+            if (consoles[existing].romsDir != console.romsDir) values.putNull("roms_dir_modified")
+            database.writableDatabase.update("consoles", values, "type_id = ?", arrayOf(console.typeId))
             consoles[existing] = console
         } else {
+            values.put("type_id", console.typeId)
+            database.writableDatabase.insertOrThrow("consoles", null, values)
             val after = consoles.indexOfFirst { sortKey(it) > sortKey(console) }
             consoles.add(if (after < 0) consoles.size else after, console)
         }
-        persist()
     }
 
+    /** Removes the console, and with it every game and metadata row it had. */
     fun remove(typeId: String) {
+        database.writableDatabase.delete("consoles", "type_id = ?", arrayOf(typeId))
         consoles.removeAll { it.typeId == typeId }
-        persist()
     }
 
     private fun sortKey(console: Console) = console.type?.name.orEmpty().lowercase()
 
-    private fun load(): List<Console> {
-        val stored = prefs.getString(KEY_CONSOLES, null) ?: return emptyList()
-        val array = try {
-            JSONArray(stored)
-        } catch (e: org.json.JSONException) {
-            return emptyList()
+    private fun loadBuilds(): List<RetroArchBuild> =
+        database.readableDatabase.rawQuery(
+            "SELECT package, abi, store_name FROM retroarch_builds ORDER BY rowid",
+            null,
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(RetroArchBuild(cursor.getString(0), cursor.getString(1), cursor.getString(2)))
+                }
+            }
         }
-        return (0 until array.length()).mapNotNull { i ->
-            val entry = array.optJSONObject(i) ?: return@mapNotNull null
-            val typeId = entry.optString(FIELD_TYPE)
-            val type = consoleType(typeId) ?: return@mapNotNull null
-            Console(
-                typeId = typeId,
-                // A build or core that is no longer offered (renamed package,
-                // edited catalogue) falls back rather than dropping the
-                // console: the user keeps the entry and can re-pick in the form
-                retroarchPkg = entry.optString(FIELD_PKG)
-                    .takeIf { it in RETROARCH_BUILDS.values } ?: DEFAULT_RETROARCH_PKG,
-                core = entry.optString(FIELD_CORE)
-                    .takeIf { type.core(it) != null } ?: type.cores.first().file,
-                // Empty on an entry written before the field existed, which is
-                // the same state as a console whose folder is yet to be picked
-                romsDir = entry.optString(FIELD_ROMS_DIR),
-            )
-        }
-    }
 
-    private fun persist() {
-        val array = JSONArray()
-        for (console in consoles) {
-            array.put(
-                JSONObject()
-                    .put(FIELD_TYPE, console.typeId)
-                    .put(FIELD_PKG, console.retroarchPkg)
-                    .put(FIELD_CORE, console.core)
-                    .put(FIELD_ROMS_DIR, console.romsDir)
-            )
+    // A console whose type the catalogue has dropped keeps its row but is not
+    // listed; a core the catalogue has dropped falls back to the type's default
+    // rather than losing the console, and the user can re-pick it in the form
+    private fun load(): List<Console> =
+        database.readableDatabase.rawQuery(
+            "SELECT type_id, retroarch_package, core, roms_dir FROM consoles",
+            null,
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val typeId = cursor.getString(0)
+                    val type = consoleType(typeId) ?: continue
+                    add(
+                        Console(
+                            typeId = typeId,
+                            retroarchPkg = cursor.getString(1),
+                            core = cursor.getString(2).takeIf { type.core(it) != null } ?: type.cores.first().file,
+                            romsDir = cursor.getString(3),
+                        )
+                    )
+                }
+            }
         }
-        prefs.edit { putString(KEY_CONSOLES, array.toString()) }
-    }
 }
 
 /** Steps a value to its next/previous position in [this], wrapping at both ends. */

@@ -1,0 +1,104 @@
+package com.example.minilauncher
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+
+/*
+ * The launcher's own database, in private storage: the RetroArch builds a
+ * console can launch into, the consoles the user added (Consoles.kt), and
+ * their games with what was scraped about them (GameLibrary.kt). The console
+ * catalogue is not in here - it ships with the code (ConsoleTypes.kt) and is
+ * referred to by its type id.
+ *
+ * A console owns its games and a game its metadata, both through ON DELETE
+ * CASCADE, so removing a console is one delete.
+ */
+class LauncherDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION) {
+
+    companion object {
+        private const val NAME = "launcher.db"
+        private const val VERSION = 1
+    }
+
+    init {
+        // The scraper writes from its thread while a game list is read on the
+        // main one; with a write-ahead log the read does not wait for it
+        setWriteAheadLoggingEnabled(true)
+    }
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        db.setForeignKeyConstraintsEnabled(true)
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE retroarch_builds (
+                package TEXT PRIMARY KEY,
+                abi TEXT NOT NULL,
+                store_name TEXT NOT NULL
+            )
+            """
+        )
+        db.execSQL(
+            """
+            CREATE TABLE consoles (
+                type_id TEXT PRIMARY KEY,
+                retroarch_package TEXT NOT NULL REFERENCES retroarch_builds(package),
+                core TEXT NOT NULL,
+                roms_dir TEXT NOT NULL,
+                roms_dir_modified INTEGER
+            )
+            """
+        )
+        db.execSQL(
+            """
+            CREATE TABLE games (
+                id INTEGER PRIMARY KEY,
+                console_type_id TEXT NOT NULL REFERENCES consoles(type_id) ON DELETE CASCADE,
+                file_name TEXT NOT NULL,
+                file_title TEXT NOT NULL,
+                UNIQUE (console_type_id, file_name)
+            )
+            """
+        )
+        db.execSQL(
+            """
+            CREATE TABLE game_metadata (
+                game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                system TEXT NOT NULL,
+                display_title TEXT NOT NULL,
+                year INTEGER,
+                developer TEXT,
+                publisher TEXT,
+                genre TEXT
+            )
+            """
+        )
+        // In the order a console's form steps through them. Every package
+        // here must also be in the manifest's <queries> block, or it looks
+        // "not installed" to us even when it is (Android 11+ visibility). The
+        // store name is what the Play Store lists a build as; the 32-bit one
+        // is not on the store at all, it comes from retroarch.com.
+        for ((pkg, abi, storeName) in listOf(
+            Triple("com.retroarch", "Universal", "RetroArch"),
+            Triple("com.retroarch.ra32", "AArch32", "RetroArch (32-bit)"),
+            Triple("com.retroarch.aarch64", "AArch64", "RetroArch Plus"),
+        )) {
+            db.insertOrThrow(
+                "retroarch_builds",
+                null,
+                ContentValues().apply {
+                    put("package", pkg)
+                    put("abi", abi)
+                    put("store_name", storeName)
+                },
+            )
+        }
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+}

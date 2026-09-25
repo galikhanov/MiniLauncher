@@ -7,7 +7,7 @@ import java.io.IOException
  * Games made of several files: an m3u playlist standing for a set of discs,
  * and a cue sheet standing for the track files it names. A game list shows
  * the file that stands for the set and hides the files it names
- * (Consoles.kt), so a two-disc game is one row and a Redump cue is not
+ * (GameLibrary.kt), so a two-disc game is one row and a Redump cue is not
  * followed by its twenty bins. The scraper looks a playlist up through its
  * first disc (MetadataScraper.kt): libretro's databases know discs, never
  * playlists. The game screen's Files lists the whole set (gameFiles).

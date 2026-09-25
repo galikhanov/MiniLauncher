@@ -44,8 +44,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   launcher home screen (the added consoles, then Apps, and a Setup row while a step the
   launcher cannot work without is still to do — the three grants, a console, RetroArch
   installed), a console's game list
-  (`Console.games()`: scanned from that console's own ROM folder, filtered by its
-  extensions, each row titled from the metadata store where it has an entry), a game's own
+  (`GameLibrary`: the console's game rows, titled from the scraped metadata where a game
+  has an entry), a game's own
   screen, the options screen, the console picker, a console's own settings and the metadata
   download. In a game list A opens the game's screen and START launches it; on that screen
   A and START both launch. `launchGame()` writes the config, starts `OverlayService` and
@@ -142,25 +142,40 @@ One APK, a handful of loosely coupled pieces (doc §2):
   several files: an `.m3u` playlist standing for a set of discs, a `.cue` sheet standing for
   its track files. `discSetMembers()` reads the file names a set refers to, without any
   folder — a hand-written m3u's paths are not reliably right, so members are looked for by
-  name beside the set. `Console.games()` hides those members, so a two-disc game is one row
+  name beside the set. The folder scan (`GameLibrary.kt`) hides those members, so a two-disc game is one row
   (the m3u) and a Redump cue is not followed by its bins; the scraper looks an m3u up
   through its first disc (libretro's databases have records for discs, none for playlists)
   and stores it under that record's name with the `(Disc N)` tag removed (`discSetName()`),
   since the playlist stands for every disc. A disc shown on its own row — no m3u beside it —
   keeps its disc tag in `displayTitle()`, the one tag that survives, so two discs can be
   told apart. Pure Kotlin, covered by the JVM unit tests.
+- **[LauncherDatabase.kt](app/src/main/java/com/example/minilauncher/LauncherDatabase.kt)** —
+  the launcher's SQLite database, in private storage (`databases/launcher.db`, a plain
+  `SQLiteOpenHelper`, no Room): `retroarch_builds` (the three builds, seeded in `onCreate`
+  — an enum kept as a table, which `consoles` references), `consoles`, `games` (one row per
+  ROM file, by `console_type_id` and `file_name`) and `game_metadata` (at most one row per
+  game, present only for a game the scraper found, so `name` and `system` are `NOT NULL`
+  and the other fields' NULLs mean "libretro has no value"). A console owns its games and
+  a game its metadata through `ON DELETE CASCADE`, so Remove Console is one delete and
+  takes the console's games, metadata and all, with it. The console catalogue
+  (`ConsoleTypes.kt`) deliberately stays in code: it is reference data that ships with the
+  app, referred to by its stable type id. Write-ahead logging, so a game list read on the
+  main thread does not wait for the scraper's writes. Nothing is migrated from the
+  SharedPreferences entry the console list was once kept in.
 - **[Consoles.kt](app/src/main/java/com/example/minilauncher/Consoles.kt)** — the consoles
   the user added: a catalogue entry plus the choices it cannot make — the RetroArch build
-  (`RETROARCH_BUILDS`: `com.retroarch` / `com.retroarch.ra32` / `com.retroarch.aarch64`,
-  shown as Universal/AArch32/AArch64 and kept in sync with the manifest's `<queries>`), the
+  (a `retroarch_builds` row: `com.retroarch` / `com.retroarch.ra32` /
+  `com.retroarch.aarch64`, shown as Universal/AArch32/AArch64 and kept in sync with the
+  manifest's `<queries>`; `ConsoleStore.builds` is the table as loaded), the
   core, and `romsDir`, the folder its games are scanned from — empty until picked, since no
-  folder is right by default, and empty is also what a console stored before the field
-  existed reads as. The list is kept in name order — sorted on load, inserted in place on
+  folder is right by default. The list is kept in name order — sorted on load, inserted in place on
   save — which is the order home lists it in. Picture settings (scaling, shaders, core options) are not the launcher's:
   the user sets them in RetroArch's own menu and RetroArch saves them into our config and
-  beside it (doc §8, §8.1). Stored entries may still carry fields from settings the launcher
-  no longer has; the reader ignores them.
-  Compose state *and* a SharedPreferences entry, persisted as one JSON array.
+  beside it (doc §8, §8.1). A stored core the catalogue has dropped reads as the type's
+  default; a console whose type it has dropped keeps its row but is not listed.
+  Compose state *and* `consoles` rows, every change written through. A changed `romsDir`
+  clears the console's `roms_dir_modified`, which is what makes the next game list scan
+  the new folder.
   A console is looked up by its type id at the moment it is used, never captured — a game
   list outlives an edit made from it, so a held `Console` would launch the core it had
   before, and two presses inside one frame would both step from the same value.
@@ -169,8 +184,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `MenuButton` — which gamepad button opens the in-game menu (Back, L2, R2, L3,
   R3), written into the generated config as `input_ai_service_btn`. The ids it carries are
   Android keycodes, because that is how RetroArch's Android joypad driver names buttons
-  (doc §5). Same shape as `ConsoleStore`, and both stores read the one prefs file named by
-  `LAUNCHER_PREFS`.
+  (doc §5). Compose state and a SharedPreferences entry: a setting, not a row anything
+  refers to, so it stays out of the database.
 - **[RecommendedConfig.kt](app/src/main/java/com/example/minilauncher/RecommendedConfig.kt)** —
   the setup's Configuration step: tables of keys for the launcher's config and, per core
   (keyed by `Core.file`), core options and a shader preset, written into the folder
@@ -197,14 +212,29 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `MenuScaffold`, the Files screen's `BulletList`, a caption line of text (under the list
   where the list is the point, above it where it introduces the list) and a hint bar.
   Their keys are `MainActivity.dispatchKeyEvent`'s.
-- **[Metadata.kt](app/src/main/java/com/example/minilauncher/Metadata.kt)** — what is known
-  about a game beyond its file: `GameMetadata` (the libretro database name, year, developer,
-  publisher, genre) and `MetadataStore`, which keeps it under
-  `<shared>/MiniLauncher/metadata/` — one JSON per console keyed by ROM file name, the box
-  art as `<typeId>/<rom name>.png`, and the downloaded databases in `rdb/`. Only a found game
-  is written: a miss is retried on the next run, which costs nothing once the database is
-  local. Synchronized, because the scraper writes from its thread while a list is built on
-  the main one.
+- **[GameLibrary.kt](app/src/main/java/com/example/minilauncher/GameLibrary.kt)** — every
+  added console's games as `games` rows, and what the scraper found about them
+  (`GameMetadata`: the libretro database name, year, developer, publisher, genre, as a
+  `game_metadata` row). The rows follow the ROM folder by its modification time, which
+  changes whenever a file in it is added, removed or renamed (verified on the Retroid's
+  exFAT SD card through FUSE): `consoles.roms_dir_modified` holds the time read *before*
+  the last scan's listing, and a folder whose time still matches is listed from the
+  database alone. That is the whole point of the table — listing a folder through Android's
+  storage FUSE daemon costs about 0.4 ms per entry, so a GBA folder of 1 489 ROMs (plus
+  1 489 macOS `._` files) took ~1 s per open, every open, the shell's `ls` included; from
+  the database the same list opens in ~50 ms. A rescan adds and removes rows rather than
+  rewriting them, so a game still in the folder keeps its metadata. A folder that is not
+  there or cannot be listed (`listFiles()` null — an SD card taken out) leaves the rows
+  alone instead of being taken for an empty one, which would drop every game's metadata.
+  `cachedGames()` is the main thread's cheap path (a stat and a query) and answers null
+  when a scan is due; `games()`/`refresh()` scan, block, and are serialised. The list is
+  ordered in SQL by `COALESCE(scraped display title, file title) COLLATE NOCASE`, the
+  scraped `display_title` stored with the entry since `displayTitle()` is Kotlin. Box art
+  and the downloaded databases are files in private storage beside the database:
+  `files/boxart/<typeId>/<rom file name without extension>.png` — derived from the ROM's
+  name, never stored, and not keyed on the game's row id, which a file removed and re-added
+  would change — and `files/rdb/<system>.rdb`. Only a found game gets a row: a miss is
+  retried on the next run, which costs nothing once the database is local.
 - **[MetadataScraper.kt](app/src/main/java/com/example/minilauncher/MetadataScraper.kt)** —
   the download behind Options → Metadata, from libretro's own data (no account, no
   key): the console type's `libretroNames` name an `.rdb` in libretro-database and a folder
@@ -215,11 +245,13 @@ One APK, a handful of loosely coupled pieces (doc §2):
   sharing a name are merged before lookup: a database built from several DAT sources (NES
   has 30 000 records for 1 500 USA titles) lists a game once per dump, and libretro's year,
   developer and genre hang off particular dumps — rarely the first listed, and often not the
-  one a ROM's CRC lands on. One job on
+  one a ROM's CRC lands on. It works through the
+  `game_metadata`-less rows of the consoles whose folder can be read, after
+  `GameLibrary.refresh()` has brought them in step, and saves a match as one row. One job on
   `lifecycleScope` + IO; `progress`, `stats` and `error` are Compose state read by
   `MetadataScreen` alone. A downloads what is missing; Y asks to reset — the screen shows
   the question in place of its numbers (`MainActivity.confirmingReset`), A there removes
-  the whole metadata folder (entries, box art, databases; `MetadataStore.clear()`) and B
+  every entry, box art and database (`GameLibrary.clearMetadata()` — the game rows stay) and B
   keeps it — after which START downloads everything again, against fresh databases. B
   during a download cancels; the job stops at the next game and everything written stays.
   `running` is "not completed" rather than "active" so a second A during that wind-down
@@ -428,7 +460,11 @@ Two rendering details exist purely to keep a screen swap down to one heavy frame
 with `dumpsys gfxinfo <pkg> framestats` before changing either. A swap is the one frame that
 composes the whole screen, at most followed by a cheap one — what must not happen is a
 second *full* composition. The key that opens a game list is handled inside that frame, so
-its duration includes the folder scan, not just the composition. `MenuText`'s clip flag is written
+its duration includes the folder's stat and the game query, not just the composition — and
+a list whose folder changed opens empty ("Scanning the ROM folder") and is filled by a
+second full composition when the scan comes back off the main thread
+(`MainActivity.fillGameList`, which is why `Screen.Menu`'s rows are snapshot state): a
+one-second frame is the worse trade. `MenuText`'s clip flag is written
 from `onTextLayout` and read *only* in the layer and draw blocks, never in composition —
 reading it in composition made the game list take 3 full frames instead of 1. And `MenuList`'s
 probe-row height is cached in a `MenuRowHeight` provided through `LocalMenuRowHeight`

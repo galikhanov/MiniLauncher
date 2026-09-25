@@ -32,7 +32,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
@@ -60,7 +62,7 @@ private val ROW_KEYS = setOf(
 )
 
 // What All Files Access is below Android 11 (manifest); write is what the
-// config and the metadata store need beside the ROM scan's read.
+// config needs beside the ROM scan's read.
 private val LEGACY_STORAGE_PERMISSIONS = arrayOf(
     Manifest.permission.READ_EXTERNAL_STORAGE,
     Manifest.permission.WRITE_EXTERNAL_STORAGE,
@@ -68,11 +70,12 @@ private val LEGACY_STORAGE_PERMISSIONS = arrayOf(
 
 class MainActivity : AppCompatActivity() {
 
-    private val consoles by lazy { ConsoleStore(this) }
+    private val database by lazy { LauncherDatabase(this) }
+    private val consoles by lazy { ConsoleStore(database) }
     private val options by lazy { OptionsStore(this) }
-    private val metadata by lazy { MetadataStore() }
+    private val library by lazy { GameLibrary(database, filesDir) }
     // On lifecycleScope, so a download dies with the activity
-    private val scraper by lazy { MetadataScraper(metadata, lifecycleScope) }
+    private val scraper by lazy { MetadataScraper(library, lifecycleScope) }
 
     // One level of the launcher menu. Moving between screens is swapping the
     // current one; within a screen the highlight is its Selection, and every
@@ -172,9 +175,9 @@ class MainActivity : AppCompatActivity() {
 
         class Menu(
             val title: String,
-            val entries: List<MenuEntry>,
+            entries: List<MenuEntry>,
             val hints: List<Pair<String, String>>,
-            val emptyText: String = "Empty",
+            emptyText: String = "Empty",
             override val parent: Screen? = null,
             /**
              * Set on a console's game list: SELECT opens that console's form.
@@ -185,6 +188,12 @@ class MainActivity : AppCompatActivity() {
             val consoleId: String? = null,
         ) : Screen {
             override val selection = Selection()
+
+            // Snapshot state, unlike every other screen's rows: a game list
+            // whose folder has to be scanned opens empty and is filled when the
+            // scan comes back (fillGameList)
+            var entries by mutableStateOf(entries)
+            var emptyText by mutableStateOf(emptyText)
         }
 
         /**
@@ -228,16 +237,18 @@ class MainActivity : AppCompatActivity() {
             // The game screen names its own game; every other screen clears it
             // first, so a game list's opening row can name one below
             setFrontGame((value as? Screen.Game)?.let { FrontGame(it.consoleId, it.romPath) })
-            val selection = value.selection
-            if (selection != null) {
-                val rows = rowsOf(value)
-                if (rows != null) {
-                    selection.settle(rows.count, rows.enabled)
-                    if (rows.count > 0) rows.onSelected(selection.index)
-                }
-            }
+            selectOpeningRow(value)
             confirmingReset = false
         }
+
+    // Where a screen's highlight lands when it is shown, and the game of that
+    // row put in front
+    private fun selectOpeningRow(screen: Screen) {
+        val selection = screen.selection ?: return
+        val rows = rowsOf(screen) ?: return
+        selection.settle(rows.count, rows.enabled)
+        if (rows.count > 0) rows.onSelected(selection.index)
+    }
 
     /** The metadata screen is asking whether to remove everything downloaded (Y, then A or B). */
     private var confirmingReset by mutableStateOf(false)
@@ -387,7 +398,7 @@ class MainActivity : AppCompatActivity() {
             homeApp = isHomeApp(),
             overlay = Settings.canDrawOverlays(this),
             storage = hasStoragePermission(),
-            installedBuilds = ConsoleStore.RETROARCH_BUILDS.values
+            installedBuilds = consoles.builds.map { it.pkg }
                 .filterTo(HashSet()) { RetroArchLaunch.dataDir(packageManager, it) != null },
         )
         refreshResumable()
@@ -671,7 +682,7 @@ class MainActivity : AppCompatActivity() {
             description = "Download titles, years and box art for every game, from libretro's database.",
             onSelect = {
                 // The numbers land a moment after the screen does: counting
-                // them reads every ROM folder
+                // them scans again every ROM folder changed since its last scan
                 scraper.refreshStatsAsync(consoles.consoles)
                 screen = Screen.Metadata
             },
@@ -722,7 +733,7 @@ class MainActivity : AppCompatActivity() {
             ),
             OptionEntry(
                 label = "RetroArch",
-                description = retroArchBuilds().joinToString(" and ") { ConsoleStore.retroarchStoreName(it) } +
+                description = retroArchBuilds().joinToString(" and ") { consoles.build(it).storeName } +
                     " from the Play Store, the build games are launched into. A opens its store page.",
                 value = if (installed) "Installed" else "Not installed",
                 onSelect = { openStore() },
@@ -837,10 +848,10 @@ class MainActivity : AppCompatActivity() {
                 label = "RetroArch",
                 description = "RetroArch build that games are launched into " +
                     "(${console.retroarchPkg}).",
-                value = ConsoleStore.retroarchAbi(console.retroarchPkg),
+                value = consoles.build(console.retroarchPkg).abi,
                 onCycle = { delta ->
                     update(consoleId) {
-                        val builds = ConsoleStore.RETROARCH_BUILDS.values.toList()
+                        val builds = consoles.builds.map { build -> build.pkg }
                         it.copy(retroarchPkg = builds.cycledFrom(it.retroarchPkg, delta))
                     }
                 },
@@ -908,7 +919,7 @@ class MainActivity : AppCompatActivity() {
         refreshParentGameList(consoleId)
     }
 
-    // A game list is scanned when it opens, so the one this form was opened
+    // A game list is read when it opens, so the one this form was opened
     // from holds what the folder before it held. Replacing the form's parent
     // rather than the form is what keeps the highlight on the row just used.
     private fun refreshParentGameList(consoleId: String) {
@@ -918,38 +929,52 @@ class MainActivity : AppCompatActivity() {
         current.parent = gameListScreen(console) ?: return
     }
 
-    // Rows carry the downloaded title where there is one, sorted by what they
-    // show rather than by file name so the two orders never disagree on screen
+    // Filled in the frame that opens it when the folder is unchanged since its
+    // last scan (GameLibrary.kt); otherwise opened empty and filled once a
+    // scan off the main thread comes back, since listing a large folder takes
+    // about a second
     private fun gameListScreen(console: Console): Screen.Menu? {
         val type = console.type ?: return null
-        val typeId = console.typeId
-        val titles = metadata.entries(typeId)
-        return Screen.Menu(
+        val menu = Screen.Menu(
             title = type.name,
-            entries = console.games()
-                .map { rom -> rom to (titles[rom.name]?.displayTitle ?: rom.nameWithoutExtension) }
-                .sortedBy { (_, label) -> label.lowercase() }
-                .map { (rom, label) ->
-                    val game = FrontGame(typeId, rom.absolutePath)
-                    MenuEntry(
-                        label,
-                        onSelected = { setFrontGame(game) },
-                        onStart = { launchGame(typeId, game.romPath) },
-                        onX = { resumeFrontGame() },
-                        onSelect = { openGame(typeId, game.romPath) },
-                    )
-                },
+            entries = emptyList(),
             // SELECT and START go unhinted here: four pairs overrun the target
             // screen's width at the menu font size, and the home screen already
             // names SELECT
             hints = listOf("B" to "BACK", "A" to "OPEN"),
-            emptyText = when {
-                console.romsDir.isEmpty() -> "No ROM folder set - SELECT to pick one"
-                !File(console.romsDir).isDirectory -> "Folder not found: ${console.romsDir}"
-                else -> "No games found"
-            },
-            consoleId = typeId,
+            emptyText = "Scanning the ROM folder",
+            consoleId = console.typeId,
         )
+        val cached = library.cachedGames(console)
+        if (cached != null) {
+            fillGameList(menu, console, cached)
+        } else {
+            lifecycleScope.launch {
+                val games = withContext(Dispatchers.IO) { library.games(console) }
+                fillGameList(menu, console, games)
+            }
+        }
+        return menu
+    }
+
+    private fun fillGameList(menu: Screen.Menu, console: Console, games: List<Game>) {
+        val typeId = console.typeId
+        menu.entries = games.map {
+            val game = FrontGame(typeId, File(console.romsDir, it.fileName).absolutePath)
+            MenuEntry(
+                it.title,
+                onSelected = { setFrontGame(game) },
+                onStart = { launchGame(typeId, game.romPath) },
+                onX = { resumeFrontGame() },
+                onSelect = { openGame(typeId, game.romPath) },
+            )
+        }
+        menu.emptyText = when {
+            console.romsDir.isEmpty() -> "No ROM folder set - SELECT to pick one"
+            !File(console.romsDir).isDirectory -> "Folder not found: ${console.romsDir}"
+            else -> "No games found"
+        }
+        if (screen === menu) selectOpeningRow(menu)
     }
 
     private fun openGameList(console: Console) {
@@ -982,10 +1007,10 @@ class MainActivity : AppCompatActivity() {
     @Composable
     private fun gameScreen(game: Screen.Game) {
         val rom = File(game.romPath)
-        val entry = metadata.get(game.consoleId, rom)
+        val entry = remember(game) { library.metadata(game.consoleId, rom.name) }
         GameScreen(
             title = entry?.displayTitle ?: rom.nameWithoutExtension,
-            boxArt = metadata.boxArt(game.consoleId, rom).takeIf { entry != null },
+            boxArt = library.boxArt(game.consoleId, rom.name).takeIf { entry != null },
             details = entry?.let {
                 listOfNotNull(
                     listOfNotNull(it.region, it.year?.toString()).joinToString(" ").ifEmpty { null }?.let { null to it },
