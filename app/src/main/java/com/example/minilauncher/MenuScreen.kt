@@ -139,8 +139,8 @@ fun BoxScope.HintBars(leading: List<Pair<String, String>>, trailing: List<Pair<S
     if (trailing.isNotEmpty()) HintBar(trailing, modifier = Modifier.align(Alignment.CenterEnd))
 }
 
-// Legend only - the presses themselves are handled by focus navigation (and
-// the service's B/BACK interception)
+// Legend only - the presses themselves are the host's (MainActivity's
+// dispatchKeyEvent, OverlayService's onKey)
 @Composable
 fun HintBar(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
     Row(

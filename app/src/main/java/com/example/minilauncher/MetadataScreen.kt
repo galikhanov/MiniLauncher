@@ -9,13 +9,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 
 /*
- * Options > Metadata: a screen with nothing to focus, just what the
- * download would cover and, once it runs, how far it has got. A starts it and
- * B cancels it; Y asks whether to remove everything downloaded, a question
- * the screen then shows in place of its numbers until A removes or B keeps.
- * All taken by MainActivity.dispatchKeyEvent, since there is no row for the
- * focus system to hand a key to. The numbers are MetadataScraper's; this
- * only lays them out.
+ * Options > Metadata: a screen with no rows, just what the download would
+ * cover and, once it runs, how far it has got. A starts it and B cancels it;
+ * Y asks whether to remove everything downloaded, a question the screen then
+ * shows in place of its numbers until A removes or B keeps. All taken by
+ * MainActivity.dispatchKeyEvent (rowlessAction). The numbers are
+ * MetadataScraper's; this only lays them out.
  */
 
 @Composable

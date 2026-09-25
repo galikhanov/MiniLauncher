@@ -88,7 +88,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   not; a disabled row means "cannot be chosen" (a system already in the catalogue), never
   "already done". Permissions is a second `OptionsScreen` with the three grants and their
   state; Cores, Shaders and Configuration are Files-style screens (`SetupScreens.kt`): a
-  bulleted list and a line of text, nothing to focus — the added consoles' cores by their
+  bulleted list and a line of text, with no rows — the added consoles' cores by their
   display names with the instruction under them, one per core; the shader instruction alone;
   and the confirmation naming the files a write would replace, where A writes them
   (`RecommendedConfig.kt`) and leaves. Y on the first two opens RetroArch's own menu through
@@ -234,19 +234,20 @@ One APK, a handful of loosely coupled pieces (doc §2):
 - **[MetadataScreen.kt](app/src/main/java/com/example/minilauncher/MetadataScreen.kt)**,
   **[GameScreen.kt](app/src/main/java/com/example/minilauncher/GameScreen.kt)** and
   **[FilesScreen.kt](app/src/main/java/com/example/minilauncher/FilesScreen.kt)** — the
-  screens with nothing to focus: the download's numbers, one game's box art beside its
+  screens with no rows: the download's numbers, one game's box art beside its
   details (region and year on one line — the region read off the database name's tags,
   `region()` in `LibretroDatabase.kt`, not a stored field — then genre, developer,
   publisher), and the bulleted list of the files a game is made of (`gameFiles()` in
   `DiscSets.kt`: the ROM, then a set's members and theirs, an m3u of cues of bins), which the
-  game screen's Y opens — its `BulletList` and `ScrollingBody` serve the setup's screens
-  too. Their A/START/B — the game screen's X and Y and the metadata screen's Y — are taken
-  in `MainActivity.dispatchKeyEvent`, since no row is there to receive a key. D-pad up and
-  down on the list screens are the one exception: `ScrollingBody` is a focusable column
-  that takes the focus on show and scrolls a quarter of its height per press, so a file
-  list longer than the screen (the Configuration confirmation grows with the consoles)
-  can be read through. Those screens are the one place focus survives: with no rows to
-  index, the body focuses itself to be sent keys. The box art is
+  game screen's Y opens — its `BulletList` and `ScrollingBody` serve the game screen's
+  details and the setup's screens too. Their keys are all `MainActivity.dispatchKeyEvent`'s
+  (`rowlessAction()`): A/START/B, the game screen's X and Y and the metadata screen's Y.
+  Up and down scroll a `ScrollingBody` a quarter of its viewport per press, a held key
+  repeating, so a body longer than the screen (the Configuration confirmation grows with
+  the consoles) can be read through. The `ScrollState` belongs to the screen
+  (`Screen.scroll`), so it is the host that moves it and nothing in the body takes a key;
+  the step is an animation, launched on `AndroidUiDispatcher.Main`, the one context that
+  carries the frame clock an animation needs. The box art is
   decoded from disk inside the screen (`produceState` on IO) so the screen swap does not
   wait on a file.
 - **[RomFolder.kt](app/src/main/java/com/example/minilauncher/RomFolder.kt)** — the one place
@@ -260,10 +261,11 @@ One APK, a handful of loosely coupled pieces (doc §2):
   foreground service owning the overlay window (`TYPE_APPLICATION_OVERLAY`, added hidden at
   launch) and the trigger HTTP server. Open/close only flips window focusability and
   visibility. The overlay is the menu (Continue, Save, Load, Settings, Quit) plus the slot panel,
-  shown beside it whenever Save or Load is the highlighted row — the rows report their
-  focus through `MenuEntry.onFocused`. Left/right on those rows step the slot (taken in the
-  service's `onKey`, like every other key there); A on the row is the confirm,
-  through the row's ordinary activation; B hides the overlay. Which slots are taken is read
+  shown beside it whenever Save or Load is the highlighted row — read off the overlay's
+  `Selection` index rather than reported by the rows. Every key is the service's `onKey`:
+  up and down walk the menu, left/right on Save and Load step the slot, A runs the
+  highlighted row (on those two, the confirm), B hides the overlay. `show()` puts the
+  highlight back on Continue at every open, as MinUI reopens on Resume. Which slots are taken is read
   once per open, and the taken slots' pictures are decoded right after on a worker thread
   (`readSlots()`), a batch overtaken by the next open being dropped. The launch intent tells
   the service which ROM is running, which titles the overlay and locates its slot files.
@@ -302,8 +304,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   at content start on a resume launch only (doc §7.1, §8). A game whose file exists gets an
   X hint at the footer's left end of its list row, and X launches it with `resume = true`
   from that row and from its screen. Which game is in front — the list's highlighted row
-  (`MenuEntry.onFocused`) or the open game screen, set by the screen setter so it survives
-  a trip to Files and back — is `MainActivity.focusedGame`, and its resumability is re-read
+  (`MenuEntry.onSelected`) or the open game screen, set by the screen setter so it survives
+  a trip to Files and back — is `MainActivity.frontGame`, and its resumability is re-read
   in `onResume`, because the game just quit has a state its list was built without.
 - **[AiServiceHttpServer.kt](app/src/main/java/com/example/minilauncher/AiServiceHttpServer.kt)**
   (trigger in) + **[NciClient.kt](app/src/main/java/com/example/minilauncher/NciClient.kt)**
@@ -338,7 +340,7 @@ to the nearest enabled row when the one it remembers has since been disabled (a 
 added, in the catalogue) or dropped (a done setup row, on home).
 [OptionsMenu.kt](app/src/main/java/com/example/minilauncher/OptionsMenu.kt) is the odd one
 out: it reuses `MenuScaffold` but fills it with a label/value table and a help line for the
-focused option instead of a hint bar. It serves the options screen, a console's own settings
+highlighted option instead of a hint bar. It serves the options screen, a console's own settings
 *and* the console catalogue alike — the catalogue being a screenful of valueless rows whose
 names say enough, so it passes no descriptions and that line stays blank (it still holds its
 space, so the table sits at the same height on every screen). A row's A normally steps its value, unless the
@@ -353,7 +355,7 @@ The value column is not a width chosen anywhere: the label takes what it needs a
 is weighted, so it is the screen and the option's own name that decide how much room a value
 gets. Values end on the row's right edge, which is what lines them up down the screen
 however much of it each row hands them. `OptionValue` covers the rest: a value that still
-overruns its column is walked to its far end and back while its row is focused — holding at
+overruns its column is walked to its far end and back while its row is highlighted — holding at
 each end, both edges fading over what is still hidden — rather than being truncated, since
 `mupen64plus_next_gles2` and `_gles3` are the same string until nearly the end. Its overflow
 travels from the measure block to the animation in a plain field for the same reason
@@ -386,21 +388,20 @@ that is the view `show()`/`hide()` toggle, and on the ComposeView the dim would 
 the running game. The title pill is drawn unconditionally: invisible against the launcher's
 black, legible against a game.
 
-Navigation is a selection index, not Compose's focus system (this is the
-`experiment/index-selection` branch; `main` uses focus traversal). The highlighted row is
-`Selection.index`, and the host reads every key and decides what it means: `MainActivity`
-for the launcher, `OverlayService` for the overlay. Nothing in the composition is
-focusable, so no focus search runs and no window-focus change lands a highlight of its
-own. Gamepad buttons still arrive via Android's fallback keymap (BUTTON_A → DPAD_CENTER,
-BUTTON_B → BACK), which is why both codes activate a row.
+Navigation is a selection index. The highlighted row is `Selection.index`, and the host
+reads every key and decides what it means: `MainActivity` for the launcher, `OverlayService`
+for the overlay. Nothing in either composition is focusable or listens for a key, so each
+window has one key reader and each screen one highlight. Gamepad buttons arrive via
+Android's fallback keymap as well as themselves (BUTTON_A → DPAD_CENTER, BUTTON_B → BACK),
+which is why both codes of each are handled.
 
-Every key is read in one place, so there is no "outside the model" any more. The launcher's
-`dispatchKeyEvent` takes them in this order: SELECT and B first, being every screen's; then
-up and down, which walk the screen's own `Selection`; then the rest, which belong to the
-highlighted row and are looked up as its `RowKeys` (`MenuEntry.keys()`, `OptionEntry.keys()`).
-A screen with no rows — `Screen.selection` null: Metadata, Game, Files, Remove Console and
-the setup's Cores, Shaders and Configuration — sends A/START/X/Y to `rowlessAction()`
-instead. `OverlayService.onKey` is the same shape for the overlay's five rows.
+The launcher's `dispatchKeyEvent` takes keys in this order: SELECT and B first, being every
+screen's; then up and down, which walk the screen's `Selection`; then the rest, which belong
+to the highlighted row and are looked up as its `RowKeys` (`MenuEntry.keys()`,
+`OptionEntry.keys()`). A screen with no rows — `Screen.selection` null: Metadata, Game,
+Files, Remove Console and the setup's Cores, Shaders and Configuration — scrolls its body on
+up and down (`Screen.scroll`) and sends A/START/X/Y to `rowlessAction()`.
+`OverlayService.onKey` is the same shape for the overlay's five rows.
 
 Worth knowing about the keys themselves:
 
@@ -418,26 +419,29 @@ Worth knowing about the keys themselves:
 - **SELECT** opens whatever settings the current screen has — the options screen from home,
   a console's own settings from its game list — and is consumed everywhere else.
 - **Rows are not focusable**, and must not become so: `Modifier.clickable` would make them
-  focusable, and a focus highlight would then sit on the screen beside the index's own.
-  `Modifier.menuRowTap` is a `pointerInput` tap plus semantics for exactly that reason.
+  focusable, and the focused row and the highlighted one would then be two different things
+  — a key the host passes on (a keyboard's Enter) would activate whichever row held the
+  focus. `Modifier.menuRowTap` is a `pointerInput` tap plus semantics for exactly that
+  reason.
 
 Two rendering details exist purely to keep a screen swap down to one heavy frame; verify
 with `dumpsys gfxinfo <pkg> framestats` before changing either. A swap is the one frame that
-composes the whole screen, followed by one or two cheap ones (a few ms: the focus landing on
-the opening row, and the X hint it brings) — what must not happen is a second *full*
-composition. `MenuText`'s clip flag is written
+composes the whole screen, at most followed by a cheap one — what must not happen is a
+second *full* composition. The key that opens a game list is handled inside that frame, so
+its duration includes the folder scan, not just the composition. `MenuText`'s clip flag is written
 from `onTextLayout` and read *only* in the layer and draw blocks, never in composition —
 reading it in composition made the game list take 3 full frames instead of 1. And `MenuList`'s
 probe-row height is cached in a `MenuRowHeight` provided through `LocalMenuRowHeight`
 **above** MainActivity's `key(current)`, so a screen swap reuses it rather than re-measuring
 on the frame that swap makes most expensive.
 
-The stock focus quirks this replaced are gone with it: no swallowed first press after
-entering touch mode, and no highlight landing wherever a window focus change puts it. What
-the index has to do for itself is what focus used to do for free — `MenuBody` scrolls the
-selected row into view (a `LaunchedEffect` on the index), `Selection.step` skips disabled
-rows, and `OverlayService.show()` puts the highlight back on the first row, which
-reproduces MinUI's "reopen on Resume". Still no wrap-around at list ends.
+What the index does for itself: `MenuBody` keeps the highlighted row inside the viewport
+in the frame that paints it — `requestScrollToItem` from a `SideEffect`, which the next
+remeasure applies; a suspending `scrollToItem` would land a frame later, and the row would
+blink out at every step of a held key. `Selection.step` skips disabled rows and stops at the
+ends (no wrap-around); `Selection.settle` lands a screen returned to on its remembered row,
+or the nearest enabled one; and `OverlayService.show()` puts the highlight on the first row,
+MinUI's "reopen on Resume".
 
 ### The loop that makes it work (doc §3)
 
@@ -471,9 +475,10 @@ reproduces MinUI's "reopen on Resume". Still no wrap-around at list ends.
   RetroArch's menu (Save Current Configuration — `config_save_on_exit` is `false`), and
   `writeConfig()` re-asserts our keys over that save (doc §8).
 - The HTTP server binds loopback only; keep it that way.
-- The overlay window's root view must stay **non-focusable**. It fills the window, so if it
-  takes the view focus a D-pad focus search finds no candidate below it and focus never
-  enters the menu — the overlay renders but ignores the D-pad (doc §6.2).
+- **One key reader per window**: `MainActivity.dispatchKeyEvent` for the launcher,
+  `OverlayService.onKey` for the overlay, and nothing in either composition focusable or
+  handling a key. The overlay's `KeyInterceptingFrameLayout` must stay its window's root —
+  that is what hands `onKey` every key before any child (doc §6.2).
 - The AI Service hook is a side door, not an API — when bumping the supported RetroArch
   version, re-verify the findings in doc §5–§7.
 
@@ -486,12 +491,14 @@ re-read.
 Worth a comment:
 
 - A line that looks redundant or removable but is load-bearing: `MenuDimens.PillInsets`
-  applied in exactly one place, the `onPreviewKeyEvent` sitting next to a `clickable`.
-- A constraint an obvious "cleanup" would violate: the overlay root staying non-focusable,
+  applied in exactly one place, `MenuBody` reading `selection.index` though only its rows
+  paint from it.
+- A constraint an obvious "cleanup" would violate: the rows staying non-focusable,
   `clipped` never being read during composition, `MenuRowHeight` holding plain fields
   instead of snapshot state.
 - A choice made *against* the obvious alternative — name the alternative and why it lost
-  ("Preview rather than onKeyEvent: …", "Plain fields rather than snapshot state: …").
+  ("requestScrollToItem rather than scrollToItem: …", "Plain fields rather than snapshot
+  state: …").
 - A fact that lives outside this repo: RetroArch behaviour, an Android dispatch order, a
   device quirk. Cite the design doc by section (`doc §6.3`) where it is written up.
 

@@ -352,16 +352,13 @@ Implementation notes (as built in `OverlayService`):
   measure/layout pass better paid at launch.
 - **HTTP callbacks arrive off the main thread** — hop to the main handler before touching
   the window.
-- **The root view must stay non-focusable.** Menu navigation is Compose focus traversal
-  (`MenuList.kt`), and a focusable root would hold the view focus itself; since it fills
-  the window and the `ComposeView` occupies the same rect, a D-pad focus search from it
-  finds no candidate "below" and focus can never reach the menu rows — the overlay renders
-  but ignores the D-pad. No `requestFocus()` on show either: when the window gains focus
-  Android assigns default focus into the Compose content, which lands on the first row
-  (*Resume*), reproducing the old "reopen on Resume" behaviour for free.
-- **Touch mode:** Android suppresses focus indicators in touch mode, so the first D-pad
-  press after the window enters touch mode only exits it; the highlight stays put for that
-  press. Same on the launcher screens — accepted, not worked around.
+- **Every key the window gets reaches `OverlayService.onKey` first**, through the window's
+  root view (`KeyInterceptingFrameLayout`), before any child sees it. The menu's highlight
+  is an index (`Selection`, `MenuList.kt`) that `onKey` moves: up and down walk it, left and
+  right step the save slot, A runs the highlighted row, B hides the overlay. Nothing in the
+  Compose content is focusable, so view focus inside the window plays no part in the menu.
+- **Opens on the first row.** `show()` puts the highlight on *Continue* at every open —
+  MinUI's "reopen on Resume".
 
 ### 6.3 Android focus/pause findings (verified against 1.22.2 source)
 
@@ -416,8 +413,8 @@ overlay tracks its slots itself (`SaveStates.kt`): eight of them, RetroArch slot
 so RetroArch's own menu and hotkeys, which walk up from 0, never land on one. MinUI's slot
 panel (`SlotPicker.kt`) — a framed preview box over a row of dots — sits beside the menu
 whenever Save or Load is the highlighted row; left/right pick the slot (taken by the
-service's key interceptor, so the focus search never wanders sideways) and A on the row is
-the confirm. The panel is not focusable (§6.2). The slot is remembered across opens. Whether a
+service's key handler, like every key the overlay reads) and A on the row is the confirm.
+The panel takes no keys of its own (§6.2). The slot is remembered across opens. Whether a
 slot is taken is read off the file system: RetroArch names a state after the content and
 files it under the core that made it — `<savestate_directory>/<core name>/<content
 name>.state<slot>` (`.state` alone for slot 0) — and §8 pins that directory and layout. The

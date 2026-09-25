@@ -226,12 +226,12 @@ class OverlayService : Service() {
         }
         ensureOverlayView()
         isShowing = true
-        // Opens on the first row, as MinUI reopens on Resume. The window
-        // gaining focus used to do this by itself; an index has to be told.
+        // Opens on the first row, as MinUI reopens on Resume
         selection.moveTo(0, menuEntries.size) { true }
         readSlots()
         overlayView?.visibility = View.VISIBLE
-        // Make focusable so D-pad/keys go to overlay and RetroArch loses focus
+        // Window-focusable, so the window takes the keys and RetroArch loses
+        // window focus - which is what pauses it (doc §6.3)
         params?.let { p ->
             p.flags = p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
             try {
@@ -337,17 +337,9 @@ class OverlayService : Service() {
             }
         }
 
-        // Window focusability is flipped in show()/hide(). Keys not taken by
-        // onKey() flow down to the ComposeView, where focus navigation drives
-        // the menu (MenuList.kt).
-        //
-        // The root must stay NON-focusable: a focusable root fills the window
-        // and would hold the view focus itself, and a D-pad focus search from
-        // it finds no candidate below (the ComposeView occupies the same
-        // rect), so focus could never reach the menu rows.
+        // Window focusability is flipped in show()/hide(). Every key the
+        // window gets reaches onKey() through this root before any child.
         val view = KeyInterceptingFrameLayout(this, ::onKey).apply {
-            isFocusable = false
-            isFocusableInTouchMode = false
             // The dim over the game must stay on this root: show()/hide()
             // toggle THIS view's visibility, so the dim disappears with the
             // menu. Anywhere below, it would linger over the running game.
@@ -409,7 +401,7 @@ class OverlayService : Service() {
 }
 
 // Root of the overlay window: every key the window receives passes through
-// dispatchKeyEvent here first, before any child (or Compose focus) sees it
+// dispatchKeyEvent here first, before any child sees it
 private class KeyInterceptingFrameLayout(
     context: Context,
     private val onKey: (KeyEvent) -> Boolean,

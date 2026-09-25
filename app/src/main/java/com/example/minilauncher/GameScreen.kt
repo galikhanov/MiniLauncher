@@ -2,6 +2,7 @@ package com.example.minilauncher
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -36,16 +38,15 @@ import java.io.File
  * would fade it, and the title row is left empty so the body starts where it
  * does on every other screen.
  *
- * The details column scrolls on D-pad up and down (FilesScreen.ScrollingBody,
- * which holds the focus to be sent those keys): a long title and a long genre
- * outgrow a small screen between them, and at a large system font scale so do
- * fewer. Every other key is MainActivity.dispatchKeyEvent's: A and START launch
- * the game, X resumes it where the overlay's Quit left it (unhinted, as the
- * list row's X is hinted already), Y opens the game's files and B leaves. The
- * box art is read from disk here rather than handed in decoded, so the screen
- * swap does not wait on a file - and its column is laid out from the first
- * frame whenever there is a file to read, so the title does not rewrap when
- * the picture lands.
+ * The details column is a ScrollingBody (FilesScreen.kt): a long title and a
+ * long genre outgrow a small screen between them, and at a large system font
+ * scale so do fewer. Its keys are all MainActivity.dispatchKeyEvent's: up and
+ * down scroll the details, A and START launch the game, X resumes it where the
+ * overlay's Quit left it (unhinted, as the list row's X is hinted already), Y
+ * opens the game's files and B leaves. The box art is read from disk here
+ * rather than handed in decoded, so the screen swap does not wait on a file -
+ * and its column is laid out from the first frame whenever there is a file to
+ * read, so the title does not rewrap when the picture lands.
  */
 
 /**
@@ -57,8 +58,9 @@ fun GameScreen(
     title: String,
     boxArt: File?,
     details: List<Pair<String?, String>>,
+    scroll: ScrollState,
 ) {
-    GameScreen(title, hasArt = boxArt != null, art = boxArt?.let { loadBitmap(it) }, details)
+    GameScreen(title, hasArt = boxArt != null, art = boxArt?.let { loadBitmap(it) }, details, scroll)
 }
 
 /** [hasArt] reserves the box art column; [art] is what fills it once decoded. */
@@ -68,6 +70,7 @@ private fun GameScreen(
     hasArt: Boolean,
     art: ImageBitmap?,
     details: List<Pair<String?, String>>,
+    scroll: ScrollState,
 ) {
     MenuScaffold(
         title = "",
@@ -81,9 +84,7 @@ private fun GameScreen(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val artWidth = minOf(maxWidth * BoxArtWidth, MenuDimens.BoxArtMaxWidth)
             Row(modifier = Modifier.fillMaxSize()) {
-                // The rowless screens' scrolling column (FilesScreen.kt), so
-                // details too tall for the screen can be read with the D-pad
-                ScrollingBody(modifier = Modifier.weight(1f)) {
+                ScrollingBody(scroll, modifier = Modifier.weight(1f)) {
                     for ((label, value) in listOf(null to title) + details) {
                         if (label != null) {
                             MenuText(label, color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
@@ -145,6 +146,7 @@ private fun GameScreenPreview() {
             "Developer" to "Nintendo",
             "Publisher" to "Nintendo",
         ),
+        scroll = rememberScrollState(),
     )
 }
 
@@ -156,6 +158,7 @@ private fun GameScreenWithoutMetadataPreview() {
         hasArt = false,
         art = null,
         details = emptyList(),
+        scroll = rememberScrollState(),
     )
 }
 

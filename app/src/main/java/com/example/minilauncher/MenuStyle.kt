@@ -7,15 +7,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -145,20 +142,6 @@ fun Modifier.pill(background: Color): Modifier = this
     .padding(MenuDimens.PillInsets)
 
 /**
- * Puts the focus on a screen's body once it is in the composition. The menu
- * rows want none of this - their highlight is an index (MenuList.Selection) -
- * so the one caller is the scrolling body of a screen with no rows at all
- * (FilesScreen.ScrollingBody), which has to hold the focus to be sent keys.
- */
-@Composable
-fun Modifier.menuInitialFocus(take: Boolean): Modifier {
-    if (!take) return this
-    val requester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { requester.requestFocus() }
-    return focusRequester(requester)
-}
-
-/**
  * The gap above a row. Applied after [menuRowTap], so it sits inside the tap
  * target rather than in a dead strip between rows.
  */
@@ -183,9 +166,10 @@ class RowKeys(
 
 /**
  * The row's touch half, and what it reports to accessibility. Deliberately not
- * [clickable]: that makes the row focusable, and a focusable row would put a
- * second, invisible highlight on the screen beside the one [Selection] draws -
- * a D-pad press would move the focus while the index stayed put.
+ * [clickable]: that makes the row focusable, and the focused row and the
+ * highlighted one would then be two different things - a key the host passes
+ * on (a keyboard's Enter, say) would activate whichever row held the focus
+ * rather than the one [Selection] highlights.
  *
  * A tap both moves the highlight to the row and activates it, which is what a
  * touch does on any launcher. [enabled] false drops both, and marks the row

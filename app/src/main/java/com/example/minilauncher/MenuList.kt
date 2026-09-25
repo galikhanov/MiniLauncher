@@ -23,17 +23,14 @@ import androidx.compose.ui.unit.Density
  * game list, in-game overlay, and - through MenuBody - the options screens in
  * OptionsMenu.kt).
  *
- * Navigation is an index, not Compose's focus system: the highlighted row is
- * [Selection.index], the D-pad moves it, and the host - MainActivity for the
- * launcher, OverlayService for the overlay - is the one place that reads a key
- * and decides what it means. Nothing here is focusable, so no focus search
- * runs, no window-focus change lands a highlight of its own, and a row that
- * the lazy list composes again (scrolled back into view, or precomposed by the
- * prefetcher) paints from the same index as every other row.
- *
- * What that costs is the scrolling Compose would otherwise do for free when
- * focus moved: [MenuBody] scrolls the selected row into view itself, and has
- * to do it in the frame that paints the row - see its SideEffect.
+ * The highlighted row is [Selection.index], and the host - MainActivity for
+ * the launcher, OverlayService for the overlay - is the one place that reads a
+ * key and decides what it means: the D-pad moves the index, and the other keys
+ * run the highlighted row's [RowKeys]. Nothing here is focusable or takes a
+ * key, and every row paints from that one index, including one the lazy list
+ * composes again (scrolled back into view, or precomposed by the prefetcher).
+ * [MenuBody] keeps the highlighted row inside the viewport, in the frame that
+ * paints it - see its SideEffect.
  */
 
 /**
@@ -210,13 +207,12 @@ fun MenuBody(
     // highlight moves - which is what gets the scroll below into the same
     // frame that paints the new row.
     val selected = selection.index
-    // What Compose does for free while focus drives a list, and does not once
-    // an index does: keep the highlighted row inside the viewport. It must
-    // land in the frame that paints it, or the row is briefly neither drawn
-    // where it was nor drawn where it is going, which reads as a blink at
-    // every step of a held key - hence requestScrollToItem, which the next
-    // remeasure applies, from a SideEffect, which runs before that remeasure.
-    // A suspending scrollToItem would land a frame or more later.
+    // Keeps the highlighted row inside the viewport. The scroll must land in
+    // the frame that paints the row, or the row is briefly neither drawn where
+    // it was nor drawn where it is going, which reads as a blink at every step
+    // of a held key - hence requestScrollToItem, which the next remeasure
+    // applies, from a SideEffect, which runs before that remeasure. A
+    // suspending scrollToItem would land a frame or more later.
     //
     // The scroll is measured from what the list actually shows rather than
     // from anything remembered, so a touch scroll is where it starts, and only

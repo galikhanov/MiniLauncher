@@ -1,6 +1,6 @@
 package com.example.minilauncher
 
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -10,72 +10,55 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.onSizeChanged
-import kotlinx.coroutines.launch
 
 /*
  * The files a game is made of, as the game screen's Y opens it: a bulleted
  * list of full file names - one line for a cartridge, the playlist and every
- * disc behind it for a multi-disc game (DiscSets.kt). No row on it takes the
- * focus; B leaves, taken by MainActivity.dispatchKeyEvent. Its ScrollingBody
- * and BulletList are the setup's too (SetupScreens.kt).
+ * disc behind it for a multi-disc game (DiscSets.kt). It has no rows; up and
+ * down scroll it and B leaves, all MainActivity.dispatchKeyEvent's. Its
+ * ScrollingBody and BulletList are the setup's too (SetupScreens.kt).
  */
 
 @Composable
-fun FilesScreen(files: List<String>) {
+fun FilesScreen(files: List<String>, scroll: ScrollState) {
     MenuScaffold(
         title = "Files",
         footer = { HintBars(leading = emptyList(), trailing = listOf("B" to "BACK")) },
     ) {
-        ScrollingBody {
+        ScrollingBody(scroll) {
             BulletList(files)
         }
     }
 }
 
 /**
- * The body of a rowless screen. With no row to land on the D-pad would do
- * nothing, so the column takes the focus itself and scrolls a quarter of its
- * height per up/down press, a held key repeating. The keys are consumed
- * either way, so the focus search never runs on them.
+ * The body of a screen with no rows, scrolled by the host rather than by
+ * anything in it: [scroll] belongs to the screen (MainActivity's
+ * Screen.scroll), and up and down move it through [stepBody]. Nothing here
+ * takes a key.
  */
 @Composable
-fun ScrollingBody(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val scrollState = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    var viewportHeight by remember { mutableIntStateOf(0) }
+fun ScrollingBody(
+    scroll: ScrollState,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .onSizeChanged { viewportHeight = it.height }
-            .menuInitialFocus(true)
-            .onKeyEvent { event ->
-                val direction = when (event.key) {
-                    Key.DirectionUp -> -1
-                    Key.DirectionDown -> 1
-                    else -> return@onKeyEvent false
-                }
-                if (event.type == KeyEventType.KeyDown) {
-                    scope.launch { scrollState.animateScrollBy(direction * viewportHeight / 4f) }
-                }
-                true
-            }
-            .focusable()
-            .verticalScroll(scrollState)
+            .verticalScroll(scroll)
             .padding(MenuDimens.PillInsets),
         content = content,
     )
+}
+
+/**
+ * What one up or down press does to a [ScrollingBody]: a quarter of the
+ * viewport, so a line read at the bottom is still on screen after the step.
+ */
+suspend fun ScrollState.stepBody(direction: Int) {
+    animateScrollBy(direction * viewportSize / 4f)
 }
 
 /** A bulleted list of plain lines - file names, core titles - in a rowless screen's body. */
@@ -99,6 +82,7 @@ private fun FilesScreenPreview() {
             "Metal Gear Solid (USA).m3u",
             "Metal Gear Solid (USA) (Disc 1) (Rev 1).chd",
             "Metal Gear Solid (USA) (Disc 2) (Rev 1).chd",
-        )
+        ),
+        scroll = rememberScrollState(),
     )
 }

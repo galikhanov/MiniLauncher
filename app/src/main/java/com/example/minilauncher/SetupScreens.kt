@@ -1,6 +1,8 @@
 package com.example.minilauncher
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -12,8 +14,8 @@ import androidx.compose.ui.unit.dp
  * asks for before it writes. The Remove Console confirmation shares their
  * shape, so it lives here too. Each is the Files
  * screen's kind - a title, a bulleted list and a line of text, a hint bar -
- * with no row to focus; the body scrolls on the D-pad (FilesScreen.kt) and
- * every other key is MainActivity.dispatchKeyEvent's. Y on the first two
+ * with no rows; its keys are all MainActivity.dispatchKeyEvent's, up and down
+ * scrolling the body (FilesScreen.kt) through the screen's own ScrollState. Y on the first two
  * opens RetroArch's own menu, where the installing happens (doc §4.4).
  */
 
@@ -21,9 +23,10 @@ private val OpenRetroArchHint = listOf("Y" to "RETROARCH")
 
 /** [cores] as RetroArch's Core Downloader titles them, so the user finds the same words there. */
 @Composable
-fun CoresScreen(cores: List<String>) {
+fun CoresScreen(cores: List<String>, scroll: ScrollState) {
     InstructionScreen(
         title = "Cores",
+        scroll = scroll,
         items = cores,
         text = if (cores.isEmpty()) "No consoles added."
         else "In RetroArch: Main Menu > Online Updater > Core Downloader, then install each core above.",
@@ -33,9 +36,10 @@ fun CoresScreen(cores: List<String>) {
 }
 
 @Composable
-fun ShadersScreen() {
+fun ShadersScreen(scroll: ScrollState) {
     InstructionScreen(
         title = "Shaders",
+        scroll = scroll,
         items = emptyList(),
         text = "In RetroArch: Main Menu > Online Updater > Update GLSL Shaders.",
         leadingHints = OpenRetroArchHint,
@@ -48,9 +52,10 @@ fun ShadersScreen() {
  * under the launcher's folder.
  */
 @Composable
-fun ConfigurationScreen(files: List<String>) {
+fun ConfigurationScreen(files: List<String>, scroll: ScrollState) {
     InstructionScreen(
         title = "Configuration",
+        scroll = scroll,
         text = "Resets RetroArch to the recommended settings, replacing these files under MiniLauncher:",
         items = files,
         hints = listOf("B" to "CANCEL", "A" to "WRITE"),
@@ -60,9 +65,10 @@ fun ConfigurationScreen(files: List<String>) {
 
 /** The question A on a console's Remove Console row opens; [name] is the console's. */
 @Composable
-fun RemoveConsoleScreen(name: String) {
+fun RemoveConsoleScreen(name: String, scroll: ScrollState) {
     InstructionScreen(
         title = "Remove Console",
+        scroll = scroll,
         text = "Remove $name from the home screen? Its ROM files are left alone.",
         items = emptyList(),
         hints = listOf("B" to "KEEP", "A" to "REMOVE"),
@@ -75,6 +81,7 @@ fun RemoveConsoleScreen(name: String) {
 @Composable
 private fun InstructionScreen(
     title: String,
+    scroll: ScrollState,
     items: List<String>,
     text: String,
     hints: List<Pair<String, String>>,
@@ -85,7 +92,7 @@ private fun InstructionScreen(
         title = title,
         footer = { HintBars(leading = leadingHints, trailing = hints) },
     ) {
-        ScrollingBody {
+        ScrollingBody(scroll) {
             // A section gap between the two, on whichever side the list is;
             // the bullets carry their own row gap
             val gap = if (items.isEmpty()) 0.dp else MenuDimens.SectionGap
@@ -110,13 +117,14 @@ private fun CoresScreenPreview() {
             "Nintendo - Game Boy Advance (mGBA)",
             "Sega - MS/GG/MD/CD (Genesis Plus GX)",
         ),
+        scroll = rememberScrollState(),
     )
 }
 
 @ScreenPreviews
 @Composable
 private fun ShadersScreenPreview() {
-    ShadersScreen()
+    ShadersScreen(scroll = rememberScrollState())
 }
 
 @ScreenPreviews
@@ -129,11 +137,12 @@ private fun ConfigurationScreenPreview() {
             "config/mGBA/mGBA.glslp",
             "config/Snes9x/Snes9x.opt",
         ),
+        scroll = rememberScrollState(),
     )
 }
 
 @ScreenPreviews
 @Composable
 private fun RemoveConsoleScreenPreview() {
-    RemoveConsoleScreen(name = "Game Boy Advance")
+    RemoveConsoleScreen(name = "Game Boy Advance", scroll = rememberScrollState())
 }
