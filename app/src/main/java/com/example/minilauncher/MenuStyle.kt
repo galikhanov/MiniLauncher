@@ -149,9 +149,9 @@ fun Modifier.menuRowGap(): Modifier = this.padding(top = MenuDimens.RowGap)
 
 /**
  * Every key a menu row answers to, in one place. [onActivate] is A, and the
- * touch tap, which is the same act; [onStart] and [onX] are the row's second
- * and third actions, where it has them - a game list launches from START and
- * resumes from X. [onStep] is the options rows' left/right, walking a value.
+ * touch tap, which is the same act; [onX] is the row's second action, where it
+ * has one - a game list resumes from X. [onStep] is the options rows' left/right,
+ * walking a value.
  *
  * A null action is a key this row does not take. The rows themselves listen to
  * nothing: the host reads the key, looks the selected row's [RowKeys] up and
@@ -159,7 +159,6 @@ fun Modifier.menuRowGap(): Modifier = this.padding(top = MenuDimens.RowGap)
  */
 class RowKeys(
     val onActivate: () -> Unit,
-    val onStart: (() -> Unit)? = null,
     val onX: (() -> Unit)? = null,
     val onStep: ((delta: Int) -> Unit)? = null,
 )

@@ -37,22 +37,20 @@ import androidx.compose.ui.unit.Density
  * One activatable row of a menu screen. A row with [enabled] false is dimmed and
  * skipped by the D-pad. [onSelected] fires when the highlight lands on the row,
  * for a screen that shows something beside it (the game list's resume hint).
- * [onStart] is the row's second action, on the START button - a game list
- * launches the game from it while A opens the game's screen - and [onX] its
- * third, on X, which a game with a resume state resumes from.
+ * [onX] is the row's second action, on X, which a game with a resume state
+ * resumes from while A opens the game's screen.
  */
 data class MenuEntry(
     val label: String,
     val enabled: Boolean = true,
     val onSelected: () -> Unit = {},
-    val onStart: (() -> Unit)? = null,
     val onX: (() -> Unit)? = null,
     val onSelect: () -> Unit,
 )
 
 /** What the host runs for this row (MainActivity.dispatchKeyEvent, OverlayService.onKey). */
 fun MenuEntry.keys(): RowKeys =
-    RowKeys(onActivate = onSelect, onStart = onStart, onX = onX)
+    RowKeys(onActivate = onSelect, onX = onX)
 
 /**
  * Which row of a screen is highlighted, and where its list was scrolled. Kept

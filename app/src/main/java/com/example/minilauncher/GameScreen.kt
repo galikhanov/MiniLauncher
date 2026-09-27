@@ -41,26 +41,29 @@ import java.io.File
  * The details column is a ScrollingBody (FilesScreen.kt): a long title and a
  * long genre outgrow a small screen between them, and at a large system font
  * scale so do fewer. Its keys are all MainActivity.dispatchKeyEvent's: up and
- * down scroll the details, A and START launch the game, X resumes it where the
- * overlay's Quit left it (unhinted, as the list row's X is hinted already), Y
- * opens the game's files and B leaves. The box art is read from disk here
- * rather than handed in decoded, so the screen swap does not wait on a file -
- * and its column is laid out from the first frame whenever there is a file to
- * read, so the title does not rewrap when the picture lands.
+ * down scroll the details, A starts the game from the beginning, X resumes it
+ * where the overlay's Quit left it, Y opens the game's files and B leaves.
+ * The box art is read from disk here rather than handed in decoded, so the
+ * screen swap does not wait on a file - and its column is laid out from the
+ * first frame whenever there is a file to read, so the title does not rewrap
+ * when the picture lands.
  */
 
 /**
  * [details] are label/value pairs, in the order shown, a null label being a
  * value shown on its own; a game nothing is known about shows just its title.
+ * [resumable] is whether the game has a resume state, which is what puts the
+ * X hint up.
  */
 @Composable
 fun GameScreen(
     title: String,
     boxArt: File?,
     details: List<Pair<String?, String>>,
+    resumable: Boolean,
     scroll: ScrollState,
 ) {
-    GameScreen(title, hasArt = boxArt != null, art = boxArt?.let { loadBitmap(it) }, details, scroll)
+    GameScreen(title, hasArt = boxArt != null, art = boxArt?.let { loadBitmap(it) }, details, resumable, scroll)
 }
 
 /** [hasArt] reserves the box art column; [art] is what fills it once decoded. */
@@ -70,14 +73,15 @@ private fun GameScreen(
     hasArt: Boolean,
     art: ImageBitmap?,
     details: List<Pair<String?, String>>,
+    resumable: Boolean,
     scroll: ScrollState,
 ) {
     MenuScaffold(
         title = "",
         footer = {
             HintBars(
-                leading = listOf("Y" to "FILES"),
-                trailing = listOf("B" to "BACK", "A" to "PLAY"),
+                leading = listOfNotNull(ResumeHint.takeIf { resumable }, "Y" to "FILES"),
+                trailing = listOf("B" to "BACK", "A" to "START"),
             )
         },
     ) {
@@ -146,6 +150,7 @@ private fun GameScreenPreview() {
             "Developer" to "Nintendo",
             "Publisher" to "Nintendo",
         ),
+        resumable = true,
         scroll = rememberScrollState(),
     )
 }
@@ -158,6 +163,7 @@ private fun GameScreenWithoutMetadataPreview() {
         hasArt = false,
         art = null,
         details = emptyList(),
+        resumable = false,
         scroll = rememberScrollState(),
     )
 }

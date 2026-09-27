@@ -41,7 +41,9 @@ import java.io.IOException
 private const val STATE_PICKING_ROMS_DIR_FOR = "picking_roms_dir_for"
 
 // The keys a screen with no rows takes for itself, through rowlessAction();
-// B and SELECT are every screen's and are taken before these.
+// B and SELECT are every screen's and are taken before these. START means
+// nothing on any screen, and is listed to be swallowed rather than handed to
+// the fallback keymap.
 private val ROWLESS_KEYS = setOf(
     KeyEvent.KEYCODE_BUTTON_A,
     KeyEvent.KEYCODE_DPAD_CENTER,
@@ -51,7 +53,8 @@ private val ROWLESS_KEYS = setOf(
 )
 
 // The keys the highlighted row of a screen takes; up and down are handled
-// before these, being the screen's own rather than any row's.
+// before these, being the screen's own rather than any row's. START, as above,
+// only to be swallowed.
 private val ROW_KEYS = setOf(
     KeyEvent.KEYCODE_BUTTON_A,
     KeyEvent.KEYCODE_DPAD_CENTER,
@@ -88,7 +91,7 @@ class MainActivity : AppCompatActivity() {
         /**
          * The highlighted row and the scroll of a screen built out of rows;
          * null for one with none, which is also what makes it "rowless" to
-         * dispatchKeyEvent - there A/START/X/Y are the screen's own, through
+         * dispatchKeyEvent - there A/X/Y are the screen's own, through
          * rowlessAction(), rather than the selected row's.
          */
         val selection: Selection? get() = null
@@ -483,7 +486,6 @@ class MainActivity : AppCompatActivity() {
         if (!pressed) return true
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> keys.onActivate()
-            KeyEvent.KEYCODE_BUTTON_START -> keys.onStart?.invoke()
             KeyEvent.KEYCODE_BUTTON_X -> keys.onX?.invoke()
         }
         return true
@@ -535,8 +537,7 @@ class MainActivity : AppCompatActivity() {
     /**
      * What a key does on a screen with no rows; null for one the
      * screen only swallows. A and DPAD_CENTER are the same press (the fallback
-     * keymap), and START joins them only where the screen makes it a second
-     * way in - never on a question, where it would confirm by accident.
+     * keymap).
      */
     private fun rowlessAction(current: Screen, keyCode: Int): (() -> Unit)? {
         val activate = keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
@@ -558,8 +559,7 @@ class MainActivity : AppCompatActivity() {
                 else -> null
             }
             is Screen.Game -> when {
-                activate || keyCode == KeyEvent.KEYCODE_BUTTON_START ->
-                    { { launchGame(current.consoleId, current.romPath) } }
+                activate -> { { launchGame(current.consoleId, current.romPath) } }
                 keyCode == KeyEvent.KEYCODE_BUTTON_X -> { { resumeFrontGame() } }
                 keyCode == KeyEvent.KEYCODE_BUTTON_Y ->
                     { { screen = Screen.Files(gameFiles(File(current.romPath)), parent = current) } }
@@ -938,9 +938,8 @@ class MainActivity : AppCompatActivity() {
         val menu = Screen.Menu(
             title = type.name,
             entries = emptyList(),
-            // SELECT and START go unhinted here: four pairs overrun the target
-            // screen's width at the menu font size, and the home screen already
-            // names SELECT
+            // SELECT goes unhinted here: four pairs overrun the target screen's
+            // width at the menu font size, and the home screen already names it
             hints = listOf("B" to "BACK", "A" to "OPEN"),
             emptyText = "Scanning the ROM folder",
             consoleId = console.typeId,
@@ -964,7 +963,6 @@ class MainActivity : AppCompatActivity() {
             MenuEntry(
                 it.title,
                 onSelected = { setFrontGame(game) },
-                onStart = { launchGame(typeId, game.romPath) },
                 onX = { resumeFrontGame() },
                 onSelect = { openGame(typeId, game.romPath) },
             )
@@ -1019,6 +1017,7 @@ class MainActivity : AppCompatActivity() {
                     it.publisher?.let { publisher -> "Publisher" to publisher },
                 )
             }.orEmpty(),
+            resumable = frontGameResumable,
             scroll = game.scroll,
         )
     }

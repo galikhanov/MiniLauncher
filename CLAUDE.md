@@ -47,8 +47,9 @@ One APK, a handful of loosely coupled pieces (doc §2):
   (`GameLibrary`: the console's game rows, titled from the scraped metadata where a game
   has an entry), a game's own
   screen, the options screen, the console picker, a console's own settings and the metadata
-  download. In a game list A opens the game's screen and START launches it; on that screen
-  A and START both launch. `launchGame()` writes the config, starts `OverlayService` and
+  download. In a game list A opens the game's screen; on that screen A starts the game. X
+  resumes a game that has a resume state, from either (`SaveStates.kt` below). START is no
+  screen's. `launchGame()` writes the config, starts `OverlayService` and
   binds to it, and starts RetroArch from `onServiceConnected` — the service's `onCreate`
   has added the overlay window and started the trigger server by then, and the binding is
   dropped right there; it is only a readiness signal. Screens are a `Screen` sealed
@@ -252,7 +253,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `MetadataScreen` alone. A downloads what is missing; Y asks to reset — the screen shows
   the question in place of its numbers (`MainActivity.confirmingReset`), A there removes
   every entry, box art and database (`GameLibrary.clearMetadata()` — the game rows stay) and B
-  keeps it — after which START downloads everything again, against fresh databases. B
+  keeps it — after which A downloads everything again, against fresh databases. B
   during a download cancels; the job stops at the next game and everything written stays.
   `running` is "not completed" rather than "active" so a second A during that wind-down
   cannot start a job beside the first; the reset runs as that same job.
@@ -273,7 +274,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `DiscSets.kt`: the ROM, then a set's members and theirs, an m3u of cues of bins), which the
   game screen's Y opens — its `BulletList` and `ScrollingBody` serve the game screen's
   details and the setup's screens too. Their keys are all `MainActivity.dispatchKeyEvent`'s
-  (`rowlessAction()`): A/START/B, the game screen's X and Y and the metadata screen's Y.
+  (`rowlessAction()`): A/B, the game screen's X and Y and the metadata screen's Y.
   Up and down scroll a `ScrollingBody` a quarter of its viewport per press, a held key
   repeating, so a body longer than the screen (the Configuration confirmation grows with
   the consoles) can be read through. The `ScrollState` belongs to the screen
@@ -334,8 +335,9 @@ One APK, a handful of loosely coupled pieces (doc §2):
   RetroArch's own auto-save, which `savestate_auto_save` in the generated config has it
   write on every exit, the overlay's Quit included, and `savestate_auto_load` has it read
   at content start on a resume launch only (doc §7.1, §8). A game whose file exists gets an
-  X hint at the footer's left end of its list row, and X launches it with `resume = true`
-  from that row and from its screen. Which game is in front — the list's highlighted row
+  X hint (`ResumeHint`) at the footer's left end of its list row and of its screen, and X
+  launches it with `resume = true` from either; for a game without one, X does nothing.
+  Which game is in front — the list's highlighted row
   (`MenuEntry.onSelected`) or the open game screen, set by the screen setter so it survives
   a trip to Files and back — is `MainActivity.frontGame`, and its resumability is re-read
   in `onResume`, because the game just quit has a state its list was built without.
@@ -432,7 +434,7 @@ screen's; then up and down, which walk the screen's `Selection`; then the rest, 
 to the highlighted row and are looked up as its `RowKeys` (`MenuEntry.keys()`,
 `OptionEntry.keys()`). A screen with no rows — `Screen.selection` null: Metadata, Game,
 Files, Remove Console and the setup's Cores, Shaders and Configuration — scrolls its body on
-up and down (`Screen.scroll`) and sends A/START/X/Y to `rowlessAction()`.
+up and down (`Screen.scroll`) and sends A/X/Y to `rowlessAction()`.
 `OverlayService.onKey` is the same shape for the overlay's five rows.
 
 Worth knowing about the keys themselves:
@@ -444,10 +446,11 @@ Worth knowing about the keys themselves:
   arrives per press. `BackHandler` stays for the *gesture* back, which never becomes a key
   event: it keeps an edge swipe landing on home instead of finishing the launcher.
 - **Left and right act on key repeats** as well as the first press, so a held key walks a
-  long list of option values. A, START and X fire once per press and swallow the repeats
+  long list of option values. A and X fire once per press and swallow the repeats
   and the release with them.
 - **Every row key is consumed** whether or not the row gives it a meaning, so the fallback
   keymap never turns an unhandled press into something else (BUTTON_X's fallback is DEL).
+  START is in both key sets for that alone — no screen gives it a meaning.
 - **SELECT** opens whatever settings the current screen has — the options screen from home,
   a console's own settings from its game list — and is consumed everywhere else.
 - **Rows are not focusable**, and must not become so: `Modifier.clickable` would make them
