@@ -31,91 +31,118 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /*
- * One game, as the game list's A opens it: its title heading what the
- * metadata store knows - region and year, genre, developer, publisher - with
- * the box art to the right. The title is a row of the content rather than
- * the screen's title, since a game's full name wraps where the title row
- * would fade it, and the title row is left empty so the body starts where it
- * does on every other screen.
+ * One game, as the game list's A opens it, in two tabs whose names take the
+ * title row. Info: the game's title heading what the metadata store knows -
+ * region and year, genre, developer, publisher - with the box art to the
+ * right. The title is a row of the content rather than the screen's title,
+ * since a game's full name wraps where the title row would fade it. Files:
+ * a bulleted list of the full file names the game is made of - one line for
+ * a cartridge, the playlist and every disc behind it for a multi-disc game
+ * (DiscSets.kt).
  *
- * The details column is a ScrollingBody (FilesScreen.kt): a long title and a
- * long genre outgrow a small screen between them, and at a large system font
- * scale so do fewer. Its keys are all MainActivity.dispatchKeyEvent's: up and
- * down scroll the details, A starts the game from the beginning, X resumes it
- * where the overlay's Quit left it, Y opens the game's files and B leaves.
- * The box art is read from disk here rather than handed in decoded, so the
- * screen swap does not wait on a file - and its column is laid out from the
- * first frame whenever there is a file to read, so the title does not rewrap
- * when the picture lands.
+ * Each tab's body is a ScrollingBody with a scroll of its own: a long title
+ * and a long genre outgrow a small screen between them, and at a large system
+ * font scale so do fewer. Its keys are all MainActivity.dispatchKeyEvent's,
+ * the same on either tab: left/right and L1/R1 step the tab, up and down
+ * scroll it, A starts the game from the beginning, X resumes it where the
+ * overlay's Quit left it and B leaves. The box art is read from disk here
+ * rather than handed in decoded, so the screen swap does not wait on a file -
+ * and its column is laid out from the first frame whenever there is a file to
+ * read, so the title does not rewrap when the picture lands.
  */
+
+enum class GameTab(val label: String) {
+    Info("Info"),
+    Files("Files"),
+}
 
 /**
  * [details] are label/value pairs, in the order shown, a null label being a
  * value shown on its own; a game nothing is known about shows just its title.
- * [resumable] is whether the game has a resume state, which is what puts the
- * X hint up.
+ * [files] is read by the Files tab alone. [resumable] is whether the game has
+ * a resume state, which is what puts the X hint up.
  */
 @Composable
 fun GameScreen(
+    tab: GameTab,
     title: String,
     boxArt: File?,
     details: List<Pair<String?, String>>,
+    files: () -> List<String>,
     resumable: Boolean,
     scroll: ScrollState,
 ) {
-    GameScreen(title, hasArt = boxArt != null, art = boxArt?.let { loadBitmap(it) }, details, resumable, scroll)
+    // Decoded whichever tab is up, so a return to Info does not decode it again
+    val art = boxArt?.let { loadBitmap(it) }
+    GameScreen(tab, title, hasArt = boxArt != null, art, details, files, resumable, scroll)
 }
 
 /** [hasArt] reserves the box art column; [art] is what fills it once decoded. */
 @Composable
 private fun GameScreen(
+    tab: GameTab,
     title: String,
     hasArt: Boolean,
     art: ImageBitmap?,
     details: List<Pair<String?, String>>,
+    files: () -> List<String>,
     resumable: Boolean,
     scroll: ScrollState,
 ) {
     MenuScaffold(
-        title = "",
+        header = { MenuTabs(GameTab.entries.map { it.label }, selected = tab.ordinal) },
         footer = {
             HintBars(
-                leading = listOfNotNull(ResumeHint.takeIf { resumable }, "Y" to "FILES"),
+                leading = listOfNotNull(ResumeHint.takeIf { resumable }),
                 trailing = listOf("B" to "BACK", "A" to "START"),
             )
         },
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val artWidth = minOf(maxWidth * BoxArtWidth, MenuDimens.BoxArtMaxWidth)
-            Row(modifier = Modifier.fillMaxSize()) {
-                ScrollingBody(scroll, modifier = Modifier.weight(1f)) {
-                    for ((label, value) in listOf(null to title) + details) {
-                        if (label != null) {
-                            MenuText(label, color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
-                        }
-                        MenuText(value, color = MenuColors.Content, modifier = Modifier.padding(bottom = MenuDimens.SectionGap))
+        when (tab) {
+            GameTab.Info -> GameInfo(title, hasArt, art, details, scroll)
+            GameTab.Files -> ScrollingBody(scroll) { BulletList(files()) }
+        }
+    }
+}
+
+@Composable
+private fun GameInfo(
+    title: String,
+    hasArt: Boolean,
+    art: ImageBitmap?,
+    details: List<Pair<String?, String>>,
+    scroll: ScrollState,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val artWidth = minOf(maxWidth * BoxArtWidth, MenuDimens.BoxArtMaxWidth)
+        Row(modifier = Modifier.fillMaxSize()) {
+            ScrollingBody(scroll, modifier = Modifier.weight(1f)) {
+                for ((label, value) in listOf(null to title) + details) {
+                    if (label != null) {
+                        MenuText(label, color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
                     }
+                    MenuText(value, color = MenuColors.Content, modifier = Modifier.padding(bottom = MenuDimens.SectionGap))
                 }
-                if (hasArt) {
-                    Spacer(modifier = Modifier.width(MenuDimens.SectionGap))
-                    Box(
-                        modifier = Modifier
-                            .width(artWidth)
-                            .fillMaxHeight()
-                            .padding(MenuDimens.PillInsets),
-                        contentAlignment = Alignment.TopEnd,
-                    ) {
-                        if (art != null) {
-                            Image(
-                                bitmap = art,
-                                contentDescription = null,
-                                contentScale = ContentScale.Fit,
-                                alignment = Alignment.TopEnd,
-                                modifier = Modifier
-                                    .heightIn(max = MenuDimens.BoxArtMaxHeight)
-                                    .fillMaxSize(),
-                            )
-                        }
+            }
+            if (hasArt) {
+                Spacer(modifier = Modifier.width(MenuDimens.SectionGap))
+                Box(
+                    modifier = Modifier
+                        .width(artWidth)
+                        .fillMaxHeight()
+                        .padding(MenuDimens.PillInsets),
+                    contentAlignment = Alignment.TopEnd,
+                ) {
+                    if (art != null) {
+                        Image(
+                            bitmap = art,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.TopEnd,
+                            modifier = Modifier
+                                .heightIn(max = MenuDimens.BoxArtMaxHeight)
+                                .fillMaxSize(),
+                        )
                     }
                 }
             }
@@ -141,6 +168,7 @@ private fun loadBitmap(file: File): ImageBitmap? {
 @Composable
 private fun GameScreenPreview() {
     GameScreen(
+        tab = GameTab.Info,
         title = "Legend of Zelda, The - A Link to the Past",
         hasArt = true,
         art = remember { placeholderBoxArt() },
@@ -150,6 +178,7 @@ private fun GameScreenPreview() {
             "Developer" to "Nintendo",
             "Publisher" to "Nintendo",
         ),
+        files = { emptyList() },
         resumable = true,
         scroll = rememberScrollState(),
     )
@@ -159,11 +188,34 @@ private fun GameScreenPreview() {
 @Composable
 private fun GameScreenWithoutMetadataPreview() {
     GameScreen(
+        tab = GameTab.Info,
         title = "homebrew-demo",
         hasArt = false,
         art = null,
         details = emptyList(),
+        files = { emptyList() },
         resumable = false,
+        scroll = rememberScrollState(),
+    )
+}
+
+@ScreenPreviews
+@Composable
+private fun GameFilesPreview() {
+    GameScreen(
+        tab = GameTab.Files,
+        title = "Metal Gear Solid",
+        hasArt = false,
+        art = null,
+        details = emptyList(),
+        files = {
+            listOf(
+                "Metal Gear Solid (USA).m3u",
+                "Metal Gear Solid (USA) (Disc 1) (Rev 1).chd",
+                "Metal Gear Solid (USA) (Disc 2) (Rev 1).chd",
+            )
+        },
+        resumable = true,
         scroll = rememberScrollState(),
     )
 }

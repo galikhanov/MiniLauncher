@@ -46,7 +46,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   installed), a console's game list
   (`GameLibrary`: the console's game rows, titled from the scraped metadata where a game
   has an entry), a game's own
-  screen, the options screen, the console picker, a console's own settings and the metadata
+  screen, the options screen, the console catalogue, a console's own settings and the metadata
   download. In a game list A opens the game's screen; on that screen A starts the game. X
   resumes a game that has a resume state, from either (`SaveStates.kt` below). START is no
   screen's. `launchGame()` writes the config, starts `OverlayService` and
@@ -58,22 +58,25 @@ One APK, a handful of loosely coupled pieces (doc §2):
 
   The ROM folder is the one setting a picker sets rather than the form: its row hands A to
   the system folder dialog (`ACTION_OPEN_DOCUMENT_TREE`), and `RomFolder.kt` turns what comes
-  back into a path. Since the list of games is built when a game list opens, a pick made from
-  that list's settings replaces the form's `parent` with a freshly scanned one — which is why
-  `Screen.ConsoleOptions.parent` is the one `var` among the screens. Reaching those folders at
+  back into a path; the game list is built when it opens, so the next one opened lists the
+  new folder. Reaching those folders at
   all is what the home screen's storage row is for: All Files Access, requested rather than
   assumed (doc §8) — and below Android 11, where there is no such grant, the legacy
   read/write pair through the runtime dialog instead.
 
-  Adding a console *is* picking one: Options → Add Console opens the catalogue, and choosing
-  a system saves it with the default build and core and drops straight into the same settings
-  screen SELECT opens later, with the catalogue as its parent so B goes back for the next
-  system. There is deliberately no separate add form to keep in step with
-  the edit one, and no draft state anywhere — every row writes through to the store on the
-  press. A system already on the home screen stays in the catalogue as a **disabled** row,
-  so the list keeps one stable order to scroll through however much has been added. The
-  form's Remove Console row opens a question screen (`Screen.RemoveConsole`) rather than
-  removing on the press; A there removes and lands on home, B keeps.
+  Options → Consoles is the one place consoles are managed: the catalogue, every system in
+  one stable order, a filled circle (`OptionEntry.checked`) on each one already on the home
+  screen and an empty one on the rest. A on a system opens its settings, and on one not yet
+  added saves it first with the default build and core — adding a console *is* choosing it.
+  The catalogue is the settings screen's parent either way, so B goes back to it. There is
+  deliberately no separate add form to keep in step with the edit one, and no draft state
+  anywhere — every row writes through to the store on the press. The one other way into a
+  console's settings is SELECT on its game list while that list is empty — which is where
+  an empty list gets put right (a folder to pick, or a different one), and what its empty
+  text says. Those settings still get the catalogue as their parent, the console's row
+  highlighted, so B never lands on a list their edit has made stale. The form's Remove
+  Console row opens a question screen (`Screen.RemoveConsole`) rather than removing on the
+  press; A there removes and lands back on the catalogue, B keeps.
 
   **Setup** is the first-run wizard, and deliberately a checklist rather than a flow: one
   `OptionsScreen` (`setupEntries()`) whose rows are the steps — Permissions, RetroArch,
@@ -86,9 +89,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   row and deliberately not a step, so the same row is never on two screens. Every row stays
   a live link to its step whatever its value says — a granted permission row still opens its
   settings screen, the RetroArch row always opens the build's store page, `Installed` or
-  not; a disabled row means "cannot be chosen" (a system already in the catalogue), never
-  "already done". Permissions is a second `OptionsScreen` with the three grants and their
-  state; Cores, Shaders and Configuration are Files-style screens (`SetupScreens.kt`): a
+  not; a disabled row would mean "cannot be chosen", never "already done". Permissions is a second `OptionsScreen` with the three grants and their
+  state; Cores, Shaders and Configuration are rowless screens (`SetupScreens.kt`): a
   bulleted list and a line of text, with no rows — the added consoles' cores by their
   display names with the instruction under them, one per core; the shader instruction alone;
   and the confirmation naming the files a write would replace, where A writes them
@@ -210,7 +212,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
 - **[SetupScreens.kt](app/src/main/java/com/example/minilauncher/SetupScreens.kt)** —
   `CoresScreen`, `ShadersScreen`, `ConfigurationScreen` and, sharing their shape, the
   `RemoveConsoleScreen` question — one `InstructionScreen` shape behind them:
-  `MenuScaffold`, the Files screen's `BulletList`, a caption line of text (under the list
+  `MenuScaffold`, `ScrollingBody.kt`'s `BulletList`, a caption line of text (under the list
   where the list is the point, above it where it introduces the list) and a hint bar.
   Their keys are `MainActivity.dispatchKeyEvent`'s.
 - **[GameLibrary.kt](app/src/main/java/com/example/minilauncher/GameLibrary.kt)** — every
@@ -264,17 +266,21 @@ One APK, a handful of loosely coupled pieces (doc §2):
   where No-Intro puts it so the list keeps the order the file names have — and
   `thumbnailFileName()`, libretro's rule of
   replacing `` &*/:`<>?\| `` with `_`. Pure Kotlin, covered by the JVM unit tests.
-- **[MetadataScreen.kt](app/src/main/java/com/example/minilauncher/MetadataScreen.kt)**,
-  **[GameScreen.kt](app/src/main/java/com/example/minilauncher/GameScreen.kt)** and
-  **[FilesScreen.kt](app/src/main/java/com/example/minilauncher/FilesScreen.kt)** — the
-  screens with no rows: the download's numbers, one game's box art beside its
+- **[MetadataScreen.kt](app/src/main/java/com/example/minilauncher/MetadataScreen.kt)** and
+  **[GameScreen.kt](app/src/main/java/com/example/minilauncher/GameScreen.kt)** — the
+  screens with no rows: the download's numbers, and one game in two tabs (`GameTab`), whose
+  names take the title row (`MenuTabs`, below) — Info, the game's box art beside its
   details (region and year on one line — the region read off the database name's tags,
   `region()` in `LibretroDatabase.kt`, not a stored field — then genre, developer,
-  publisher), and the bulleted list of the files a game is made of (`gameFiles()` in
-  `DiscSets.kt`: the ROM, then a set's members and theirs, an m3u of cues of bins), which the
-  game screen's Y opens — its `BulletList` and `ScrollingBody` serve the game screen's
-  details and the setup's screens too. Their keys are all `MainActivity.dispatchKeyEvent`'s
-  (`rowlessAction()`): A/B, the game screen's X and Y and the metadata screen's Y.
+  publisher), and Files, the bulleted list of the files a game is made of (`gameFiles()` in
+  `DiscSets.kt`: the ROM, then a set's members and theirs, an m3u of cues of bins, read on
+  the tab's first showing rather than with the screen). The tab is `Screen.Game.tab`,
+  snapshot state, with a `ScrollState` per tab so each keeps its own scroll. Their keys are
+  all `MainActivity.dispatchKeyEvent`'s (`rowlessAction()`): A/B, the game screen's X and
+  its left/right and L1/R1, which step the tab and stop at the ends, and the metadata
+  screen's Y. Every rowless screen's body is a
+  **[ScrollingBody.kt](app/src/main/java/com/example/minilauncher/ScrollingBody.kt)**
+  `ScrollingBody`, most with a `BulletList` in it — the setup's screens too.
   Up and down scroll a `ScrollingBody` a quarter of its viewport per press, a held key
   repeating, so a body longer than the screen (the Configuration confirmation grows with
   the consoles) can be read through. The `ScrollState` belongs to the screen
@@ -338,8 +344,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   X hint (`ResumeHint`) at the footer's left end of its list row and of its screen, and X
   launches it with `resume = true` from either; for a game without one, X does nothing.
   Which game is in front — the list's highlighted row
-  (`MenuEntry.onSelected`) or the open game screen, set by the screen setter so it survives
-  a trip to Files and back — is `MainActivity.frontGame`, and its resumability is re-read
+  (`MenuEntry.onSelected`) or the open game screen, set by the screen setter — is
+  `MainActivity.frontGame`, and its resumability is re-read
   in `onResume`, because the game just quit has a state its list was built without.
 - **[AiServiceHttpServer.kt](app/src/main/java/com/example/minilauncher/AiServiceHttpServer.kt)**
   (trigger in) + **[NciClient.kt](app/src/main/java/com/example/minilauncher/NciClient.kt)**
@@ -352,7 +358,10 @@ overlay alike. It also owns the `HintBar`, where a one-letter button gets a circ
 named one (SELECT) a pill; a screen's footer is two of them (`HintBars`), the row's own
 hints at the right end and, on its own at the left, one that comes and goes with the
 highlighted row (`ResumeHint`) or belongs to the screen rather than a row (home's SELECT). `MenuScaffold`'s title is left-aligned by default and centred by
-the options screens (`titleAlignment`). The scrolling body, `MenuEntry` and the shared
+the options screens (`titleAlignment`); its other overload takes the title row's content
+whole (`header`), which is how the game screen puts `MenuTabs` there — the tab names in the
+title's style, the current one white and the rest `MenuColors.ContentDisabled`, a pill per
+tab so the first lines up with the rows and the pills' insets make the gap. The scrolling body, `MenuEntry` and the shared
 row-height cache (`MenuRowHeight` / `LocalMenuRowHeight`) live in
 [MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt); `MenuList` is the
 `MenuEntry` list, `MenuBody` the lazy scroller under it, taken directly by any screen whose
@@ -370,15 +379,18 @@ row at the top of the viewport (a plain field, written on dispose). A `MenuBody`
 it starts scrolled there, and follows the highlight after that by scrolling only far enough
 to bring the selected row back inside the viewport. A screen never shown starts on its first
 row; one returned to with B lands where it was left, `Selection.settle` moving the highlight
-to the nearest enabled row when the one it remembers has since been disabled (a system just
-added, in the catalogue) or dropped (a done setup row, on home).
+to the nearest enabled row when the one it remembers has since been disabled or dropped (a
+done setup row, on home).
 [OptionsMenu.kt](app/src/main/java/com/example/minilauncher/OptionsMenu.kt) is the odd one
 out: it reuses `MenuScaffold` but fills it with a label/value table and a help line for the
 highlighted option instead of a hint bar. It serves the options screen, a console's own settings
-*and* the console catalogue alike — the catalogue being a screenful of valueless rows whose
-names say enough, so it passes no descriptions and that line stays blank (it still holds its
-space, so the table sits at the same height on every screen). A row's A normally steps its value, unless the
-row names an `onSelect` — which is what makes the action rows (Add Console, Remove Console,
+*and* the console catalogue alike — the catalogue being a screenful of rows whose names say
+enough, so it passes no descriptions and that line stays blank (it still holds its space, so
+the table sits at the same height on every screen). Its value column is a mark instead of a
+value (`OptionEntry.checked`, drawn by `CheckMark`): a Canvas circle, filled or outlined,
+rather than the ● and ○ glyphs, which the menu font would hand to a fallback font of another
+size. A row's A normally steps its value, unless the
+row names an `onSelect` — which is what makes the action rows (Consoles, Remove Console,
 and every row of the catalogue) work, and what lets ROM Folder show a value it does not step:
 it has no list of folders to walk, so A opens the system picker instead. The table is `MenuBody(centred = true)`: a short list
 gathers around the middle of the screen, a long one scrolls exactly as a game list does. Its
@@ -433,8 +445,9 @@ The launcher's `dispatchKeyEvent` takes keys in this order: SELECT and B first, 
 screen's; then up and down, which walk the screen's `Selection`; then the rest, which belong
 to the highlighted row and are looked up as its `RowKeys` (`MenuEntry.keys()`,
 `OptionEntry.keys()`). A screen with no rows — `Screen.selection` null: Metadata, Game,
-Files, Remove Console and the setup's Cores, Shaders and Configuration — scrolls its body on
-up and down (`Screen.scroll`) and sends A/X/Y to `rowlessAction()`.
+Remove Console and the setup's Cores, Shaders and Configuration — scrolls its body on
+up and down (`Screen.scroll`) and sends A/X/Y, left/right and L1/R1 to `rowlessAction()`,
+which swallows those a screen gives no meaning.
 `OverlayService.onKey` is the same shape for the overlay's five rows.
 
 Worth knowing about the keys themselves:
@@ -451,8 +464,9 @@ Worth knowing about the keys themselves:
 - **Every row key is consumed** whether or not the row gives it a meaning, so the fallback
   keymap never turns an unhandled press into something else (BUTTON_X's fallback is DEL).
   START is in both key sets for that alone — no screen gives it a meaning.
-- **SELECT** opens whatever settings the current screen has — the options screen from home,
-  a console's own settings from its game list — and is consumed everywhere else.
+- **SELECT** opens the options screen from home, and a console's own settings from its
+  game list while that list is empty (`Screen.Menu.consoleId`); it is consumed everywhere
+  else. A list with games reaches its console's settings through Options → Consoles only.
 - **Rows are not focusable**, and must not become so: `Modifier.clickable` would make them
   focusable, and the focused row and the highlighted one would then be two different things
   — a key the host passes on (a keyboard's Enter) would activate whichever row held the

@@ -86,8 +86,7 @@ class Selection {
 
     /**
      * Steps [delta] rows, stopping at the ends rather than wrapping and
-     * stepping over the disabled rows on the way - the catalogue disables a
-     * system's row once it is added.
+     * stepping over the disabled rows on the way.
      */
     fun step(delta: Int, count: Int, enabled: (Int) -> Boolean): Boolean {
         var next = index + delta
@@ -98,9 +97,8 @@ class Selection {
 
     /**
      * Where the highlight starts when the screen is shown: the row it was left
-     * on, or the nearest enabled one when that row has since been disabled (a
-     * system just added, in the catalogue) or dropped (a done setup row, on
-     * home).
+     * on, or the nearest enabled one when that row has since been disabled or
+     * dropped (a done setup row, on home).
      */
     fun settle(count: Int, enabled: (Int) -> Boolean) {
         moveTo(index, count, enabled)

@@ -3,10 +3,12 @@ package com.example.minilauncher
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,8 +24,12 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
@@ -37,7 +43,9 @@ import kotlin.math.roundToInt
  * the bottom line explains the highlighted option instead of listing button
  * hints. It serves the Options screen, a console's own settings and the console
  * catalogue alike (MainActivity.kt) - the catalogue being a screenful of action
- * rows whose names say enough, so it leaves that bottom line empty.
+ * rows whose names say enough, so it leaves that bottom line empty, and whose
+ * value column is a mark: a filled circle on a system already added, an empty
+ * one on the rest.
  *
  * The body is MenuList.kt's, so a list too long for the screen scrolls the same
  * way a game list does; a short one gathers around the middle of the screen,
@@ -63,6 +71,12 @@ data class OptionEntry(
     val description: String = "",
     /** null for a row that carries no value of its own (an action row). */
     val value: String? = null,
+    /**
+     * A mark in the value column instead of a value: a filled circle when
+     * true, an empty one when false. A state the row reports rather than one
+     * left and right step, so it takes neither; null for no mark.
+     */
+    val checked: Boolean? = null,
     /** Steps the value by +1/-1 positions; unused on valueless rows. */
     val onCycle: (delta: Int) -> Unit = {},
     /**
@@ -165,15 +179,45 @@ private fun OptionRow(
                     .weight(1f)
                     .padding(MenuDimens.PillInsets),
             )
+        } else if (option.checked != null) {
+            Spacer(modifier = Modifier.weight(1f))
+            CheckMark(option.checked, modifier = Modifier.padding(MenuDimens.PillInsets))
         }
     }
 }
 
 /**
+ * The value column's mark ([OptionEntry.checked]): a circle the size of a
+ * capital letter, filled or outlined. A Canvas drawing rather than the ● and ○
+ * glyphs, which the menu font would hand to a system fallback font of another
+ * size.
+ */
+@Composable
+private fun CheckMark(checked: Boolean, modifier: Modifier = Modifier) {
+    val size = MenuDimens.CheckMarkSize
+    Canvas(
+        modifier = modifier
+            .size(size)
+            .semantics { toggleableState = ToggleableState(checked) }
+    ) {
+        val stroke = this.size.minDimension * CheckMarkStroke
+        if (checked) {
+            drawCircle(MenuColors.Content)
+        } else {
+            drawCircle(MenuColors.Content, radius = (this.size.minDimension - stroke) / 2, style = Stroke(stroke))
+        }
+    }
+}
+
+// The outline's width, as a share of the circle's diameter
+private const val CheckMarkStroke = 0.14f
+
+/**
  * What the host runs for this row (MainActivity.dispatchKeyEvent). A steps the
  * value forward, unless the row names something else for it to do - an action
  * row, or one whose value is set somewhere the row cannot walk to; left and
- * right step a value where there is one, and a valueless row takes neither.
+ * right step a value where there is one, and a valueless row - a marked one
+ * included - takes neither.
  */
 fun OptionEntry.keys(): RowKeys = RowKeys(
     onActivate = {
@@ -294,31 +338,31 @@ private fun OptionsScreenPreview() {
                 value = "Back",
             ),
             OptionEntry(
-                label = "Add Console",
-                description = "Put another system on the home screen.",
+                label = "Consoles",
+                description = "Add a system to the home screen, or change one already there.",
             ),
         ),
     )
 }
 
-// The console catalogue: valueless rows, no description line, and the systems
-// already on the home screen disabled. Long enough to overflow the screen.
+// The console catalogue: no description line, and the systems already on the
+// home screen marked. Long enough to overflow the screen.
 @Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
 @Composable
-private fun ConsolePickerPreview() {
+private fun ConsolesPreview() {
     OptionsScreen(
-        title = "Add Console",
+        title = "Consoles",
         options = listOf(
-            "Famicom Disk System" to true,
-            "Game & Watch" to true,
-            "Game Boy" to false,
-            "Game Boy Advance" to false,
-            "Game Boy Color" to true,
-            "GameCube" to true,
-            "Game Gear" to true,
-            "Intellivision" to true,
-        ).map { (name, available) ->
-            OptionEntry(label = name, enabled = available, onSelect = {})
+            "Famicom Disk System" to false,
+            "Game & Watch" to false,
+            "Game Boy" to true,
+            "Game Boy Advance" to true,
+            "Game Boy Color" to false,
+            "GameCube" to false,
+            "Game Gear" to false,
+            "Intellivision" to false,
+        ).map { (name, added) ->
+            OptionEntry(label = name, checked = added, onSelect = {})
         },
     )
 }

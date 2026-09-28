@@ -12,10 +12,10 @@ import androidx.compose.ui.unit.dp
  * screen and Permissions are tables; MainActivity builds their rows): the
  * core and shader instructions, and the confirmation the Configuration step
  * asks for before it writes. The Remove Console confirmation shares their
- * shape, so it lives here too. Each is the Files
- * screen's kind - a title, a bulleted list and a line of text, a hint bar -
- * with no rows; its keys are all MainActivity.dispatchKeyEvent's, up and down
- * scrolling the body (FilesScreen.kt) through the screen's own ScrollState. Y on the first two
+ * shape, so it lives here too. Each is a title, a bulleted list and a line
+ * of text, a hint bar - with no rows; its keys are all
+ * MainActivity.dispatchKeyEvent's, up and down scrolling the body
+ * (ScrollingBody.kt) through the screen's own ScrollState. Y on the first two
  * opens RetroArch's own menu, where the installing happens (doc §4.4).
  */
 

@@ -102,6 +102,10 @@ object MenuDimens {
     val HintKeySize: Dp
         @Composable get() = with(LocalDensity.current) { MenuTextSize.Hint.toDp() * 1.15f }
 
+    /** An options row's circle mark (OptionsMenu.kt), a capital letter's height for the same reason. */
+    val CheckMarkSize: Dp
+        @Composable get() = with(LocalDensity.current) { MenuTextSize.Menu.toDp() * 0.7f }
+
     /** The battery icon (BatteryIcon.kt), sized to the title beside it for the same reason. */
     val BatteryIconSize: DpSize
         @Composable get() = with(LocalDensity.current) {

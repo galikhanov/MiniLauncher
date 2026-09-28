@@ -7,30 +7,16 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 /*
- * The files a game is made of, as the game screen's Y opens it: a bulleted
- * list of full file names - one line for a cartridge, the playlist and every
- * disc behind it for a multi-disc game (DiscSets.kt). It has no rows; up and
- * down scroll it and B leaves, all MainActivity.dispatchKeyEvent's. Its
- * ScrollingBody and BulletList are the setup's too (SetupScreens.kt).
+ * The body of the screens with no rows - the game screen's tabs, the setup's
+ * instructions (SetupScreens.kt): a column the host scrolls, and the bulleted
+ * list most of them show in it. Up and down are MainActivity.dispatchKeyEvent's,
+ * which moves the screen's own ScrollState through stepBody.
  */
-
-@Composable
-fun FilesScreen(files: List<String>, scroll: ScrollState) {
-    MenuScaffold(
-        title = "Files",
-        footer = { HintBars(leading = emptyList(), trailing = listOf("B" to "BACK")) },
-    ) {
-        ScrollingBody(scroll) {
-            BulletList(files)
-        }
-    }
-}
 
 /**
  * The body of a screen with no rows, scrolled by the host rather than by
@@ -72,17 +58,4 @@ fun BulletList(items: List<String>) {
             MenuText(item, color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)
         }
     }
-}
-
-@ScreenPreviews
-@Composable
-private fun FilesScreenPreview() {
-    FilesScreen(
-        files = listOf(
-            "Metal Gear Solid (USA).m3u",
-            "Metal Gear Solid (USA) (Disc 1) (Rev 1).chd",
-            "Metal Gear Solid (USA) (Disc 2) (Rev 1).chd",
-        ),
-        scroll = rememberScrollState(),
-    )
 }

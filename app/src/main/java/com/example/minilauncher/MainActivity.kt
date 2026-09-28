@@ -50,6 +50,10 @@ private val ROWLESS_KEYS = setOf(
     KeyEvent.KEYCODE_BUTTON_START,
     KeyEvent.KEYCODE_BUTTON_X,
     KeyEvent.KEYCODE_BUTTON_Y,
+    KeyEvent.KEYCODE_DPAD_LEFT,
+    KeyEvent.KEYCODE_DPAD_RIGHT,
+    KeyEvent.KEYCODE_BUTTON_L1,
+    KeyEvent.KEYCODE_BUTTON_R1,
 )
 
 // The keys the highlighted row of a screen takes; up and down are handled
@@ -91,14 +95,14 @@ class MainActivity : AppCompatActivity() {
         /**
          * The highlighted row and the scroll of a screen built out of rows;
          * null for one with none, which is also what makes it "rowless" to
-         * dispatchKeyEvent - there A/X/Y are the screen's own, through
-         * rowlessAction(), rather than the selected row's.
+         * dispatchKeyEvent - there A/X/Y, left/right and L1/R1 are the
+         * screen's own, through rowlessAction(), rather than the selected row's.
          */
         val selection: Selection? get() = null
 
         /**
          * The body's scroll, on a screen with no rows whose content can outgrow
-         * the screen (FilesScreen.ScrollingBody): up and down move it. Null on
+         * the screen (ScrollingBody.kt): up and down move it. Null on
          * the screens with rows, whose Selection moves the list instead, and
          * on the one rowless screen with nothing to scroll (Metadata).
          */
@@ -114,8 +118,12 @@ class MainActivity : AppCompatActivity() {
             override val selection = Selection()
         }
 
-        /** The console catalogue; its rows are built in consoleTypeEntries(). Opened from Options. */
-        class ConsolePicker(override val parent: Screen) : Screen {
+        /**
+         * The console catalogue, where a console is both added and opened for
+         * its settings; its rows are built in consoleTypeEntries(). Opened
+         * from Options.
+         */
+        class Consoles(override val parent: Screen) : Screen {
             override val selection = Selection()
         }
 
@@ -159,21 +167,22 @@ class MainActivity : AppCompatActivity() {
             override val parent: Screen get() = Options
         }
 
-        /** One game's details (GameScreen.kt), opened from its console's game list. */
+        /** One game's details and files (GameScreen.kt), opened from its console's game list. */
         class Game(
             val consoleId: String,
             val romPath: String,
             override val parent: Screen,
         ) : Screen {
-            override val scroll = ScrollState(0)
-        }
+            var tab by mutableStateOf(GameTab.Info)
+                private set
 
-        /** The files a game is made of (FilesScreen.kt), opened from the game's screen. */
-        class Files(
-            val files: List<String>,
-            override val parent: Screen,
-        ) : Screen {
-            override val scroll = ScrollState(0)
+            private val scrolls = GameTab.entries.associateWith { ScrollState(0) }
+            override val scroll: ScrollState get() = scrolls.getValue(tab)
+
+            /** Stops at the ends, as a Selection does. */
+            fun stepTab(delta: Int) {
+                tab = GameTab.entries.getOrNull(tab.ordinal + delta) ?: return
+            }
         }
 
         class Menu(
@@ -182,12 +191,7 @@ class MainActivity : AppCompatActivity() {
             val hints: List<Pair<String, String>>,
             emptyText: String = "Empty",
             override val parent: Screen? = null,
-            /**
-             * Set on a console's game list: SELECT opens that console's form.
-             * The id rather than the Console, because the screen outlives an
-             * edit made from it - the console has to be looked up again on
-             * every use, or the next launch runs the core it had before.
-             */
+            /** Set on a console's game list: SELECT opens that console's settings while the list is empty. */
             val consoleId: String? = null,
         ) : Screen {
             override val selection = Selection()
@@ -206,14 +210,7 @@ class MainActivity : AppCompatActivity() {
          */
         class ConsoleOptions(
             val consoleId: String,
-            /**
-             * A var, unlike every other screen's: a folder pick makes the game
-             * list this form was opened from stale, and replacing that list
-             * here leaves the form itself - and the highlight in it - alone.
-             * Read from back() only, never in composition, so it needs no
-             * snapshot state.
-             */
-            override var parent: Screen? = null,
+            override val parent: Screen,
         ) : Screen {
             override val selection = Selection()
         }
@@ -341,8 +338,8 @@ class MainActivity : AppCompatActivity() {
                             options = optionEntries(),
                             selection = Screen.Options.selection,
                         )
-                        is Screen.ConsolePicker -> OptionsScreen(
-                            title = "Add Console",
+                        is Screen.Consoles -> OptionsScreen(
+                            title = "Consoles",
                             options = consoleTypeEntries(),
                             selection = current.selection,
                         )
@@ -378,7 +375,6 @@ class MainActivity : AppCompatActivity() {
                             confirmingReset = confirmingReset,
                         )
                         is Screen.Game -> gameScreen(current)
-                        is Screen.Files -> FilesScreen(current.files, current.scroll)
                     }
                 }
             }
@@ -512,7 +508,7 @@ class MainActivity : AppCompatActivity() {
         Screen.Home -> rowsFrom(homeEntries())
         is Screen.Menu -> rowsFrom(current.entries)
         Screen.Options -> rowsFrom(optionEntries())
-        is Screen.ConsolePicker -> rowsFrom(consoleTypeEntries())
+        is Screen.Consoles -> rowsFrom(consoleTypeEntries())
         is Screen.Setup -> rowsFrom(setupEntries(current))
         is Screen.Permissions -> rowsFrom(permissionEntries())
         is Screen.ConsoleOptions -> rowsFrom(consoleEntries(current.consoleId))
@@ -541,6 +537,11 @@ class MainActivity : AppCompatActivity() {
      */
     private fun rowlessAction(current: Screen, keyCode: Int): (() -> Unit)? {
         val activate = keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+        val tabStep = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1 -> -1
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1 -> 1
+            else -> 0
+        }
         return when (current) {
             Screen.Metadata -> when {
                 activate -> {
@@ -561,15 +562,16 @@ class MainActivity : AppCompatActivity() {
             is Screen.Game -> when {
                 activate -> { { launchGame(current.consoleId, current.romPath) } }
                 keyCode == KeyEvent.KEYCODE_BUTTON_X -> { { resumeFrontGame() } }
-                keyCode == KeyEvent.KEYCODE_BUTTON_Y ->
-                    { { screen = Screen.Files(gameFiles(File(current.romPath)), parent = current) } }
+                tabStep != 0 -> { { current.stepTab(tabStep) } }
                 else -> null
             }
             is Screen.Configuration -> if (activate) ({ writeRecommendedConfig() }) else null
             is Screen.RemoveConsole -> if (activate) {
                 {
                     consoles.remove(current.consoleId)
-                    screen = Screen.Home
+                    // Past the removed console's settings, back to the
+                    // catalogue they belong to
+                    screen = current.parent.parent ?: Screen.Home
                 }
             } else null
             is Screen.Cores, is Screen.Shaders ->
@@ -598,16 +600,21 @@ class MainActivity : AppCompatActivity() {
         screen = Screen.Home
     }
 
-    // SELECT opens whatever settings the current screen has: the global options
-    // from home, a console's own form from that console's game list. Keeping
-    // the game list as the form's parent is what lets B land back on it with
-    // its scroll and highlight intact (its Selection).
+    // SELECT opens the options from home, and a console's own settings from
+    // its game list while that is empty - where an empty list is put right.
+    // Those settings are the catalogue's either way, so B leaves them for it
+    // (highlighting the console) rather than for a list their edit made stale.
     private fun openSettings() {
         val current = screen
         when {
             current === Screen.Home -> screen = Screen.Options
-            current is Screen.Menu && current.consoleId != null ->
-                screen = Screen.ConsoleOptions(current.consoleId, parent = current)
+            current is Screen.Menu && current.consoleId != null && current.entries.isEmpty() -> {
+                val catalogue = Screen.Consoles(parent = Screen.Options)
+                val row = CONSOLE_TYPES.indexOfFirst { it.id == current.consoleId }
+                catalogue.selection.moveTo(row, CONSOLE_TYPES.size) { true }
+                catalogue.selection.firstVisible = row
+                screen = Screen.ConsoleOptions(current.consoleId, parent = catalogue)
+            }
         }
     }
 
@@ -668,9 +675,9 @@ class MainActivity : AppCompatActivity() {
             },
         ),
         OptionEntry(
-            label = "Add Console",
-            description = "Put another system on the home screen.",
-            onSelect = { screen = Screen.ConsolePicker(parent = Screen.Options) },
+            label = "Consoles",
+            description = "Add a system to the home screen, or change one already there.",
+            onSelect = { screen = Screen.Consoles(parent = Screen.Options) },
         ),
         OptionEntry(
             label = "Setup RetroArch",
@@ -689,28 +696,28 @@ class MainActivity : AppCompatActivity() {
         ),
     )
 
-    // Adding a console is picking one: everything else it needs has a default,
-    // and the screen that opens next is the same one SELECT opens later, so
-    // there is no separate add form to keep in step with the edit form.
-    // A console already on the home screen stays listed but disabled - dimmed,
-    // and stepped over by the D-pad - so the catalogue keeps one stable order
-    // to scroll through however much has been added.
+    // A opens a system's settings, adding it first if it is not on the home
+    // screen yet: everything else a console needs has a default, so adding
+    // one is choosing it, and there is no separate add form to keep in step
+    // with the settings. Added or not, every system keeps its row, so the
+    // catalogue has one stable order to scroll through; the mark tells which
+    // are added.
     private fun consoleTypeEntries(): List<OptionEntry> = CONSOLE_TYPES.map { type ->
+        val added = consoles.find(type.id) != null
         OptionEntry(
             label = type.name,
-            enabled = consoles.find(type.id) == null,
+            checked = added,
             onSelect = {
-                consoles.save(
-                    Console(
-                        typeId = type.id,
-                        retroarchPkg = ConsoleStore.DEFAULT_RETROARCH_PKG,
-                        core = type.cores.first().file,
-                        romsDir = "",
+                if (!added) {
+                    consoles.save(
+                        Console(
+                            typeId = type.id,
+                            retroarchPkg = ConsoleStore.DEFAULT_RETROARCH_PKG,
+                            core = type.cores.first().file,
+                            romsDir = "",
+                        )
                     )
-                )
-                // B from the form lands back in the catalogue, on the row just
-                // added - now disabled, so the highlight falls to its neighbour
-                // (Selection.settle) - ready for the next system
+                }
                 screen = Screen.ConsoleOptions(type.id, parent = screen)
             },
         )
@@ -762,8 +769,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // A granted row stays a live link to its settings screen: disabled is
-    // for what cannot be chosen (a system already in the catalogue), not for
-    // what is done
+    // for what cannot be chosen, not for what is done
     private fun permissionEntries(): List<OptionEntry> = listOf(
         OptionEntry(
             label = "Home App",
@@ -916,17 +922,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
         update(consoleId) { it.copy(romsDir = path) }
-        refreshParentGameList(consoleId)
-    }
-
-    // A game list is read when it opens, so the one this form was opened
-    // from holds what the folder before it held. Replacing the form's parent
-    // rather than the form is what keeps the highlight on the row just used.
-    private fun refreshParentGameList(consoleId: String) {
-        val current = screen
-        if (current !is Screen.ConsoleOptions || current.parent !is Screen.Menu) return
-        val console = consoles.find(consoleId) ?: return
-        current.parent = gameListScreen(console) ?: return
     }
 
     // Filled in the frame that opens it when the folder is unchanged since its
@@ -938,8 +933,6 @@ class MainActivity : AppCompatActivity() {
         val menu = Screen.Menu(
             title = type.name,
             entries = emptyList(),
-            // SELECT goes unhinted here: four pairs overrun the target screen's
-            // width at the menu font size, and the home screen already names it
             hints = listOf("B" to "BACK", "A" to "OPEN"),
             emptyText = "Scanning the ROM folder",
             consoleId = console.typeId,
@@ -967,11 +960,7 @@ class MainActivity : AppCompatActivity() {
                 onSelect = { openGame(typeId, game.romPath) },
             )
         }
-        menu.emptyText = when {
-            console.romsDir.isEmpty() -> "No ROM folder set - SELECT to pick one"
-            !File(console.romsDir).isDirectory -> "Folder not found: ${console.romsDir}"
-            else -> "No games found"
-        }
+        menu.emptyText = "No games found\nSELECT for console settings"
         if (screen === menu) selectOpeningRow(menu)
     }
 
@@ -1006,7 +995,11 @@ class MainActivity : AppCompatActivity() {
     private fun gameScreen(game: Screen.Game) {
         val rom = File(game.romPath)
         val entry = remember(game) { library.metadata(game.consoleId, rom.name) }
+        // Read on the Files tab's first showing rather than with the screen:
+        // a set is a file read, and the swap is the frame to keep cheap
+        val files = remember(game) { lazy { gameFiles(rom) } }
         GameScreen(
+            tab = game.tab,
             title = entry?.displayTitle ?: rom.nameWithoutExtension,
             boxArt = library.boxArt(game.consoleId, rom.name).takeIf { entry != null },
             details = entry?.let {
@@ -1017,6 +1010,7 @@ class MainActivity : AppCompatActivity() {
                     it.publisher?.let { publisher -> "Publisher" to publisher },
                 )
             }.orEmpty(),
+            files = { files.value },
             resumable = frontGameResumable,
             scroll = game.scroll,
         )
