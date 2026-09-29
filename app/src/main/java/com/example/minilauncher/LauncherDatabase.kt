@@ -19,7 +19,7 @@ class LauncherDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
 
     companion object {
         private const val NAME = "launcher.db"
-        private const val VERSION = 5
+        private const val VERSION = 6
     }
 
     init {
@@ -53,18 +53,7 @@ class LauncherDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
             )
             """
         )
-        db.execSQL(
-            """
-            CREATE TABLE games (
-                id INTEGER PRIMARY KEY,
-                console_type_id TEXT NOT NULL REFERENCES consoles(type_id) ON DELETE CASCADE,
-                file_name TEXT NOT NULL,
-                file_title TEXT NOT NULL,
-                UNIQUE (console_type_id, file_name)
-            )
-            """
-        )
-        createMetadataTables(db)
+        createDerivedTables(db)
         // In the order a console's form steps through them. Every package
         // here must also be in the manifest's <queries> block, or it looks
         // "not installed" to us even when it is (Android 11+ visibility). The
@@ -87,29 +76,48 @@ class LauncherDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
         }
     }
 
-    // Only the scraped tables change between versions, and what is in them
-    // can be downloaded again: they are rebuilt empty, the consoles and games
-    // are kept. The list is every scraped table any version has had,
+    // The games and what was scraped about them are derived - from the ROM
+    // folders and libretro's databases - so an upgrade rebuilds them empty
+    // rather than migrating them: the consoles are kept, each folder's scan
+    // time cleared so its next game list scans it again, and the metadata is
+    // downloaded again. The list is every derived table any version has had,
     // referencing tables before the ones they reference.
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        for (table in listOf("game_genres", "genres", "scrape_misses", "game_metadata")) {
+        for (table in listOf("game_genres", "genres", "scrape_misses", "game_metadata", "games")) {
             db.execSQL("DROP TABLE IF EXISTS $table")
         }
-        createMetadataTables(db)
+        createDerivedTables(db)
+        db.execSQL("UPDATE consoles SET roms_dir_modified = NULL")
     }
 
-    private fun createMetadataTables(db: SQLiteDatabase) {
+    // game_metadata holds libretro's record for a found game, one field a
+    // column; its NULLs mean "libretro has no value"
+    private fun createDerivedTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE games (
+                id INTEGER PRIMARY KEY,
+                console_type_id TEXT NOT NULL REFERENCES consoles(type_id) ON DELETE CASCADE,
+                file_name TEXT NOT NULL,
+                UNIQUE (console_type_id, file_name)
+            )
+            """
+        )
         db.execSQL(
             """
             CREATE TABLE game_metadata (
                 game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
-                name TEXT NOT NULL,
-                system TEXT NOT NULL,
                 display_title TEXT NOT NULL,
+                region TEXT,
                 year INTEGER,
+                month INTEGER,
                 developer TEXT,
                 publisher TEXT,
-                genre TEXT
+                genre TEXT,
+                players INTEGER,
+                esrb_rating TEXT,
+                franchise TEXT,
+                description TEXT
             )
             """
         )

@@ -156,14 +156,22 @@ One APK, a handful of loosely coupled pieces (doc §2):
   the launcher's SQLite database, in private storage (`databases/launcher.db`, a plain
   `SQLiteOpenHelper`, no Room): `retroarch_builds` (the three builds, seeded in `onCreate`
   — an enum kept as a table, which `consoles` references), `consoles`, `games` (one row per
-  ROM file, by `console_type_id` and `file_name`) and `game_metadata` (at most one row per
-  game, present only for a game the scraper found, so `name` and `system` are `NOT NULL`
-  and the other fields' NULLs mean "libretro has no value"). A console owns its games and
+  ROM file, by `console_type_id` and `file_name`; a title for a game with no entry is the
+  file name less its extension, made in Kotlin) and `game_metadata` (at most one row per
+  game, present only for a game the scraper found: libretro's record, one field a column —
+  `display_title`, `region`, `year`, `month`, `developer`, `publisher`, `genre`, `players`,
+  `esrb_rating`, `franchise`, `description` — `display_title` being `NOT NULL` and the
+  other NULLs meaning "libretro has no value"). The columns are the fields libretro's
+  databases fill for a real share of games; `rumble`, `analog`, `enhancement_hw`,
+  `edge_rating`, `origin` and the like are on a few percent or fewer, and the hashes,
+  serial and ROM name describe a dump rather than the game. A console owns its games and
   a game its metadata through `ON DELETE CASCADE`, so Remove Console is one delete and
-  takes the console's games, metadata and all, with it. A version upgrade rebuilds only the
-  scraped tables, empty — what was in them can be downloaded again, and the consoles and
-  games stay; `onUpgrade` drops every scraped table any version has had, so an install over
-  a database written by any other build of the schema opens. The console catalogue
+  takes the console's games, metadata and all, with it. Everything but `retroarch_builds`
+  and `consoles` is derived — from the ROM folders and libretro's databases — so a version
+  upgrade rebuilds it empty rather than migrating it: `onUpgrade` drops every derived table
+  any version has had, so an install over a database written by any other build of the
+  schema opens, and clears every console's `roms_dir_modified`, so each folder is scanned
+  again when its list next opens and the metadata is downloaded again. The console catalogue
   (`ConsoleTypes.kt`) deliberately stays in code: it is reference data that ships with the
   app, referred to by its stable type id. Write-ahead logging, so a game list read on the
   main thread does not wait for the scraper's writes. Nothing is migrated from the
@@ -220,8 +228,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   Their keys are `MainActivity.dispatchKeyEvent`'s.
 - **[GameLibrary.kt](app/src/main/java/com/example/minilauncher/GameLibrary.kt)** — every
   added console's games as `games` rows, and what the scraper found about them
-  (`GameMetadata`: the libretro database name, year, developer, publisher, genre, as a
-  `game_metadata` row). The rows follow the ROM folder by its modification time, which
+  (`GameMetadata`: libretro's record, a `game_metadata` row). The rows follow the ROM folder by its modification time, which
   changes whenever a file in it is added, removed or renamed (verified on the Retroid's
   exFAT SD card through FUSE): `consoles.roms_dir_modified` holds the time read *before*
   the last scan's listing, and a folder whose time still matches is listed from the
@@ -234,8 +241,10 @@ One APK, a handful of loosely coupled pieces (doc §2):
   alone instead of being taken for an empty one, which would drop every game's metadata.
   `cachedGames()` is the main thread's cheap path (a stat and a query) and answers null
   when a scan is due; `games()`/`refresh()` scan, block, and are serialised. The list is
-  ordered in SQL by `COALESCE(scraped display title, file title) COLLATE NOCASE`, the
-  scraped `display_title` stored with the entry since `displayTitle()` is Kotlin. Box art
+  ordered in SQL by `COALESCE(display_title, file_name) COLLATE NOCASE`, the
+  `display_title` stored with the entry since `displayTitle()` is Kotlin; a game with no
+  entry sorts by its file name, extension included, which moves it only among names alike
+  up to the dot — SQLite has no plain way to strip an extension. Box art
   and the downloaded databases are files in private storage beside the database:
   `files/boxart/<typeId>/<rom file name without extension>.png` — derived from the ROM's
   name, never stored, and not keyed on the game's row id, which a file removed and re-added
@@ -278,7 +287,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `CommunityRating` on most games, but matched by title only).
 - **[LibretroDatabase.kt](app/src/main/java/com/example/minilauncher/LibretroDatabase.kt)** —
   the `.rdb` reader (`RARCHDB\0`, an index offset, then msgpack maps until a nil; only the
-  forms libretro's writer emits are decoded), plus `displayTitle()` — the database name
+  forms libretro's writer emits are decoded; a record's `region` field, "USA", is the one
+  the game screen shows, not a tag read off a name), plus `displayTitle()` — the database name
   without its trailing `(USA) (Rev 1)` groups, a `(Disc N)` group excepted, article left
   where No-Intro puts it so the list keeps the order the file names have — and
   `thumbnailFileName()`, libretro's rule of
@@ -287,9 +297,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   **[GameScreen.kt](app/src/main/java/com/example/minilauncher/GameScreen.kt)** — the
   screens with no rows: the download's numbers, and one game in two tabs (`GameTab`), whose
   names take the title row (`MenuTabs`, below) — Info, the game's box art beside its
-  details (region and year on one line — the region read off the database name's tags,
-  `region()` in `LibretroDatabase.kt`, not a stored field — then genre, developer,
-  publisher), and Files, the bulleted list of the files a game is made of (`gameFiles()` in
+  details (region and year on one line, then genre, developer, publisher — the entry's
+  other columns are not shown), and Files, the bulleted list of the files a game is made of (`gameFiles()` in
   `DiscSets.kt`: the ROM, then a set's members and theirs, an m3u of cues of bins, read on
   the tab's first showing rather than with the screen). The tab is `Screen.Game.tab`,
   snapshot state, with a `ScrollState` per tab so each keeps its own scroll. Their keys are

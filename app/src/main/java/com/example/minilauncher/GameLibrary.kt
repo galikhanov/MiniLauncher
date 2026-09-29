@@ -26,21 +26,25 @@ import java.io.File
 /** One row of a game list: the scraped title where there is one, the file's name otherwise. */
 data class Game(val id: Long, val fileName: String, val title: String)
 
-/** One game's entry. [name] is the database name, tags and all; [displayTitle] the shown one. */
+/**
+ * One game's entry: libretro's record for it, one field a column. [displayTitle]
+ * is the database name without its tags, the disc number apart
+ * (LibretroDatabase.kt); [region] the record's own ("USA"), [month] 1 to 12,
+ * [players] the number the game takes.
+ */
 data class GameMetadata(
-    val name: String,
-    /** Which libretro system the entry came from - where its box art is filed. */
-    val system: String,
+    val displayTitle: String,
+    val region: String?,
     val year: Int?,
+    val month: Int?,
     val developer: String?,
     val publisher: String?,
     val genre: String?,
-) {
-    val displayTitle: String get() = displayTitle(name)
-
-    /** From the name's tags rather than stored: the database name carries it, the way No-Intro writes it. */
-    val region: String? get() = region(name)
-}
+    val players: Int?,
+    val esrbRating: String?,
+    val franchise: String?,
+    val description: String?,
+)
 
 class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
 
@@ -91,20 +95,27 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
     fun metadata(typeId: String, fileName: String): GameMetadata? =
         database.readableDatabase.rawQuery(
             """
-            SELECT m.name, m.system, m.year, m.developer, m.publisher, m.genre
+            SELECT m.display_title, m.region, m.year, m.month, m.developer, m.publisher, m.genre,
+                m.players, m.esrb_rating, m.franchise, m.description
             FROM games g JOIN game_metadata m ON m.game_id = g.id
             WHERE g.console_type_id = ? AND g.file_name = ?
             """,
             arrayOf(typeId, fileName),
         ).use { cursor ->
             if (!cursor.moveToFirst()) return null
+            fun int(column: Int) = if (cursor.isNull(column)) null else cursor.getInt(column)
             GameMetadata(
-                name = cursor.getString(0),
-                system = cursor.getString(1),
-                year = if (cursor.isNull(2)) null else cursor.getInt(2),
-                developer = cursor.getString(3),
-                publisher = cursor.getString(4),
-                genre = cursor.getString(5),
+                displayTitle = cursor.getString(0),
+                region = cursor.getString(1),
+                year = int(2),
+                month = int(3),
+                developer = cursor.getString(4),
+                publisher = cursor.getString(5),
+                genre = cursor.getString(6),
+                players = int(7),
+                esrbRating = cursor.getString(8),
+                franchise = cursor.getString(9),
+                description = cursor.getString(10),
             )
         }
 
@@ -134,13 +145,17 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
     fun putMetadata(gameId: Long, metadata: GameMetadata) {
         val values = ContentValues().apply {
             put("game_id", gameId)
-            put("name", metadata.name)
-            put("system", metadata.system)
             put("display_title", metadata.displayTitle)
+            put("region", metadata.region)
             put("year", metadata.year)
+            put("month", metadata.month)
             put("developer", metadata.developer)
             put("publisher", metadata.publisher)
             put("genre", metadata.genre)
+            put("players", metadata.players)
+            put("esrb_rating", metadata.esrbRating)
+            put("franchise", metadata.franchise)
+            put("description", metadata.description)
         }
         try {
             database.writableDatabase.insertOrThrow("game_metadata", null, values)
@@ -174,19 +189,24 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         ).use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null }
 
     // Sorted by what the rows show rather than by file name, so the list's
-    // order and its titles never disagree on screen
+    // order and its titles never disagree on screen. A game with no entry sorts
+    // by its file name, extension included: that moves it only among names
+    // alike up to the dot, and SQLite has no plain way to strip an extension.
     private fun list(typeId: String): List<Game> =
         database.readableDatabase.rawQuery(
             """
-            SELECT g.id, g.file_name, COALESCE(m.display_title, g.file_title) AS title
+            SELECT g.id, g.file_name, m.display_title
             FROM games g LEFT JOIN game_metadata m ON m.game_id = g.id
             WHERE g.console_type_id = ?
-            ORDER BY title COLLATE NOCASE
+            ORDER BY COALESCE(m.display_title, g.file_name) COLLATE NOCASE
             """,
             arrayOf(typeId),
         ).use { cursor ->
             buildList {
-                while (cursor.moveToNext()) add(Game(cursor.getLong(0), cursor.getString(1), cursor.getString(2)))
+                while (cursor.moveToNext()) {
+                    val fileName = cursor.getString(1)
+                    add(Game(cursor.getLong(0), fileName, cursor.getString(2) ?: fileName.substringBeforeLast('.')))
+                }
             }
         }
 
@@ -200,13 +220,12 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
                 arrayOf(console.typeId),
             ).use { cursor -> while (cursor.moveToNext()) gone[cursor.getString(1)] = cursor.getLong(0) }
             val insert = db.compileStatement(
-                "INSERT INTO games (console_type_id, file_name, file_title) VALUES (?, ?, ?)"
+                "INSERT INTO games (console_type_id, file_name) VALUES (?, ?)"
             )
             for (file in files) {
                 if (gone.remove(file.name) != null) continue
                 insert.bindString(1, console.typeId)
                 insert.bindString(2, file.name)
-                insert.bindString(3, file.nameWithoutExtension)
                 insert.executeInsert()
             }
             for (id in gone.values) db.delete("games", "id = ?", arrayOf(id.toString()))

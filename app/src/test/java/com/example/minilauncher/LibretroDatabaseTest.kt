@@ -13,13 +13,20 @@ class LibretroDatabaseTest {
         val out = ByteArrayOutputStream()
         out.write("RARCHDB".toByteArray()); out.write(0)
         out.write(ByteArray(8)) // index offset, unused by the reader
-        // record 1: name, rom_name, crc, releaseyear, developer
-        out.write(0x85)
+        // record 1: name, rom_name, crc, releaseyear, developer, region,
+        // releasemonth, users, esrb_rating, franchise, description
+        out.write(0x8b)
         fixstr(out, "name"); str8(out, "Legend of Zelda, The - A Link to the Past (USA)")
         fixstr(out, "rom_name"); str8(out, "Legend of Zelda, The - A Link to the Past (USA).sfc")
         fixstr(out, "crc"); out.write(0xc4); out.write(4); out.write(byteArrayOf(0x77, 0x7a.toByte(), 0x4c.toByte(), 0x99.toByte()))
         fixstr(out, "releaseyear"); out.write(0xcd); out.write(0x07); out.write(0xc0) // 1984
         fixstr(out, "developer"); fixstr(out, "Nintendo")
+        fixstr(out, "region"); fixstr(out, "USA")
+        fixstr(out, "releasemonth"); out.write(4) // positive fixint
+        fixstr(out, "users"); out.write(1)
+        fixstr(out, "esrb_rating"); fixstr(out, "E")
+        fixstr(out, "franchise"); fixstr(out, "The Legend of Zelda")
+        fixstr(out, "description"); str8(out, "Link sets out to rescue Princess Zelda.")
         // record 2: name and crc only
         out.write(0x82)
         fixstr(out, "name"); fixstr(out, "Tetris (World)")
@@ -50,10 +57,18 @@ class LibretroDatabaseTest {
         assertEquals(1984, zelda.releaseYear)
         assertEquals("Nintendo", zelda.developer)
         assertNull(zelda.publisher)
+        assertEquals("USA", zelda.region)
+        assertEquals(4, zelda.releaseMonth)
+        assertEquals(1, zelda.users)
+        assertEquals("E", zelda.esrbRating)
+        assertEquals("The Legend of Zelda", zelda.franchise)
+        assertEquals("Link sets out to rescue Princess Zelda.", zelda.description)
         val tetris = records[1]
         assertEquals("Tetris (World)", tetris.name)
         assertEquals("00112233", tetris.crc)
         assertNull(tetris.releaseYear)
+        assertNull(tetris.region)
+        assertNull(tetris.users)
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -86,20 +101,6 @@ class LibretroDatabaseTest {
         assertEquals("Metal Gear Solid (USA) (Rev 1)", discSetName("Metal Gear Solid (USA) (Disc 1) (Rev 1)"))
         assertEquals("Metal Gear Solid", displayTitle(discSetName("Metal Gear Solid (USA) (Disc 1) (Rev 1)")))
         assertEquals("Resident Evil (USA)", discSetName("Resident Evil (USA)"))
-    }
-
-    @Test
-    fun regionIsTheTagMadeOfRegionNames() {
-        assertEquals("USA", region("Legend of Zelda, The - A Link to the Past (USA)"))
-        assertEquals("USA, Europe", region("Tetris (USA, Europe) (Rev 1)"))
-        assertEquals("World", region("Tetris (World)"))
-        assertEquals("Japan", region("Final Fantasy VII (Japan) (Disc 1) (En,Ja)"))
-        // A language list, a revision or a TOSEC year is not a region
-        assertNull(region("Game (En,Fr,De)"))
-        assertNull(region("Game (1988)(Publisher)"))
-        assertNull(region("Game"))
-        // Only the trailing groups count, so a bracket inside the title is not one
-        assertNull(region("Escape from (USA) Land"))
     }
 
     @Test

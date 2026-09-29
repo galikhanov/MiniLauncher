@@ -6,8 +6,7 @@ import java.nio.ByteBuffer
 /*
  * A reader for libretro-database's `.rdb` files - RetroArch's own game
  * database, one file per system - and the naming rules that turn one of its
- * records into a title and a region on screen and a file on the thumbnail
- * server. Pure Kotlin, no Android in it, so it runs under the JVM unit tests.
+ * records into a title on screen and a file on the thumbnail server. Pure Kotlin, no Android in it, so it runs under the JVM unit tests.
  *
  * The file is `RARCHDB\0`, an 8-byte big-endian offset to the index, and then
  * one msgpack map per game until a nil. Only the msgpack forms libretro's
@@ -17,16 +16,23 @@ import java.nio.ByteBuffer
 /**
  * One game as the database has it. [name] is the No-Intro / Redump name, tags
  * and all - what the thumbnail server files it under. [crc] is lowercase hex,
- * null for the few records without a hash.
+ * null for the few records without a hash. [region] is the record's own
+ * ("USA", "Japan"), [users] the number of players, [releaseMonth] 1 to 12.
  */
 data class LibretroRecord(
     val name: String,
     val romName: String?,
     val crc: String?,
+    val region: String?,
     val releaseYear: Int?,
+    val releaseMonth: Int?,
     val developer: String?,
     val publisher: String?,
     val genre: String?,
+    val users: Int?,
+    val esrbRating: String?,
+    val franchise: String?,
+    val description: String?,
 )
 
 object LibretroDatabase {
@@ -50,10 +56,16 @@ object LibretroDatabase {
                     name = name,
                     romName = map["rom_name"] as? String,
                     crc = map["crc"] as? String,
+                    region = map["region"] as? String,
                     releaseYear = (map["releaseyear"] as? Long)?.toInt(),
+                    releaseMonth = (map["releasemonth"] as? Long)?.toInt(),
                     developer = map["developer"] as? String,
                     publisher = map["publisher"] as? String,
                     genre = map["genre"] as? String,
+                    users = (map["users"] as? Long)?.toInt(),
+                    esrbRating = map["esrb_rating"] as? String,
+                    franchise = map["franchise"] as? String,
+                    description = map["description"] as? String,
                 )
             )
         }
@@ -135,27 +147,6 @@ fun displayTitle(name: String): String {
     val title = name.substring(0, tags.range.first).trim()
     val disc = Tag.findAll(tags.value).map { it.value }.filter { DiscTag.matches(it) }
     return (sequenceOf(title) + disc).filter { it.isNotEmpty() }.joinToString(" ").ifEmpty { name }
-}
-
-// The names No-Intro and Redump put in a region tag, a combined one
-// ("USA, Europe") being several of them with commas. A tag with anything
-// else in it is a language list, a revision or a TOSEC year, not a region.
-private val RegionNames = setOf(
-    "Argentina", "Asia", "Australia", "Austria", "Belgium", "Brazil", "Bulgaria", "Canada", "Chile", "China",
-    "Colombia", "Croatia", "Czech", "Denmark", "Estonia", "Europe", "Finland", "France", "Germany", "Greece",
-    "Hong Kong", "Hungary", "Iceland", "India", "Indonesia", "Ireland", "Israel", "Italy", "Japan", "Korea",
-    "Latin America", "Latvia", "Lithuania", "Luxembourg", "Malaysia", "Mexico", "Netherlands", "New Zealand",
-    "Norway", "Peru", "Philippines", "Poland", "Portugal", "Romania", "Russia", "Scandinavia", "Serbia",
-    "Singapore", "Slovakia", "Slovenia", "South Africa", "Spain", "Sweden", "Switzerland", "Taiwan", "Thailand",
-    "Turkey", "UK", "Ukraine", "United Kingdom", "USA", "Vietnam", "World",
-)
-
-/** The region [name]'s tags give, as written ("USA", "USA, Europe"); null when no tag is one. */
-fun region(name: String): String? {
-    val tags = TrailingTags.find(name) ?: return null
-    return Tag.findAll(tags.value)
-        .map { it.value.substring(1, it.value.length - 1) }
-        .firstOrNull { tag -> tag.split(',').all { it.trim() in RegionNames } }
 }
 
 // The characters the thumbnail repository cannot carry in a file name, each

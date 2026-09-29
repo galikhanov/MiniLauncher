@@ -193,15 +193,24 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
                     // A playlist is found through one disc but stands for all
                     // of them, so it is not titled after that disc
                     val playlist = rom.extension.equals("m3u", ignoreCase = true)
+                    val title = displayTitle(if (playlist) discSetName(record.name) else record.name)
                     library.putMetadata(
                         gameId,
                         GameMetadata(
-                            name = if (playlist) discSetName(record.name) else record.name,
-                            system = system,
+                            displayTitle = title,
+                            region = record.region,
                             year = record.releaseYear,
+                            month = record.releaseMonth,
                             developer = record.developer,
                             publisher = record.publisher,
                             genre = record.genre,
+                            players = record.users,
+                            esrbRating = record.esrbRating,
+                            franchise = record.franchise,
+                            // Most NES records carry the game's own name as
+                            // their description, which describes nothing
+                            description = record.description
+                                ?.takeUnless { displayTitle(it).equals(displayTitle(record.name), ignoreCase = true) },
                         )
                     )
                 }
@@ -257,7 +266,7 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
  * One system's database, indexed the two ways a ROM is looked up. Records
  * sharing a name are merged into one: a database built from several DAT
  * sources (NES) lists the same title once per dump, and libretro's year,
- * developer and genre hang off particular dumps - often not the one a ROM's
+ * developer, genre and the rest hang off particular dumps - often not the one a ROM's
  * CRC or name lands on, and rarely the first one listed.
  */
 private class DatabaseIndex(records: List<LibretroRecord>) {
@@ -272,10 +281,16 @@ private class DatabaseIndex(records: List<LibretroRecord>) {
                     name = known.name,
                     romName = known.romName ?: next.romName,
                     crc = known.crc ?: next.crc,
+                    region = known.region ?: next.region,
                     releaseYear = known.releaseYear ?: next.releaseYear,
+                    releaseMonth = known.releaseMonth ?: next.releaseMonth,
                     developer = known.developer ?: next.developer,
                     publisher = known.publisher ?: next.publisher,
                     genre = known.genre ?: next.genre,
+                    users = known.users ?: next.users,
+                    esrbRating = known.esrbRating ?: next.esrbRating,
+                    franchise = known.franchise ?: next.franchise,
+                    description = known.description ?: next.description,
                 )
             }
         }
