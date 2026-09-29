@@ -266,8 +266,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `running` is "not completed" rather than "active" so a second A during that wind-down
   cannot start a job beside the first; the reset runs as that same job.
 
-  **ScreenScraper was tried and rejected** (branch `screenscraper-metadata`, verified on the
-  Retroid). Its one gain over libretro was a rating — libretro's only critic score,
+  **ScreenScraper was tried and rejected** (built and verified on the Retroid). Its one gain over libretro was a rating — libretro's only critic score,
   `edge_rating`, is on 34 of 7 595 SNES titles and no GBA one — and for that it needs
   developer credentials kept out of the source, one HTTP request per game plus one per box
   art against a daily quota (10 000 anonymous), a record of misses so they are not paid for
