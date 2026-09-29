@@ -19,7 +19,8 @@ import java.io.File
  *
  * Box art and the downloaded libretro databases are files in private storage
  * beside the database: `boxart/<typeId>/<rom name>.png`, the ROM's file name
- * without its extension, and `rdb/<system>.rdb`.
+ * without its extension, and `rdb/<system>.rdb`. A rescan that drops a game's
+ * row deletes its box art, and removing a console its box-art folder.
  */
 
 /** One row of a game list: the scraped title where there is one, the file's name otherwise. */
@@ -191,9 +192,9 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
 
     private fun reconcile(console: Console, files: List<File>, modified: Long) {
         val db = database.writableDatabase
+        val gone = HashMap<String, Long>()
         db.beginTransaction()
         try {
-            val gone = HashMap<String, Long>()
             db.rawQuery(
                 "SELECT id, file_name FROM games WHERE console_type_id = ?",
                 arrayOf(console.typeId),
@@ -221,6 +222,18 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         } finally {
             db.endTransaction()
         }
+        // After the commit, so a scan that failed leaves the pictures of the
+        // rows it kept. Box art is named without the extension, so a file
+        // still in the folder under another extension keeps what it shares.
+        val kept = files.mapTo(HashSet()) { it.nameWithoutExtension }
+        for (fileName in gone.keys) {
+            if (fileName.substringBeforeLast('.') !in kept) boxArt(console.typeId, fileName).delete()
+        }
+    }
+
+    /** Removes the box art of every game of the console [typeId]; its rows go with the console's. */
+    fun removeBoxArt(typeId: String) {
+        File(boxArtDir, typeId).deleteRecursively()
     }
 
     private fun count(sql: String, typeId: String): Int =

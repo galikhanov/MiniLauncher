@@ -160,7 +160,10 @@ One APK, a handful of loosely coupled pieces (doc §2):
   game, present only for a game the scraper found, so `name` and `system` are `NOT NULL`
   and the other fields' NULLs mean "libretro has no value"). A console owns its games and
   a game its metadata through `ON DELETE CASCADE`, so Remove Console is one delete and
-  takes the console's games, metadata and all, with it. The console catalogue
+  takes the console's games, metadata and all, with it. A version upgrade rebuilds only the
+  scraped tables, empty — what was in them can be downloaded again, and the consoles and
+  games stay; `onUpgrade` drops every scraped table any version has had, so an install over
+  a database written by any other build of the schema opens. The console catalogue
   (`ConsoleTypes.kt`) deliberately stays in code: it is reference data that ships with the
   app, referred to by its stable type id. Write-ahead logging, so a game list read on the
   main thread does not wait for the scraper's writes. Nothing is migrated from the
@@ -236,8 +239,11 @@ One APK, a handful of loosely coupled pieces (doc §2):
   and the downloaded databases are files in private storage beside the database:
   `files/boxart/<typeId>/<rom file name without extension>.png` — derived from the ROM's
   name, never stored, and not keyed on the game's row id, which a file removed and re-added
-  would change — and `files/rdb/<system>.rdb`. Only a found game gets a row: a miss is
-  retried on the next run, which costs nothing once the database is local.
+  would change — and `files/rdb/<system>.rdb`. A rescan that drops a game's row deletes its
+  box art after the commit — unless a file still in the folder shares the name under
+  another extension — and Remove Console deletes the console's box-art folder. Only a found
+  game gets a row: a miss is retried on the next run, which costs nothing once the database
+  is local.
 - **[MetadataScraper.kt](app/src/main/java/com/example/minilauncher/MetadataScraper.kt)** —
   the download behind Options → Metadata, from libretro's own data (no account, no
   key): the console type's `libretroNames` name an `.rdb` in libretro-database and a folder
@@ -259,6 +265,18 @@ One APK, a handful of loosely coupled pieces (doc §2):
   during a download cancels; the job stops at the next game and everything written stays.
   `running` is "not completed" rather than "active" so a second A during that wind-down
   cannot start a job beside the first; the reset runs as that same job.
+
+  **ScreenScraper was tried and rejected** (branch `screenscraper-metadata`, verified on the
+  Retroid). Its one gain over libretro was a rating — libretro's only critic score,
+  `edge_rating`, is on 34 of 7 595 SNES titles and no GBA one — and for that it needs
+  developer credentials kept out of the source, one HTTP request per game plus one per box
+  art against a daily quota (10 000 anonymous), a record of misses so they are not paid for
+  twice, and handling for its busy, quota and closed-to-anonymous answers. Its names also
+  need cleaning (French spacing before colons, a leading "The" moved to the end in its own
+  names). Not worth it for a launcher whose point is to be small; libretro's databases are
+  downloaded once and matched locally, with no account. If ratings are wanted again, the
+  cheaper route found was LaunchBox's full metadata dump (one download, no key,
+  `CommunityRating` on most games, but matched by title only).
 - **[LibretroDatabase.kt](app/src/main/java/com/example/minilauncher/LibretroDatabase.kt)** —
   the `.rdb` reader (`RARCHDB\0`, an index offset, then msgpack maps until a nil; only the
   forms libretro's writer emits are decoded), plus `displayTitle()` — the database name

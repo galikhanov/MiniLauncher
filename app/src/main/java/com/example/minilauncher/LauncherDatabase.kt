@@ -19,7 +19,7 @@ class LauncherDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
 
     companion object {
         private const val NAME = "launcher.db"
-        private const val VERSION = 1
+        private const val VERSION = 5
     }
 
     init {
@@ -64,20 +64,7 @@ class LauncherDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
             )
             """
         )
-        db.execSQL(
-            """
-            CREATE TABLE game_metadata (
-                game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
-                name TEXT NOT NULL,
-                system TEXT NOT NULL,
-                display_title TEXT NOT NULL,
-                year INTEGER,
-                developer TEXT,
-                publisher TEXT,
-                genre TEXT
-            )
-            """
-        )
+        createMetadataTables(db)
         // In the order a console's form steps through them. Every package
         // here must also be in the manifest's <queries> block, or it looks
         // "not installed" to us even when it is (Android 11+ visibility). The
@@ -100,5 +87,31 @@ class LauncherDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
         }
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    // Only the scraped tables change between versions, and what is in them
+    // can be downloaded again: they are rebuilt empty, the consoles and games
+    // are kept. The list is every scraped table any version has had,
+    // referencing tables before the ones they reference.
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        for (table in listOf("game_genres", "genres", "scrape_misses", "game_metadata")) {
+            db.execSQL("DROP TABLE IF EXISTS $table")
+        }
+        createMetadataTables(db)
+    }
+
+    private fun createMetadataTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE game_metadata (
+                game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                system TEXT NOT NULL,
+                display_title TEXT NOT NULL,
+                year INTEGER,
+                developer TEXT,
+                publisher TEXT,
+                genre TEXT
+            )
+            """
+        )
+    }
 }

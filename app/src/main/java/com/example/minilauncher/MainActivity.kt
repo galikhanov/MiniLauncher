@@ -569,6 +569,7 @@ class MainActivity : AppCompatActivity() {
             is Screen.RemoveConsole -> if (activate) {
                 {
                     consoles.remove(current.consoleId)
+                    lifecycleScope.launch(Dispatchers.IO) { library.removeBoxArt(current.consoleId) }
                     // Past the removed console's settings, back to the
                     // catalogue they belong to
                     screen = current.parent.parent ?: Screen.Home
