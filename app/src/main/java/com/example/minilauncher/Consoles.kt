@@ -139,9 +139,3 @@ class ConsoleStore(private val database: LauncherDatabase) {
             }
         }
 }
-
-/** Steps a value to its next/previous position in [this], wrapping at both ends. */
-fun <T> List<T>.cycledFrom(current: T, delta: Int): T {
-    val next = indexOf(current) + delta
-    return this[((next % size) + size) % size]
-}

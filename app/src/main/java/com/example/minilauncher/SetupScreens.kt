@@ -1,30 +1,24 @@
 package com.example.minilauncher
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 
 /*
  * The setup steps that are neither an options table nor a list (the Setup
  * screen and Permissions are tables; MainActivity builds their rows): the
  * core and shader instructions, and the confirmation the Configuration step
- * asks for before it writes. The Remove Console confirmation shares their
- * shape, so it lives here too. Each is a title, a bulleted list and a line
- * of text, a hint bar - with no rows; its keys are all
- * MainActivity.dispatchKeyEvent's, up and down scrolling the body
- * (ScrollingBody.kt) through the screen's own ScrollState. Y on the first two
- * opens RetroArch's own menu, where the installing happens (doc §4.4).
+ * asks for before it writes - each a MessageScreen (MessageScreen.kt). Y on
+ * the first two opens RetroArch's own menu, where the installing happens
+ * (doc §4.4).
  */
 
-private val OpenRetroArchHint = listOf("Y" to "RETROARCH")
+private val OpenRetroArchHint = listOf("Y" to "OPEN RETROARCH")
 
 /** [cores] as RetroArch's Core Downloader titles them, so the user finds the same words there. */
 @Composable
 fun CoresScreen(cores: List<String>, scroll: ScrollState) {
-    InstructionScreen(
+    MessageScreen(
         title = "Cores",
         scroll = scroll,
         items = cores,
@@ -37,10 +31,9 @@ fun CoresScreen(cores: List<String>, scroll: ScrollState) {
 
 @Composable
 fun ShadersScreen(scroll: ScrollState) {
-    InstructionScreen(
+    MessageScreen(
         title = "Shaders",
         scroll = scroll,
-        items = emptyList(),
         text = "In RetroArch: Main Menu > Online Updater > Update GLSL Shaders.",
         leadingHints = OpenRetroArchHint,
         hints = listOf("B" to "BACK"),
@@ -53,59 +46,14 @@ fun ShadersScreen(scroll: ScrollState) {
  */
 @Composable
 fun ConfigurationScreen(files: List<String>, scroll: ScrollState) {
-    InstructionScreen(
+    MessageScreen(
         title = "Configuration",
         scroll = scroll,
-        text = "Resets RetroArch to the recommended settings, replacing these files under MiniLauncher:",
+        text = "Resets RetroArch to the recommended settings, replacing these files:",
         items = files,
-        hints = listOf("B" to "CANCEL", "A" to "WRITE"),
+        hints = listOf("B" to "BACK", "A" to "WRITE"),
         textFirst = true,
     )
-}
-
-/** The question A on a console's Remove Console row opens; [name] is the console's. */
-@Composable
-fun RemoveConsoleScreen(name: String, scroll: ScrollState) {
-    InstructionScreen(
-        title = "Remove Console",
-        scroll = scroll,
-        text = "Remove $name from the home screen? Its ROM files are left alone.",
-        items = emptyList(),
-        hints = listOf("B" to "KEEP", "A" to "REMOVE"),
-    )
-}
-
-// The text goes under the list where the list is the point (the cores to
-// install) and above it where it introduces the list (the files a write
-// replaces)
-@Composable
-private fun InstructionScreen(
-    title: String,
-    scroll: ScrollState,
-    items: List<String>,
-    text: String,
-    hints: List<Pair<String, String>>,
-    leadingHints: List<Pair<String, String>> = emptyList(),
-    textFirst: Boolean = false,
-) {
-    MenuScaffold(
-        title = title,
-        footer = { HintBars(leading = leadingHints, trailing = hints) },
-    ) {
-        ScrollingBody(scroll) {
-            // A section gap between the two, on whichever side the list is;
-            // the bullets carry their own row gap
-            val gap = if (items.isEmpty()) 0.dp else MenuDimens.SectionGap
-            if (textFirst) Note(text, Modifier.padding(bottom = gap))
-            BulletList(items)
-            if (!textFirst) Note(text, Modifier.padding(top = gap))
-        }
-    }
-}
-
-@Composable
-private fun Note(text: String, modifier: Modifier) {
-    MenuText(text, color = MenuColors.Content, fontSize = MenuTextSize.Caption, modifier = modifier)
 }
 
 @ScreenPreviews
@@ -139,10 +87,4 @@ private fun ConfigurationScreenPreview() {
         ),
         scroll = rememberScrollState(),
     )
-}
-
-@ScreenPreviews
-@Composable
-private fun RemoveConsoleScreenPreview() {
-    RemoveConsoleScreen(name = "Game Boy Advance", scroll = rememberScrollState())
 }

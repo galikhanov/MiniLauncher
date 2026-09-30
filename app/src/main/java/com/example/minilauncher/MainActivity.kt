@@ -70,6 +70,9 @@ private val ROW_KEYS = setOf(
 
 // What All Files Access is below Android 11 (manifest); write is what the
 // config needs beside the ROM scan's read.
+// The grants permissionEntries() lists: home app, overlay, storage
+private const val PERMISSION_COUNT = 3
+
 private val LEGACY_STORAGE_PERMISSIONS = arrayOf(
     Manifest.permission.READ_EXTERNAL_STORAGE,
     Manifest.permission.WRITE_EXTERNAL_STORAGE,
@@ -104,7 +107,7 @@ class MainActivity : AppCompatActivity() {
          * The body's scroll, on a screen with no rows whose content can outgrow
          * the screen (ScrollingBody.kt): up and down move it. Null on
          * the screens with rows, whose Selection moves the list instead, and
-         * on the one rowless screen with nothing to scroll (Metadata).
+         * on the one rowless screen with nothing to scroll (MetadataDownload).
          */
         val scroll: ScrollState? get() = null
 
@@ -128,16 +131,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         /**
-         * The setup checklist; its rows are built in setupEntries(). Opened
-         * from home while a step the launcher cannot work without is still to
-         * do, and from Options at any time - one screen serves the first run
-         * and every later visit, and a step is skipped by not entering it.
+         * The RetroArch setup checklist; its rows are built in setupEntries().
+         * Opened from home while RetroArch is missing or no console is added,
+         * and from Options at any time - one screen serves the first run and
+         * every later visit, and a step is skipped by not entering it.
          */
         class Setup(override val parent: Screen) : Screen {
             override val selection = Selection()
         }
 
-        /** The setup's permission rows; built in permissionEntries(). */
+        /** The three grants; built in permissionEntries(). Opened from Options, and from home while one is missing. */
         class Permissions(override val parent: Screen) : Screen {
             override val selection = Selection()
         }
@@ -157,14 +160,45 @@ class MainActivity : AppCompatActivity() {
             override val scroll = ScrollState(0)
         }
 
-        /** The Remove Console question (SetupScreens.kt), opened from the console's settings: A removes, B keeps. */
+        /** The Remove Console question (MessageScreen.kt), opened from the console's settings: A removes, B leaves. */
         class RemoveConsole(val consoleId: String, override val parent: Screen) : Screen {
             override val scroll = ScrollState(0)
         }
 
-        /** The metadata download (MetadataScreen.kt); its numbers are the scraper's. */
+        /** The metadata download and reset; its rows are built in metadataEntries(). */
         object Metadata : Screen {
             override val parent: Screen get() = Options
+            override val selection = Selection()
+        }
+
+        /**
+         * A running download (MetadataScreen.kt), one per run - startDownload()
+         * leaves it for Metadata when its own run ends, and a run started after
+         * a cancel must not be left by the cancelled one's ending. B cancels.
+         */
+        class MetadataDownload : Screen {
+            override val parent: Screen get() = Metadata
+        }
+
+        /** The reset question (MetadataScreen.kt): A removes, B leaves. */
+        class ResetMetadata(override val parent: Screen) : Screen {
+            override val scroll = ScrollState(0)
+        }
+
+        /**
+         * The values an option can take, one row each, the one in force
+         * marked; its rows are built in choiceEntries(). [choices] and
+         * [current] are read each time the rows are built rather than captured,
+         * so they follow the store. A picks and returns to [parent].
+         */
+        class Choice(
+            val title: String,
+            val choices: () -> List<String>,
+            val current: () -> Int,
+            val pick: (Int) -> Unit,
+            override val parent: Screen,
+        ) : Screen {
+            override val selection = Selection()
         }
 
         /** One game's details and files (GameScreen.kt), opened from its console's game list. */
@@ -238,7 +272,6 @@ class MainActivity : AppCompatActivity() {
             // first, so a game list's opening row can name one below
             setFrontGame((value as? Screen.Game)?.let { FrontGame(it.consoleId, it.romPath) })
             selectOpeningRow(value)
-            confirmingReset = false
         }
 
     // Where a screen's highlight lands when it is shown, and the game of that
@@ -249,9 +282,6 @@ class MainActivity : AppCompatActivity() {
         selection.settle(rows.count, rows.enabled)
         if (rows.count > 0) rows.onSelected(selection.index)
     }
-
-    /** The metadata screen is asking whether to remove everything downloaded (Y, then A or B). */
-    private var confirmingReset by mutableStateOf(false)
 
     private val romsDirPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::onRomsDirPicked)
@@ -267,10 +297,10 @@ class MainActivity : AppCompatActivity() {
     private val legacyStoragePermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
 
-    // What the setup reads off the system: the three grants and which
-    // RetroArch builds are installed. Snapshot state refreshed in onResume
-    // rather than read in composition: every one of them changes on another
-    // activity (a settings screen, the store), and nothing else would
+    // What Permissions and the setup read off the system: the three grants
+    // and which RetroArch builds are installed. Snapshot state refreshed in
+    // onResume rather than read in composition: every one of them changes on
+    // another activity (a settings screen, the store), and nothing else would
     // recompose the screen on the way back.
     private data class SystemState(
         val homeApp: Boolean,
@@ -368,11 +398,17 @@ class MainActivity : AppCompatActivity() {
                             options = consoleEntries(current.consoleId),
                             selection = current.selection,
                         )
-                        Screen.Metadata -> MetadataScreen(
-                            stats = scraper.stats,
-                            progress = scraper.progress,
-                            error = scraper.error,
-                            confirmingReset = confirmingReset,
+                        Screen.Metadata -> OptionsScreen(
+                            title = "Metadata",
+                            options = metadataEntries(),
+                            selection = Screen.Metadata.selection,
+                        )
+                        is Screen.MetadataDownload -> MetadataDownloadScreen(scraper.progress, scraper.error)
+                        is Screen.ResetMetadata -> ResetMetadataScreen(current.scroll)
+                        is Screen.Choice -> OptionsScreen(
+                            title = current.title,
+                            options = choiceEntries(current),
+                            selection = current.selection,
                         )
                         is Screen.Game -> gameScreen(current)
                     }
@@ -468,17 +504,6 @@ class MainActivity : AppCompatActivity() {
         // its behalf even where the row gives it no meaning, so the fallback
         // keymap never turns an unhandled press into something else
         val keys = rows.keysAt(selection.index) ?: return true
-        val step = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> -1
-            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
-            else -> 0
-        }
-        if (step != 0) {
-            // Stepping a value repeats with the key, so a held press walks a
-            // long list of them; the actions below fire once per press
-            if (down) keys.onStep?.invoke(step)
-            return true
-        }
         if (!pressed) return true
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> keys.onActivate()
@@ -512,6 +537,8 @@ class MainActivity : AppCompatActivity() {
         is Screen.Setup -> rowsFrom(setupEntries(current))
         is Screen.Permissions -> rowsFrom(permissionEntries())
         is Screen.ConsoleOptions -> rowsFrom(consoleEntries(current.consoleId))
+        Screen.Metadata -> rowsFrom(metadataEntries())
+        is Screen.Choice -> rowsFrom(choiceEntries(current))
         else -> null
     }
 
@@ -543,22 +570,6 @@ class MainActivity : AppCompatActivity() {
             else -> 0
         }
         return when (current) {
-            Screen.Metadata -> when {
-                activate -> {
-                    {
-                        if (confirmingReset) {
-                            confirmingReset = false
-                            scraper.reset(consoles.consoles)
-                        } else {
-                            scraper.start(consoles.consoles)
-                        }
-                    }
-                }
-                keyCode == KeyEvent.KEYCODE_BUTTON_Y -> {
-                    { if (!scraper.running) confirmingReset = true }
-                }
-                else -> null
-            }
             is Screen.Game -> when {
                 activate -> { { launchGame(current.consoleId, current.romPath) } }
                 keyCode == KeyEvent.KEYCODE_BUTTON_X -> { { resumeFrontGame() } }
@@ -575,6 +586,12 @@ class MainActivity : AppCompatActivity() {
                     screen = current.parent.parent ?: Screen.Home
                 }
             } else null
+            is Screen.ResetMetadata -> if (activate) {
+                {
+                    scraper.reset(consoles.consoles)
+                    screen = current.parent
+                }
+            } else null
             is Screen.Cores, is Screen.Shaders ->
                 if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) ({ openRetroArch() }) else null
             else -> null
@@ -583,21 +600,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun back() {
         val current = screen
-        if (current === Screen.Metadata) {
-            // B answers the reset question with "keep" before it leaves anything
-            if (confirmingReset) {
-                confirmingReset = false
-                return
-            }
-            // B is the metadata screen's cancel: the download lives as long as
-            // the screen is open, and what it wrote stays
-            scraper.cancel()
-        }
+        // A download lives as long as its screen is up, so leaving it cancels
+        // it; what it wrote stays
+        if (current is Screen.MetadataDownload) scraper.cancel()
         screen = current.parent ?: Screen.Home
     }
 
     private fun goHome() {
-        if (screen === Screen.Metadata) scraper.cancel()
+        if (screen is Screen.MetadataDownload) scraper.cancel()
         screen = Screen.Home
     }
 
@@ -611,9 +621,7 @@ class MainActivity : AppCompatActivity() {
             current === Screen.Home -> screen = Screen.Options
             current is Screen.Menu && current.consoleId != null && current.entries.isEmpty() -> {
                 val catalogue = Screen.Consoles(parent = Screen.Options)
-                val row = CONSOLE_TYPES.indexOfFirst { it.id == current.consoleId }
-                catalogue.selection.moveTo(row, CONSOLE_TYPES.size) { true }
-                catalogue.selection.firstVisible = row
+                catalogue.selection.openOn(CONSOLE_TYPES.indexOfFirst { it.id == current.consoleId })
                 screen = Screen.ConsoleOptions(current.consoleId, parent = catalogue)
             }
         }
@@ -624,13 +632,15 @@ class MainActivity : AppCompatActivity() {
             console.type?.let { type -> MenuEntry(type.name) { openGameList(console) } }
         } + listOfNotNull(
             MenuEntry("Apps") { openApps() },
-            // Home carries the setup while the launcher cannot work without
-            // it; the optional steps (cores, shaders, recommended config) are
+            // Home carries these while the launcher cannot work without them;
+            // the optional setup steps (cores, shaders, recommended config) are
             // the user's to take from the screen itself, so they never hold
-            // the row here
+            // the Setup row here
+            MenuEntry("Permissions") { screen = Screen.Permissions(parent = Screen.Home) }.takeUnless {
+                grantedCount() == PERMISSION_COUNT
+            },
             MenuEntry("Setup") { screen = Screen.Setup(parent = Screen.Home) }.takeUnless {
-                system.homeApp && system.overlay && system.storage &&
-                    consoles.consoles.isNotEmpty() && retroArchInstalled()
+                consoles.consoles.isNotEmpty() && retroArchInstalled()
             },
         )
 
@@ -668,26 +678,36 @@ class MainActivity : AppCompatActivity() {
     private fun optionEntries(): List<OptionEntry> = listOf(
         OptionEntry(
             label = "Menu Button",
-            description = "Gamepad button that opens the in-game menu. " +
-                "A running game keeps the one it started with.",
+            description = "Gamepad button that opens the in-game menu.",
             value = options.menuButton.label,
-            onCycle = { delta ->
-                options.menuButton = MenuButton.entries.cycledFrom(options.menuButton, delta)
+            onSelect = {
+                openChoice(
+                    title = "Menu Button",
+                    choices = { MenuButton.entries.map { it.label } },
+                    current = { MenuButton.entries.indexOf(options.menuButton) },
+                    pick = { options.menuButton = MenuButton.entries[it] },
+                )
             },
         ),
         OptionEntry(
             label = "Consoles",
-            description = "Add a system to the home screen, or change one already there.",
+            description = "Add consoles to the home screen and change their settings.",
             onSelect = { screen = Screen.Consoles(parent = Screen.Options) },
         ),
         OptionEntry(
+            label = "Permissions",
+            description = "Home app, overlay and storage access.",
+            value = "${grantedCount()}/$PERMISSION_COUNT",
+            onSelect = { screen = Screen.Permissions(parent = Screen.Options) },
+        ),
+        OptionEntry(
             label = "Setup RetroArch",
-            description = "Permissions, RetroArch, its cores and shaders, and the recommended configuration.",
+            description = "RetroArch, its cores and shaders, and the recommended configuration.",
             onSelect = { screen = Screen.Setup(parent = Screen.Options) },
         ),
         OptionEntry(
             label = "Metadata",
-            description = "Download titles, years and box art for every game, from libretro's database.",
+            description = "Titles, details and box art for every game, from libretro's database.",
             onSelect = {
                 // The numbers land a moment after the screen does: counting
                 // them scans again every ROM folder changed since its last scan
@@ -729,26 +749,19 @@ class MainActivity : AppCompatActivity() {
     // on any later visit. Adding consoles is Options' own row, not a step here:
     // the same row twice would suggest two different things.
     private fun setupEntries(setup: Screen.Setup): List<OptionEntry> {
-        val granted = listOf(system.homeApp, system.overlay, system.storage).count { it }
         val cores = requiredCores()
         val installed = retroArchInstalled()
         return listOf(
             OptionEntry(
-                label = "Permissions",
-                description = "Home app, overlay and storage access - what the launcher needs from Android.",
-                value = "$granted of 3",
-                onSelect = { screen = Screen.Permissions(parent = setup) },
-            ),
-            OptionEntry(
                 label = "RetroArch",
                 description = retroArchBuilds().joinToString(" and ") { consoles.build(it).storeName } +
-                    " from the Play Store, the build games are launched into. A opens its store page.",
+                    " from the Play Store.",
                 value = if (installed) "Installed" else "Not installed",
                 onSelect = { openStore() },
             ),
             OptionEntry(
                 label = "Cores",
-                description = "The emulator cores the added consoles run on, to install from RetroArch's own menu.",
+                description = "The cores the added consoles run on, installed from RetroArch.",
                 value = when (cores.size) {
                     0 -> "None"
                     1 -> "1 core"
@@ -758,7 +771,7 @@ class MainActivity : AppCompatActivity() {
             ),
             OptionEntry(
                 label = "Shaders",
-                description = "RetroArch's shader pack, to download from its own menu.",
+                description = "RetroArch's shader pack, downloaded from RetroArch.",
                 onSelect = { screen = Screen.Shaders(parent = setup) },
             ),
             OptionEntry(
@@ -774,7 +787,7 @@ class MainActivity : AppCompatActivity() {
     private fun permissionEntries(): List<OptionEntry> = listOf(
         OptionEntry(
             label = "Home App",
-            description = "Makes MiniLauncher the home app, so the home button and swipe land on it.",
+            description = "Makes MiniLauncher the home app.",
             value = if (system.homeApp) "Set" else "Not set",
             onSelect = { requestHomeRole() },
         ),
@@ -786,7 +799,7 @@ class MainActivity : AppCompatActivity() {
         ),
         OptionEntry(
             label = "Storage",
-            description = "All Files Access, to read the ROM folders and write RetroArch's config.",
+            description = "Lets MiniLauncher read the ROM folders and write RetroArch's config.",
             value = if (system.storage) "Granted" else "Required",
             onSelect = { requestStoragePermission() },
         ),
@@ -797,6 +810,8 @@ class MainActivity : AppCompatActivity() {
     private fun retroArchBuilds(): List<String> =
         consoles.consoles.map { it.retroarchPkg }.distinct()
             .ifEmpty { listOf(ConsoleStore.DEFAULT_RETROARCH_PKG) }
+
+    private fun grantedCount(): Int = listOf(system.homeApp, system.overlay, system.storage).count { it }
 
     private fun retroArchInstalled(): Boolean = retroArchBuilds().all { it in system.installedBuilds }
 
@@ -856,47 +871,110 @@ class MainActivity : AppCompatActivity() {
                 description = "RetroArch build that games are launched into " +
                     "(${console.retroarchPkg}).",
                 value = consoles.build(console.retroarchPkg).abi,
-                onCycle = { delta ->
-                    update(consoleId) {
-                        val builds = consoles.builds.map { build -> build.pkg }
-                        it.copy(retroarchPkg = builds.cycledFrom(it.retroarchPkg, delta))
-                    }
+                onSelect = {
+                    openChoice(
+                        title = "RetroArch",
+                        choices = { consoles.builds.map { it.abi } },
+                        current = { consoles.builds.indexOfFirst { it.pkg == consoles.find(consoleId)?.retroarchPkg } },
+                        pick = { index -> update(consoleId) { it.copy(retroarchPkg = consoles.builds[index].pkg) } },
+                    )
                 },
             ),
             OptionEntry(
                 label = "Core",
-                description = "Emulator core RetroArch loads for this console. " +
-                    "RetroArch has to have it installed.",
+                description = "Emulator core RetroArch loads for this console.",
                 value = console.core,
-                onCycle = { delta ->
-                    update(consoleId) {
-                        it.copy(core = type.cores.map { core -> core.file }.cycledFrom(it.core, delta))
-                    }
+                onSelect = {
+                    openChoice(
+                        title = "Core",
+                        choices = { type.cores.map { it.file } },
+                        current = { type.cores.indexOfFirst { it.file == consoles.find(consoleId)?.core } },
+                        pick = { index -> update(consoleId) { it.copy(core = type.cores[index].file) } },
+                    )
                 },
             ),
             OptionEntry(
                 label = "ROM Folder",
-                description = "Folder scanned for ${type.name} games. " +
-                    "A opens the system folder picker.",
-                // The one row that shows a value without stepping it: there is
-                // no list of folders to walk, so A hands the choice to the
-                // picker and the row only reports what came back
+                description = "Folder scanned for ${type.name} games.",
+                // No list of folders to choose from: A hands the choice to the
+                // system picker and the row only reports what came back
                 value = console.romsDir.ifEmpty { "Not set" },
                 onSelect = { pickRomsDir(consoleId) },
             ),
             OptionEntry(
                 label = "Remove Console",
-                description = "Drops ${type.name} from the home screen, after asking. ROM files are left alone.",
+                description = "Drops ${type.name} from the home screen.",
                 onSelect = { screen = Screen.RemoveConsole(consoleId, parent = screen) },
             ),
         )
     }
 
-    // Re-read rather than close over the console the rows were built from: two
-    // presses inside one frame would otherwise both step from the same value.
+    // Re-read rather than close over the console the rows were built from: a
+    // choice list outlives the rows that opened it, and a console captured
+    // there would undo any change made since.
     private fun update(consoleId: String, change: (Console) -> Console) {
         val console = consoles.find(consoleId) ?: return
         consoles.save(change(console))
+    }
+
+    // Opened on the value in force; the rows it lists are the option's values,
+    // which name themselves, so they carry no description
+    private fun openChoice(title: String, choices: () -> List<String>, current: () -> Int, pick: (Int) -> Unit) {
+        val choice = Screen.Choice(title, choices, current, pick, parent = screen)
+        choice.selection.openOn(current())
+        screen = choice
+    }
+
+    private fun choiceEntries(choice: Screen.Choice): List<OptionEntry> {
+        val current = choice.current()
+        return choice.choices().mapIndexed { index, label ->
+            OptionEntry(
+                label = label,
+                checked = index == current,
+                onSelect = {
+                    choice.pick(index)
+                    back()
+                },
+            )
+        }
+    }
+
+    // The count is over the games a download can reach: one on a console
+    // libretro has no data for never gets an entry, so it is left out of the
+    // total and named in the description instead
+    private fun metadataEntries(): List<OptionEntry> {
+        val stats = scraper.stats
+        val unscrapeable = stats.unscrapeable.let {
+            when (it) {
+                0 -> ""
+                1 -> " Not counted: 1 game on a console libretro has no data for."
+                else -> " Not counted: $it games on consoles libretro has no data for."
+            }
+        }
+        return listOf(
+            OptionEntry(
+                label = "Download",
+                description = "Downloads metadata and box art for the games that have none.$unscrapeable",
+                value = "${stats.withMetadata}/${stats.games - stats.unscrapeable}",
+                onSelect = { startDownload() },
+            ),
+            OptionEntry(
+                label = "Reset",
+                description = "Removes all metadata and box art.",
+                onSelect = { screen = Screen.ResetMetadata(parent = Screen.Metadata) },
+            ),
+        )
+    }
+
+    private fun startDownload() {
+        val download = Screen.MetadataDownload()
+        val run = scraper.start(consoles.consoles)
+        screen = download
+        lifecycleScope.launch {
+            run.join()
+            // A run that failed stays up with its reason until B
+            if (screen === download && scraper.error == null) screen = Screen.Metadata
+        }
     }
 
     private fun pickRomsDir(consoleId: String) {
@@ -1047,6 +1125,7 @@ class MainActivity : AppCompatActivity() {
         val overlayIntent = Intent(this, OverlayService::class.java)
             .putExtra(OverlayService.EXTRA_ROM_PATH, romPath)
             .putExtra(OverlayService.EXTRA_CORE_NAME, coreName(console))
+            .putExtra(OverlayService.EXTRA_MENU_BUTTON, options.menuButton.label)
         startForegroundService(overlayIntent)
         unbindOverlay()
         val connection = object : ServiceConnection {

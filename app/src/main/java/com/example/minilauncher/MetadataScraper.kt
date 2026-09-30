@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
@@ -34,10 +35,10 @@ import java.util.zip.ZipFile
  * first disc it lists (DiscSets.kt) - the database has records for discs,
  * none for playlists.
  *
- * One job at a time, on its own thread; [progress] is Compose state, read by
- * the metadata screen alone. Cancelling keeps every entry written so far; the
- * way to start over is [reset], which removes every entry, box art and
- * database.
+ * One job at a time, on its own thread; [progress] and [stats] are Compose
+ * state, read by the metadata screens alone. Cancelling keeps every entry
+ * written so far; the way to start over is [reset], which removes every
+ * entry, box art and database.
  */
 class MetadataScraper(private val library: GameLibrary, private val scope: CoroutineScope) {
 
@@ -65,7 +66,7 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
     /** How far a running job has got; null while none runs. */
     data class Progress(val done: Int, val total: Int, val console: String?)
 
-    /** What the metadata screen shows between runs: the games a run would cover. */
+    /** What the metadata screen shows: the games a run would cover. */
     data class Stats(
         val games: Int,
         val consoles: Int,
@@ -126,22 +127,28 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
         stats = Stats(games, withFolder, withMetadata, unscrapeable)
     }
 
-    /** Looks up every game without an entry; what has an entry is left as it is. */
-    fun start(consoles: List<Console>) {
-        if (running) return
+    /**
+     * Looks up every game without an entry; what has an entry is left as it
+     * is. Answers the run's job, which completes once [stats] has the new
+     * count - with [error] set if the run failed.
+     */
+    fun start(consoles: List<Console>): Job {
         error = null
-        job = scope.launch(Dispatchers.IO) {
-            try {
-                scrape(consoles)
-            } catch (e: UnknownHostException) {
-                error = "No connection"
-            } catch (e: ConnectException) {
-                error = "No connection"
-            } catch (e: IOException) {
-                error = "Download failed"
-            } finally {
-                progress = null
-                refreshStats(consoles)
+        return after { previous ->
+            scope.launch(Dispatchers.IO) {
+                previous?.join()
+                try {
+                    scrape(consoles)
+                } catch (e: IOException) {
+                    // A cancelled run cut short mid-download has not failed
+                    if (isActive) {
+                        error = if (e is UnknownHostException || e is ConnectException) "No connection"
+                        else "Download failed"
+                    }
+                } finally {
+                    progress = null
+                    refreshStats(consoles)
+                }
             }
         }
     }
@@ -158,13 +165,21 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
      * so a download cannot start beside it.
      */
     fun reset(consoles: List<Console>) {
-        if (running) return
         error = null
-        job = scope.launch(Dispatchers.IO) {
-            library.clearMetadata()
-            refreshStats(consoles)
+        after { previous ->
+            scope.launch(Dispatchers.IO) {
+                previous?.join()
+                library.clearMetadata()
+                refreshStats(consoles)
+            }
         }
     }
+
+    // Queued behind the job before, rather than refused while it runs: that
+    // one may be a count the screen started a moment ago, or a cancelled run
+    // still inside a download, and two jobs side by side would write the same
+    // files
+    private fun after(launch: (previous: Job?) -> Job): Job = launch(job).also { job = it }
 
     private suspend fun scrape(consoles: List<Console>) {
         val work = consoles.mapNotNull { console ->

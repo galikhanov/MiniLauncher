@@ -43,12 +43,7 @@ fun OverlayScreen(
 ) {
     MenuScaffold(
         title = title,
-        footer = {
-            HintBar(
-                listOf("B" to "BACK", "A" to "OKAY"),
-                modifier = Modifier.align(Alignment.CenterEnd),
-            )
-        },
+        footer = { HintBars(leading = emptyList(), trailing = listOf("B" to "BACK", "A" to "OKAY")) },
     ) {
         // The panel's column is there whether or not the panel is: the rows
         // would otherwise reflow into its space and back with every step of

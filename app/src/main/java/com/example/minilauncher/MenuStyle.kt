@@ -77,6 +77,13 @@ object MenuDimens {
     val SectionGap = 12.dp
     val RowGap = 4.dp
 
+    /**
+     * How far a secondary screen's body - an options table (OptionsMenu.kt), a
+     * message (MessageScreen.kt) - sits in from the sides, under its centred
+     * title. A primary screen's body spans the width.
+     */
+    val SecondaryInset = 80.dp
+
     // The overlay's slot panel (SlotPicker.kt). The caps are what stop a
     // savestate thumbnail, drawn at the core's few hundred pixels, from being
     // blown up across a large phone's screen.
@@ -105,6 +112,10 @@ object MenuDimens {
     /** An options row's circle mark (OptionsMenu.kt), a capital letter's height for the same reason. */
     val CheckMarkSize: Dp
         @Composable get() = with(LocalDensity.current) { MenuTextSize.Menu.toDp() * 0.7f }
+
+    /** The download's spinner (MetadataScreen.kt), a little over a line of menu text. */
+    val LoaderSize: Dp
+        @Composable get() = with(LocalDensity.current) { MenuTextSize.Menu.toDp() * 1.3f }
 
     /** The battery icon (BatteryIcon.kt), sized to the title beside it for the same reason. */
     val BatteryIconSize: DpSize
@@ -154,8 +165,7 @@ fun Modifier.menuRowGap(): Modifier = this.padding(top = MenuDimens.RowGap)
 /**
  * Every key a menu row answers to, in one place. [onActivate] is A, and the
  * touch tap, which is the same act; [onX] is the row's second action, where it
- * has one - a game list resumes from X. [onStep] is the options rows' left/right,
- * walking a value.
+ * has one - a game list resumes from X.
  *
  * A null action is a key this row does not take. The rows themselves listen to
  * nothing: the host reads the key, looks the selected row's [RowKeys] up and
@@ -164,7 +174,6 @@ fun Modifier.menuRowGap(): Modifier = this.padding(top = MenuDimens.RowGap)
 class RowKeys(
     val onActivate: () -> Unit,
     val onX: (() -> Unit)? = null,
-    val onStep: ((delta: Int) -> Unit)? = null,
 )
 
 /**

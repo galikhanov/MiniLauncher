@@ -96,6 +96,17 @@ class Selection {
     }
 
     /**
+     * Opens a screen not yet shown on [index] rather than on its first row,
+     * scrolled to it as well: the list follows the highlight only once it has
+     * been measured, so a row past the first screenful would open unseen.
+     * [settle] then keeps it inside the rows.
+     */
+    fun openOn(index: Int) {
+        this.index = index.coerceAtLeast(0)
+        firstVisible = this.index
+    }
+
+    /**
      * Where the highlight starts when the screen is shown: the row it was left
      * on, or the nearest enabled one when that row has since been disabled or
      * dropped (a done setup row, on home).

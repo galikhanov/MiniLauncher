@@ -2,10 +2,13 @@ package com.example.minilauncher
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -22,21 +25,39 @@ import androidx.compose.ui.Modifier
  * The body of a screen with no rows, scrolled by the host rather than by
  * anything in it: [scroll] belongs to the screen (MainActivity's
  * Screen.scroll), and up and down move it through [stepBody]. Nothing here
- * takes a key.
+ * takes a key. [centred] puts content shorter than the viewport in its
+ * middle; content taller than it scrolls from its top either way.
  */
 @Composable
 fun ScrollingBody(
     scroll: ScrollState,
     modifier: Modifier = Modifier,
+    centred: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scroll)
-            .padding(MenuDimens.PillInsets),
-        content = content,
-    )
+    if (!centred) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .verticalScroll(scroll)
+                .padding(MenuDimens.PillInsets),
+            content = content,
+        )
+        return
+    }
+    // Inside verticalScroll the column is measured with no height limit, so
+    // fillMaxSize cannot make it the viewport's height; the viewport's own
+    // height is its minimum instead, which gives the arrangement room to centre in
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(scroll)
+                .heightIn(min = maxHeight)
+                .padding(MenuDimens.PillInsets),
+            verticalArrangement = Arrangement.Center,
+            content = content,
+        )
+    }
 }
 
 /**

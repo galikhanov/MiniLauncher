@@ -41,9 +41,9 @@ generated-config keys, restart it: `adb shell am force-stop com.retroarch.aarch6
 One APK, a handful of loosely coupled pieces (doc §2):
 
 - **[MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt)** —
-  launcher home screen (the added consoles, then Apps, and a Setup row while a step the
-  launcher cannot work without is still to do — the three grants, a console, RetroArch
-  installed), a console's game list
+  launcher home screen (the added consoles, then Apps, a Permissions row while one of the
+  three grants is missing and a Setup row while no console is added or RetroArch is not
+  installed — what the launcher cannot work without), a console's game list
   (`GameLibrary`: the console's game rows, titled from the scraped metadata where a game
   has an entry), a game's own
   screen, the options screen, the console catalogue, a console's own settings and the metadata
@@ -60,7 +60,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   the system folder dialog (`ACTION_OPEN_DOCUMENT_TREE`), and `RomFolder.kt` turns what comes
   back into a path; the game list is built when it opens, so the next one opened lists the
   new folder. Reaching those folders at
-  all is what the home screen's storage row is for: All Files Access, requested rather than
+  all is what the Permissions screen's Storage row is for: All Files Access, requested rather than
   assumed (doc §8) — and below Android 11, where there is no such grant, the legacy
   read/write pair through the runtime dialog instead.
 
@@ -70,18 +70,19 @@ One APK, a handful of loosely coupled pieces (doc §2):
   added saves it first with the default build and core — adding a console *is* choosing it.
   The catalogue is the settings screen's parent either way, so B goes back to it. There is
   deliberately no separate add form to keep in step with the edit one, and no draft state
-  anywhere — every row writes through to the store on the press. The one other way into a
+  anywhere — every row writes through to the store on the press, and a value picked from
+  its list (`Screen.Choice`, below) on the pick. The one other way into a
   console's settings is SELECT on its game list while that list is empty — which is where
   an empty list gets put right (a folder to pick, or a different one), and what its empty
   text says. Those settings still get the catalogue as their parent, the console's row
   highlighted, so B never lands on a list their edit has made stale. The form's Remove
   Console row opens a question screen (`Screen.RemoveConsole`) rather than removing on the
-  press; A there removes and lands back on the catalogue, B keeps.
+  press; A there removes and lands back on the catalogue, B leaves.
 
   **Setup** is the first-run wizard, and deliberately a checklist rather than a flow: one
-  `OptionsScreen` (`setupEntries()`) whose rows are the steps — Permissions, RetroArch,
-  Cores, Shaders, Configuration — with the state as the value where there is one (`2 of 3`,
-  `Installed`, `3 cores`). A step is skipped by not entering it, and the same screen serves
+  `OptionsScreen` (`setupEntries()`) whose rows are the steps — RetroArch, Cores, Shaders,
+  Configuration — with the state as the value where there is one (`Installed`, `3 cores`).
+  A step is skipped by not entering it, and the same screen serves
   the first run and every later visit (home's Setup row, and Options → Setup RetroArch at any time),
   so nothing records where a user got to: every value is derived, from the system (the
   grants and the installed RetroArch builds — `SystemState`, re-read in `onResume` since
@@ -89,8 +90,10 @@ One APK, a handful of loosely coupled pieces (doc §2):
   row and deliberately not a step, so the same row is never on two screens. Every row stays
   a live link to its step whatever its value says — a granted permission row still opens its
   settings screen, the RetroArch row always opens the build's store page, `Installed` or
-  not; a disabled row would mean "cannot be chosen", never "already done". Permissions is a second `OptionsScreen` with the three grants and their
-  state; Cores, Shaders and Configuration are rowless screens (`SetupScreens.kt`): a
+  not; a disabled row would mean "cannot be chosen", never "already done". Permissions is
+  not a setup step but Options' own row (value `2/3`), since the grants are the launcher's
+  rather than RetroArch's: a second `OptionsScreen` with the three grants and their state,
+  reached from home's Permissions row too. Cores, Shaders and Configuration are message screens (`SetupScreens.kt`): a
   bulleted list and a line of text, with no rows — the added consoles' cores by their
   display names with the instruction under them, one per core; the shader instruction alone;
   and the confirmation naming the files a write would replace, where A writes them
@@ -220,12 +223,16 @@ One APK, a handful of loosely coupled pieces (doc §2):
   later needs the step taken again — one set of files per *core*, since that is what every
   one of them is named after, so two consoles on one core, on one RetroArch build or two,
   are written once (the preset then names the build of the first console using that core).
-- **[SetupScreens.kt](app/src/main/java/com/example/minilauncher/SetupScreens.kt)** —
-  `CoresScreen`, `ShadersScreen`, `ConfigurationScreen` and, sharing their shape, the
-  `RemoveConsoleScreen` question — one `InstructionScreen` shape behind them:
-  `MenuScaffold`, `ScrollingBody.kt`'s `BulletList`, a caption line of text (under the list
-  where the list is the point, above it where it introduces the list) and a hint bar.
-  Their keys are `MainActivity.dispatchKeyEvent`'s.
+- **[MessageScreen.kt](app/src/main/java/com/example/minilauncher/MessageScreen.kt)** —
+  `MessageScreen`, the secondary screen with no rows (see *Screen shapes* below):
+  `MenuScaffold` with a centred title, a `ScrollingBody` set in by
+  `MenuDimens.SecondaryInset` holding `BulletList` and a caption line of text (under the
+  list where the list is the point, above it where it introduces the list), and
+  `HintBars`. Every confirmation is one — B BACK, A naming the act — and so are the setup's
+  instructions. The `RemoveConsoleScreen` question lives here;
+  **[SetupScreens.kt](app/src/main/java/com/example/minilauncher/SetupScreens.kt)** has
+  `CoresScreen`, `ShadersScreen` and `ConfigurationScreen`. Their keys are
+  `MainActivity.dispatchKeyEvent`'s.
 - **[GameLibrary.kt](app/src/main/java/com/example/minilauncher/GameLibrary.kt)** — every
   added console's games as `games` rows, and what the scraper found about them
   (`GameMetadata`: libretro's record, a `game_metadata` row). The rows follow the ROM folder by its modification time, which
@@ -266,14 +273,23 @@ One APK, a handful of loosely coupled pieces (doc §2):
   one a ROM's CRC lands on. It works through the
   `game_metadata`-less rows of the consoles whose folder can be read, after
   `GameLibrary.refresh()` has brought them in step, and saves a match as one row. One job on
-  `lifecycleScope` + IO; `progress`, `stats` and `error` are Compose state read by
-  `MetadataScreen` alone. A downloads what is missing; Y asks to reset — the screen shows
-  the question in place of its numbers (`MainActivity.confirmingReset`), A there removes
-  every entry, box art and database (`GameLibrary.clearMetadata()` — the game rows stay) and B
-  keeps it — after which A downloads everything again, against fresh databases. B
-  during a download cancels; the job stops at the next game and everything written stays.
-  `running` is "not completed" rather than "active" so a second A during that wind-down
-  cannot start a job beside the first; the reset runs as that same job.
+  `lifecycleScope` + IO; `progress`, `stats` and `error` are Compose state read by the
+  metadata screens alone. Options → Metadata is an options table (`metadataEntries()`):
+  Download, whose value is the count (`10/20` — games with an entry over the games a
+  download can reach, those on a console libretro has no data for named in the help line
+  instead), and Reset. Download opens the download's own screen
+  (`Screen.MetadataDownload`, `MetadataScreen.kt`): an empty title, the progress centred, B
+  to cancel — the job stops at the next game and everything written stays. The screen is
+  the download: leaving it by B or the home button cancels it, and once the run ends
+  `startDownload()` puts Metadata back with its new count — unless the run failed, which
+  stays up with the reason until B. Reset opens a confirmation (`Screen.ResetMetadata`)
+  whose A removes every entry, box art and database (`GameLibrary.clearMetadata()` — the
+  game rows stay), after which Download looks everything up again, against fresh
+  databases. Every job — a count, a download, a reset — is queued behind the one before
+  rather than refused while it runs, since the one before may be the count opening the
+  screen started or a cancelled download still inside a file, and two side by side would
+  write the same files; `running` is "not completed" rather than "active" for the same
+  reason.
 
   **ScreenScraper was tried and rejected** (built and verified on the Retroid). Its one gain over libretro was a rating — libretro's only critic score,
   `edge_rating`, is on 34 of 7 595 SNES titles and no GBA one — and for that it needs
@@ -295,16 +311,17 @@ One APK, a handful of loosely coupled pieces (doc §2):
   replacing `` &*/:`<>?\| `` with `_`. Pure Kotlin, covered by the JVM unit tests.
 - **[MetadataScreen.kt](app/src/main/java/com/example/minilauncher/MetadataScreen.kt)** and
   **[GameScreen.kt](app/src/main/java/com/example/minilauncher/GameScreen.kt)** — the
-  screens with no rows: the download's numbers, and one game in two tabs (`GameTab`), whose
+  screens with no rows beyond the message screens: the download's progress and the reset
+  question, and one game in two tabs (`GameTab`), whose
   names take the title row (`MenuTabs`, below) — Info, the game's box art beside its
   details (region and year on one line, then genre, developer, publisher — the entry's
   other columns are not shown), and Files, the bulleted list of the files a game is made of (`gameFiles()` in
   `DiscSets.kt`: the ROM, then a set's members and theirs, an m3u of cues of bins, read on
   the tab's first showing rather than with the screen). The tab is `Screen.Game.tab`,
   snapshot state, with a `ScrollState` per tab so each keeps its own scroll. Their keys are
-  all `MainActivity.dispatchKeyEvent`'s (`rowlessAction()`): A/B, the game screen's X and
-  its left/right and L1/R1, which step the tab and stop at the ends, and the metadata
-  screen's Y. Every rowless screen's body is a
+  all `MainActivity.dispatchKeyEvent`'s (`rowlessAction()`): A/B, and the game screen's X
+  and its left/right and L1/R1, which step the tab and stop at the ends. Every rowless
+  screen's body but the download's is a
   **[ScrollingBody.kt](app/src/main/java/com/example/minilauncher/ScrollingBody.kt)**
   `ScrollingBody`, most with a `BulletList` in it — the setup's screens too.
   Up and down scroll a `ScrollingBody` a quarter of its viewport per press, a held key
@@ -384,7 +401,7 @@ overlay alike. It also owns the `HintBar`, where a one-letter button gets a circ
 named one (SELECT) a pill; a screen's footer is two of them (`HintBars`), the row's own
 hints at the right end and, on its own at the left, one that comes and goes with the
 highlighted row (`ResumeHint`) or belongs to the screen rather than a row (home's SELECT). `MenuScaffold`'s title is left-aligned by default and centred by
-the options screens (`titleAlignment`); its other overload takes the title row's content
+the secondary screens (`titleAlignment`); its other overload takes the title row's content
 whole (`header`), which is how the game screen puts `MenuTabs` there — the tab names in the
 title's style, the current one white and the rest `MenuColors.ContentDisabled`, a pill per
 tab so the first lines up with the rows and the pills' insets make the gap. The scrolling body, `MenuEntry` and the shared
@@ -407,20 +424,35 @@ to bring the selected row back inside the viewport. A screen never shown starts 
 row; one returned to with B lands where it was left, `Selection.settle` moving the highlight
 to the nearest enabled row when the one it remembers has since been disabled or dropped (a
 done setup row, on home).
-[OptionsMenu.kt](app/src/main/java/com/example/minilauncher/OptionsMenu.kt) is the odd one
-out: it reuses `MenuScaffold` but fills it with a label/value table and a help line for the
-highlighted option instead of a hint bar. It serves the options screen, a console's own settings
-*and* the console catalogue alike — the catalogue being a screenful of rows whose names say
-enough, so it passes no descriptions and that line stays blank (it still holds its space, so
+**Screen shapes.** Every screen is `MenuScaffold`, and falls on one side of one rule:
+- *Primary* — home, Apps, a game list, the game screen and the overlay: the title
+  left-aligned, the body the full width, `HintBars` at the foot.
+- *Secondary* — everything reached from Options or the setup: the title centred, the body
+  set in from the sides by `MenuDimens.SecondaryInset`. Two kinds: the options table below,
+  with a help line at the foot and no hints; and `MessageScreen` (text and a bulleted list,
+  with `HintBars`), which every confirmation and instruction is. The one secondary screen
+  with a body of its own is the metadata download's progress, centred under an empty title.
+
+[OptionsMenu.kt](app/src/main/java/com/example/minilauncher/OptionsMenu.kt) is the table: it
+reuses `MenuScaffold` but fills it with a label/value table and a help line for the
+highlighted option instead of a hint bar. It serves every settings screen — Options, a
+console's own settings, the console catalogue, the setup, Metadata — and the list of values
+an option is picked from (`Screen.Choice`). Where the rows' names say enough (the catalogue, a
+choice list) it passes no descriptions and that line stays blank (it still holds its space, so
 the table sits at the same height on every screen). Its value column is a mark instead of a
 value (`OptionEntry.checked`, drawn by `CheckMark`): a Canvas circle, filled or outlined,
 rather than the ● and ○ glyphs, which the menu font would hand to a fallback font of another
-size. A row's A normally steps its value, unless the
-row names an `onSelect` — which is what makes the action rows (Consoles, Remove Console,
-and every row of the catalogue) work, and what lets ROM Folder show a value it does not step:
-it has no list of folders to walk, so A opens the system picker instead. The table is `MenuBody(centred = true)`: a short list
+size — a system already added, in the catalogue; the value in force, in a choice list.
+A is a row's one key (`OptionEntry.onSelect`), and no key steps a value in place: a row with
+a fixed set of values (Menu Button, a console's RetroArch build and core) opens a
+`Screen.Choice` of them, which opens on the value in force (`Selection.openOn`) and whose A
+picks and returns; ROM Folder, which has no list of folders to show, opens the system picker;
+an action row (Consoles, Remove Console, the catalogue's systems) opens its screen. A choice
+list reads its values and the one in force through lambdas each time its rows are built, so a
+console is looked up at the pick, not captured when the list opened.
+The table is `MenuBody(centred = true)`: a short list
 gathers around the middle of the screen, a long one scrolls exactly as a game list does. Its
-rows span the screen and carry `OptionTableInset` themselves rather than being inset as a
+rows span the screen and carry `MenuDimens.SecondaryInset` themselves rather than being inset as a
 block, which is what keeps the list measuring at the same width as every other screen's — the
 row-height cache is keyed on that width.
 The value column is not a width chosen anywhere: the label takes what it needs and the value
@@ -470,10 +502,10 @@ which is why both codes of each are handled.
 The launcher's `dispatchKeyEvent` takes keys in this order: SELECT and B first, being every
 screen's; then up and down, which walk the screen's `Selection`; then the rest, which belong
 to the highlighted row and are looked up as its `RowKeys` (`MenuEntry.keys()`,
-`OptionEntry.keys()`). A screen with no rows — `Screen.selection` null: Metadata, Game,
-Remove Console and the setup's Cores, Shaders and Configuration — scrolls its body on
-up and down (`Screen.scroll`) and sends A/X/Y, left/right and L1/R1 to `rowlessAction()`,
-which swallows those a screen gives no meaning.
+`OptionEntry.keys()`). A screen with no rows — `Screen.selection` null: the game screen,
+the message screens and the metadata download — scrolls its body on up and down
+(`Screen.scroll`, none on the download) and sends A/X/Y, left/right and L1/R1 to
+`rowlessAction()`, which swallows those a screen gives no meaning.
 `OverlayService.onKey` is the same shape for the overlay's five rows.
 
 Worth knowing about the keys themselves:
@@ -484,9 +516,10 @@ Worth knowing about the keys themselves:
   caught before the fallback keymap turns it into BACK, so only one of the two codes
   arrives per press. `BackHandler` stays for the *gesture* back, which never becomes a key
   event: it keeps an edge swipe landing on home instead of finishing the launcher.
-- **Left and right act on key repeats** as well as the first press, so a held key walks a
-  long list of option values. A and X fire once per press and swallow the repeats
-  and the release with them.
+- **Up and down act on key repeats** as well as the first press, so a held key walks a
+  long list. A and X fire once per press and swallow the repeats and the release with
+  them. Left and right mean nothing on a row — no value is stepped in place — and are
+  swallowed with the rest.
 - **Every row key is consumed** whether or not the row gives it a meaning, so the fallback
   keymap never turns an unhandled press into something else (BUTTON_X's fallback is DEL).
   START is in both key sets for that alone — no screen gives it a meaning.

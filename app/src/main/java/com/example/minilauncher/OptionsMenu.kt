@@ -38,22 +38,23 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /*
- * MinUI-style options screen: the same chrome and pill rows as the launcher
- * menus, but the rows sit as a label/value table centred down the screen, and
- * the bottom line explains the highlighted option instead of listing button
- * hints. It serves the Options screen, a console's own settings and the console
- * catalogue alike (MainActivity.kt) - the catalogue being a screenful of action
- * rows whose names say enough, so it leaves that bottom line empty, and whose
- * value column is a mark: a filled circle on a system already added, an empty
- * one on the rest.
+ * The secondary screens' table: the same chrome and pill rows as the launcher
+ * menus, but under a centred title, the rows set in from the sides as a
+ * label/value table centred down the screen, and the bottom line explaining
+ * the highlighted option instead of listing button hints. It serves every
+ * settings screen (MainActivity.kt) - Options, a console's own settings, the
+ * console catalogue, the setup, Metadata, and the list of choices a value is
+ * picked from. Where the rows' names say enough (the catalogue, a choice
+ * list) they pass no description and that bottom line stays empty, and the
+ * value column can be a mark: a filled circle on a system already added or
+ * the choice in force, an empty one on the rest.
  *
  * The body is MenuList.kt's, so a list too long for the screen scrolls the same
  * way a game list does; a short one gathers around the middle of the screen,
- * and the highlight is that same index. What a row's keys do is [keys] below,
- * which the host runs: left and right step the option's values, and A steps
- * forward too unless the row names an [OptionEntry.onSelect] - which is what A
- * runs instead, on the action rows and on a row whose value is set somewhere
- * else entirely.
+ * and the highlight is that same index. A is a row's one key ([keys] below,
+ * which the host runs): it opens what the row leads to - a screen, the list a
+ * value is chosen from, a system picker - or does what the row names. No key
+ * steps a value in place.
  */
 
 /**
@@ -73,17 +74,10 @@ data class OptionEntry(
     val value: String? = null,
     /**
      * A mark in the value column instead of a value: a filled circle when
-     * true, an empty one when false. A state the row reports rather than one
-     * left and right step, so it takes neither; null for no mark.
+     * true, an empty one when false; null for no mark.
      */
     val checked: Boolean? = null,
-    /** Steps the value by +1/-1 positions; unused on valueless rows. */
-    val onCycle: (delta: Int) -> Unit = {},
-    /**
-     * What A runs in place of stepping: an action row's whole purpose, and how
-     * a row whose value is no list to walk through - the ROM folder, which a
-     * system picker sets - opens the thing that does set it.
-     */
+    /** What A runs; null for a row that only reports its value. */
     val onSelect: (() -> Unit)? = null,
     /** As [MenuEntry.enabled]: dimmed, and stepped over by the D-pad. */
     val enabled: Boolean = true,
@@ -101,11 +95,6 @@ private val OptionLabelValueGutter = 24.dp
 // that swaps in one (MenuStyle.MenuText).
 private const val ValueScrollHoldMillis = 1000
 private const val ValueScrollMillis = 1500
-
-// Applied per row, not on the list around them: the list has to be measured
-// at the same width as every other screen's to share the cached row height
-// (MenuList.kt).
-private val OptionTableInset = 80.dp
 
 @Composable
 fun OptionsScreen(
@@ -157,7 +146,10 @@ private fun OptionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = OptionTableInset)
+            // On each row, not on the list around them: the list has to be
+            // measured at the same width as every other screen's to share the
+            // cached row height (MenuList.kt)
+            .padding(horizontal = MenuDimens.SecondaryInset)
             .menuRowTap(option.enabled, selected) {
                 onTap()
                 option.keys().onActivate()
@@ -212,20 +204,8 @@ private fun CheckMark(checked: Boolean, modifier: Modifier = Modifier) {
 // The outline's width, as a share of the circle's diameter
 private const val CheckMarkStroke = 0.14f
 
-/**
- * What the host runs for this row (MainActivity.dispatchKeyEvent). A steps the
- * value forward, unless the row names something else for it to do - an action
- * row, or one whose value is set somewhere the row cannot walk to; left and
- * right step a value where there is one, and a valueless row - a marked one
- * included - takes neither.
- */
-fun OptionEntry.keys(): RowKeys = RowKeys(
-    onActivate = {
-        val select = onSelect
-        if (select != null) select() else if (value != null) onCycle(1)
-    },
-    onStep = if (value != null) onCycle else null,
-)
+/** What the host runs for this row (MainActivity.dispatchKeyEvent). */
+fun OptionEntry.keys(): RowKeys = RowKeys(onActivate = { onSelect?.invoke() })
 
 /** How much of a value is hidden past the end of its column, in pixels. */
 private class ValueOverflow {
@@ -339,7 +319,7 @@ private fun OptionsScreenPreview() {
             ),
             OptionEntry(
                 label = "Consoles",
-                description = "Add a system to the home screen, or change one already there.",
+                description = "Add consoles to the home screen and change their settings.",
             ),
         ),
     )
@@ -387,14 +367,13 @@ private fun ConsoleOptionsPreview() {
             ),
             OptionEntry(
                 label = "ROM Folder",
-                description = "Folder scanned for Nintendo 64 games. " +
-                    "A opens the system folder picker.",
+                description = "Folder scanned for Nintendo 64 games.",
                 value = "/storage/emulated/0/ROMs/Nintendo 64",
                 onSelect = {},
             ),
             OptionEntry(
                 label = "Remove Console",
-                description = "Drops this console from the home screen. ROM files are left alone.",
+                description = "Drops Nintendo 64 from the home screen.",
             ),
         ),
     )

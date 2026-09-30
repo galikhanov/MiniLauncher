@@ -1,41 +1,58 @@
 package com.example.minilauncher
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 
 /*
- * Options > Metadata: a screen with no rows, just what the download would
- * cover and, once it runs, how far it has got. A starts it and B cancels it;
- * Y asks whether to remove everything downloaded, a question the screen then
- * shows in place of its numbers until A removes or B keeps. All taken by
- * MainActivity.dispatchKeyEvent (rowlessAction). The numbers are
- * MetadataScraper's; this only lays them out.
+ * The screens Options > Metadata leads to; Metadata itself is an options table
+ * (MainActivity.metadataEntries). The download is a screen of its own for as
+ * long as it runs: a spinner and how far it has got, centred, and B to
+ * cancel - after which, or once it is done, the table is back with its new
+ * count. One that fails
+ * stays up with the reason until B. The reset is a confirmation. All keys are
+ * MainActivity.dispatchKeyEvent's; the numbers are MetadataScraper's.
  */
 
+/**
+ * No [progress] and no [error] is a download still waiting on the job before
+ * it (MetadataScraper.start). A download that ends without an error is not
+ * shown for long: the host swaps the screen out.
+ */
 @Composable
-fun MetadataScreen(
-    stats: MetadataScraper.Stats,
-    progress: MetadataScraper.Progress?,
-    error: String?,
-    confirmingReset: Boolean,
-) {
-    val running = progress != null
+fun MetadataDownloadScreen(progress: MetadataScraper.Progress?, error: String?) {
     MenuScaffold(
-        title = "Metadata",
+        // Empty rather than left out: the title row keeps the battery, and the
+        // body starts where it does on every other screen
+        title = "",
         titleAlignment = Alignment.CenterHorizontally,
         footer = {
             HintBars(
-                leading = if (running || confirmingReset) emptyList() else listOf("Y" to "RESET"),
-                trailing = when {
-                    running -> listOf("B" to "CANCEL")
-                    confirmingReset -> listOf("B" to "KEEP", "A" to "REMOVE")
-                    else -> listOf("B" to "BACK", "A" to "START")
-                },
+                leading = emptyList(),
+                trailing = listOf("B" to if (error == null) "CANCEL" else "BACK"),
             )
         },
     ) {
@@ -43,28 +60,67 @@ fun MetadataScreen(
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
-                .padding(horizontal = MenuDimens.PillInsetH),
+                .padding(horizontal = MenuDimens.SecondaryInset),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (progress != null) {
-                Line("Downloading ${progress.done}/${progress.total}")
-                Line(progress.console ?: "", caption = true)
-            } else if (confirmingReset) {
-                Line("Remove all metadata?")
-                Line("Titles, box art and databases for every console will be removed.", caption = true)
-            } else {
-                Line("${plural(stats.games, "game")} in ${plural(stats.consoles, "console")}")
-                Line("${stats.withMetadata} with metadata")
-                if (stats.unscrapeable > 0) {
-                    Line("${stats.unscrapeable} on consoles libretro has no data for", caption = true)
+            if (error == null) {
+                Loader(modifier = Modifier.padding(bottom = MenuDimens.SectionGap))
+            }
+            when {
+                error != null -> {
+                    Line("Download stopped")
+                    Line(error, caption = true)
                 }
-                // Holds its line either way, so the block above does not jump
-                // between a run that failed and one that did not
-                Line(error.orEmpty(), caption = true)
+                progress != null -> {
+                    Line("Downloading ${progress.done}/${progress.total}")
+                    Line(progress.console.orEmpty(), caption = true)
+                }
+                else -> {
+                    Line("Downloading")
+                    // Holds its line, so the text does not jump once the
+                    // numbers arrive
+                    Line("", caption = true)
+                }
             }
         }
     }
 }
+
+/**
+ * A quarter arc going round a dim ring, so the screen shows it is alive while
+ * a game's lookup or a whole database download holds the numbers still.
+ */
+@Composable
+private fun Loader(modifier: Modifier = Modifier) {
+    val turn by rememberInfiniteTransition(label = "loader").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(LoaderTurnMillis, easing = LinearEasing), RepeatMode.Restart),
+        label = "turn",
+    )
+    Canvas(
+        modifier = modifier
+            .size(MenuDimens.LoaderSize)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }
+            // Turned in the layer, where the angle is read, rather than in the
+            // draw block: every frame is then a layer update, with no redraw
+            // and no recomposition
+            .graphicsLayer { rotationZ = turn },
+    ) {
+        val stroke = size.minDimension * LoaderStroke
+        val style = Stroke(stroke, cap = StrokeCap.Round)
+        val inset = stroke / 2
+        val arcSize = Size(size.width - stroke, size.height - stroke)
+        val topLeft = Offset(inset, inset)
+        drawArc(MenuColors.ContentDisabled, 0f, 360f, useCenter = false, topLeft = topLeft, size = arcSize, style = style)
+        drawArc(MenuColors.Content, -90f, 90f, useCenter = false, topLeft = topLeft, size = arcSize, style = style)
+    }
+}
+
+private const val LoaderTurnMillis = 900
+
+// The ring's width, as a share of its diameter
+private const val LoaderStroke = 0.12f
 
 @Composable
 private fun Line(text: String, caption: Boolean = false) {
@@ -77,37 +133,35 @@ private fun Line(text: String, caption: Boolean = false) {
     )
 }
 
-private fun plural(count: Int, noun: String) = "$count $noun${if (count == 1) "" else "s"}"
-
-@ScreenPreviews
+/** The question A on Metadata's Reset row opens. */
 @Composable
-private fun MetadataScreenPreview() {
-    MetadataScreen(
-        stats = MetadataScraper.Stats(games = 145, consoles = 3, withMetadata = 35, unscrapeable = 12),
-        progress = null,
-        error = null,
-        confirmingReset = false,
+fun ResetMetadataScreen(scroll: ScrollState) {
+    MessageScreen(
+        title = "Reset Metadata",
+        text = "Remove all metadata? Titles, box art and databases for every console will be removed. " +
+            "The next download looks every game up again.",
+        hints = listOf("B" to "BACK", "A" to "REMOVE"),
+        scroll = scroll,
     )
 }
 
 @ScreenPreviews
 @Composable
-private fun MetadataScreenRunningPreview() {
-    MetadataScreen(
-        stats = MetadataScraper.Stats(games = 145, consoles = 3, withMetadata = 35, unscrapeable = 0),
+private fun MetadataDownloadScreenPreview() {
+    MetadataDownloadScreen(
         progress = MetadataScraper.Progress(done = 36, total = 145, console = "Game Boy Advance"),
         error = null,
-        confirmingReset = false,
     )
 }
 
 @ScreenPreviews
 @Composable
-private fun MetadataScreenConfirmingResetPreview() {
-    MetadataScreen(
-        stats = MetadataScraper.Stats(games = 145, consoles = 3, withMetadata = 35, unscrapeable = 0),
-        progress = null,
-        error = null,
-        confirmingReset = true,
-    )
+private fun MetadataDownloadScreenFailedPreview() {
+    MetadataDownloadScreen(progress = null, error = "No connection")
+}
+
+@ScreenPreviews
+@Composable
+private fun ResetMetadataScreenPreview() {
+    ResetMetadataScreen(scroll = rememberScrollState())
 }

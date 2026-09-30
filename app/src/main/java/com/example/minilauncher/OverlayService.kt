@@ -49,6 +49,9 @@ class OverlayService : Service() {
         /** The ROM being launched and the core running it (Core.name): the overlay's title and its slot files. */
         const val EXTRA_ROM_PATH = "rom_path"
         const val EXTRA_CORE_NAME = "core_name"
+        /** The label of the button the launch bound to the menu (MenuButton.label), for the notification. */
+        const val EXTRA_MENU_BUTTON = "menu_button"
+        private const val NOTIFICATION_ID = 1
         // Non-default port (RetroArch's default ai_service_url uses 4404) so a
         // stock RetroArch with the AI service enabled never hits our trigger
         const val AI_SERVICE_PORT = 53716
@@ -156,7 +159,7 @@ class OverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        startForeground(1, buildNotification())
+        startForeground(NOTIFICATION_ID, buildNotification(menuButton = null))
         ensureOverlayView()
         httpServer = AiServiceHttpServer(AI_SERVICE_PORT) { onAiServicePost() }
         try {
@@ -201,6 +204,10 @@ class OverlayService : Service() {
             romPath = it
             coreName = intent.getStringExtra(EXTRA_CORE_NAME)
             selectedSlot = 0
+            // From the launch rather than the options store: the running game
+            // keeps the button its config was written with
+            getSystemService(NotificationManager::class.java)
+                .notify(NOTIFICATION_ID, buildNotification(intent.getStringExtra(EXTRA_MENU_BUTTON)))
         }
         // Redelivered rather than sticky: the game outlives the launcher
         // process, and a service restarted without its extras would know
@@ -391,10 +398,12 @@ class OverlayService : Service() {
         nm.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(): Notification {
+    // [menuButton] is null only for the moment between onCreate and the
+    // launch's onStartCommand, which names it
+    private fun buildNotification(menuButton: String?): Notification {
         return Notification.Builder(this, "overlay")
-            .setContentTitle("MiniLauncher overlay ready")
-            .setContentText("AI Service hotkey opens the menu in RetroArch")
+            .setContentTitle("In-game menu ready")
+            .setContentText(if (menuButton != null) "Press $menuButton to open it" else "Press the menu button to open it")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
     }
