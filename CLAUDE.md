@@ -72,12 +72,13 @@ One APK, a handful of loosely coupled pieces (doc §2):
   deliberately no separate add form to keep in step with the edit one, and no draft state
   anywhere — every row writes through to the store on the press, and a value picked from
   its list (`Screen.Choice`, below) on the pick. The one other way into a
-  console's settings is SELECT on its game list while that list is empty — which is where
-  an empty list gets put right (a folder to pick, or a different one), and what its empty
-  text says. Those settings still get the catalogue as their parent, the console's row
-  highlighted, so B never lands on a list their edit has made stale. The form's Remove
-  Console row opens a question screen (`Screen.RemoveConsole`) rather than removing on the
-  press; A there removes and lands back on the catalogue, B leaves.
+  console's settings is SELECT on its game list (unhinted there), with that list
+  as their parent. A game list is built when it opens, so B back to one goes through
+  `upToDate()`: a list whose console's folder is no longer the one it was built from
+  (`Screen.Menu.romsDir`) is built again, and one whose console is gone gives way to home.
+  The form's Remove Console row opens a question screen (`Screen.RemoveConsole`) rather than
+  removing on the press; A there removes and lands back where the settings were opened
+  from — the catalogue, or home in place of the removed console's list — B leaves.
 
   **Setup** is the first-run wizard, and deliberately a checklist rather than a flow: one
   `OptionsScreen` (`setupEntries()`) whose rows are the steps — RetroArch, Cores, Shaders,
@@ -524,8 +525,7 @@ Worth knowing about the keys themselves:
   keymap never turns an unhandled press into something else (BUTTON_X's fallback is DEL).
   START is in both key sets for that alone — no screen gives it a meaning.
 - **SELECT** opens the options screen from home, and a console's own settings from its
-  game list while that list is empty (`Screen.Menu.consoleId`); it is consumed everywhere
-  else. A list with games reaches its console's settings through Options → Consoles only.
+  game list (`Screen.Menu.consoleId`); it is consumed everywhere else.
 - **Rows are not focusable**, and must not become so: `Modifier.clickable` would make them
   focusable, and the focused row and the highlighted one would then be two different things
   — a key the host passes on (a keyboard's Enter) would activate whichever row held the

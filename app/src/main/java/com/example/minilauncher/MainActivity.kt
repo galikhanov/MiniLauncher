@@ -225,8 +225,10 @@ class MainActivity : AppCompatActivity() {
             val hints: List<Pair<String, String>>,
             emptyText: String = "Empty",
             override val parent: Screen? = null,
-            /** Set on a console's game list: SELECT opens that console's settings while the list is empty. */
+            /** Set on a console's game list: SELECT opens that console's settings. */
             val consoleId: String? = null,
+            /** The folder a game list was built from, which is how upToDate() tells it has gone stale. */
+            val romsDir: String? = null,
         ) : Screen {
             override val selection = Selection()
 
@@ -581,9 +583,9 @@ class MainActivity : AppCompatActivity() {
                 {
                     consoles.remove(current.consoleId)
                     lifecycleScope.launch(Dispatchers.IO) { library.removeBoxArt(current.consoleId) }
-                    // Past the removed console's settings, back to the
-                    // catalogue they belong to
-                    screen = current.parent.parent ?: Screen.Home
+                    // Past the removed console's settings, back to where they
+                    // were opened from - home, if that was its game list
+                    screen = upToDate(current.parent.parent ?: Screen.Home)
                 }
             } else null
             is Screen.ResetMetadata -> if (activate) {
@@ -603,7 +605,16 @@ class MainActivity : AppCompatActivity() {
         // A download lives as long as its screen is up, so leaving it cancels
         // it; what it wrote stays
         if (current is Screen.MetadataDownload) scraper.cancel()
-        screen = current.parent ?: Screen.Home
+        screen = upToDate(current.parent ?: Screen.Home)
+    }
+
+    // A game list is built when it opens, so one returned to from its console's
+    // settings may list a folder since replaced, or a console since removed
+    private fun upToDate(screen: Screen): Screen {
+        if (screen !is Screen.Menu || screen.consoleId == null) return screen
+        val console = consoles.find(screen.consoleId) ?: return Screen.Home
+        if (console.romsDir == screen.romsDir) return screen
+        return gameListScreen(console) ?: Screen.Home
     }
 
     private fun goHome() {
@@ -612,18 +623,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     // SELECT opens the options from home, and a console's own settings from
-    // its game list while that is empty - where an empty list is put right.
-    // Those settings are the catalogue's either way, so B leaves them for it
-    // (highlighting the console) rather than for a list their edit made stale.
+    // its game list
     private fun openSettings() {
         val current = screen
         when {
             current === Screen.Home -> screen = Screen.Options
-            current is Screen.Menu && current.consoleId != null && current.entries.isEmpty() -> {
-                val catalogue = Screen.Consoles(parent = Screen.Options)
-                catalogue.selection.openOn(CONSOLE_TYPES.indexOfFirst { it.id == current.consoleId })
-                screen = Screen.ConsoleOptions(current.consoleId, parent = catalogue)
-            }
+            current is Screen.Menu && current.consoleId != null ->
+                screen = Screen.ConsoleOptions(current.consoleId, parent = current)
         }
     }
 
@@ -1015,6 +1021,7 @@ class MainActivity : AppCompatActivity() {
             hints = listOf("B" to "BACK", "A" to "OPEN"),
             emptyText = "Scanning the ROM folder",
             consoleId = console.typeId,
+            romsDir = console.romsDir,
         )
         val cached = library.cachedGames(console)
         if (cached != null) {
