@@ -109,7 +109,7 @@ class Selection {
     /**
      * Where the highlight starts when the screen is shown: the row it was left
      * on, or the nearest enabled one when that row has since been disabled or
-     * dropped (a done setup row, on home).
+     * dropped (a removed console's row, on home).
      */
     fun settle(count: Int, enabled: (Int) -> Boolean) {
         moveTo(index, count, enabled)

@@ -132,15 +132,14 @@ class MainActivity : AppCompatActivity() {
 
         /**
          * The RetroArch setup checklist; its rows are built in setupEntries().
-         * Opened from home while RetroArch is missing or no console is added,
-         * and from Options at any time - one screen serves the first run and
-         * every later visit, and a step is skipped by not entering it.
+         * Opened from Options - one screen serves the first run and every
+         * later visit, and a step is skipped by not entering it.
          */
         class Setup(override val parent: Screen) : Screen {
             override val selection = Selection()
         }
 
-        /** The three grants; built in permissionEntries(). Opened from Options, and from home while one is missing. */
+        /** The three grants; built in permissionEntries(). Opened from Options. */
         class Permissions(override val parent: Screen) : Screen {
             override val selection = Selection()
         }
@@ -636,19 +635,7 @@ class MainActivity : AppCompatActivity() {
     private fun homeEntries(): List<MenuEntry> =
         consoles.consoles.mapNotNull { console ->
             console.type?.let { type -> MenuEntry(type.name) { openGameList(console) } }
-        } + listOfNotNull(
-            MenuEntry("Apps") { openApps() },
-            // Home carries these while the launcher cannot work without them;
-            // the optional setup steps (cores, shaders, recommended config) are
-            // the user's to take from the screen itself, so they never hold
-            // the Setup row here
-            MenuEntry("Permissions") { screen = Screen.Permissions(parent = Screen.Home) }.takeUnless {
-                grantedCount() == PERMISSION_COUNT
-            },
-            MenuEntry("Setup") { screen = Screen.Setup(parent = Screen.Home) }.takeUnless {
-                consoles.consoles.isNotEmpty() && retroArchInstalled()
-            },
-        )
+        } + MenuEntry("Apps") { openApps() }
 
     // Every app a home screen would list, built when the screen opens like a
     // game list is. Resolved to a component rather than a package so an app
@@ -769,7 +756,7 @@ class MainActivity : AppCompatActivity() {
                 label = "Cores",
                 description = "The cores the added consoles run on, installed from RetroArch.",
                 value = when (cores.size) {
-                    0 -> "None"
+                    0 -> null
                     1 -> "1 core"
                     else -> "${cores.size} cores"
                 },

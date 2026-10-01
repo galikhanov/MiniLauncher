@@ -41,9 +41,8 @@ generated-config keys, restart it: `adb shell am force-stop com.retroarch.aarch6
 One APK, a handful of loosely coupled pieces (doc §2):
 
 - **[MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt)** —
-  launcher home screen (the added consoles, then Apps, a Permissions row while one of the
-  three grants is missing and a Setup row while no console is added or RetroArch is not
-  installed — what the launcher cannot work without), a console's game list
+  launcher home screen (the added consoles, then Apps — nothing else: permissions, setup
+  and adding consoles are all reached through Options), a console's game list
   (`GameLibrary`: the console's game rows, titled from the scraped metadata where a game
   has an entry), a game's own
   screen, the options screen, the console catalogue, a console's own settings and the metadata
@@ -84,7 +83,7 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `OptionsScreen` (`setupEntries()`) whose rows are the steps — RetroArch, Cores, Shaders,
   Configuration — with the state as the value where there is one (`Installed`, `3 cores`).
   A step is skipped by not entering it, and the same screen serves
-  the first run and every later visit (home's Setup row, and Options → Setup RetroArch at any time),
+  the first run and every later visit (Options → Setup RetroArch),
   so nothing records where a user got to: every value is derived, from the system (the
   grants and the installed RetroArch builds — `SystemState`, re-read in `onResume` since
   each changes on another activity) or the console store. Adding consoles is Options' own
@@ -93,8 +92,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   settings screen, the RetroArch row always opens the build's store page, `Installed` or
   not; a disabled row would mean "cannot be chosen", never "already done". Permissions is
   not a setup step but Options' own row (value `2/3`), since the grants are the launcher's
-  rather than RetroArch's: a second `OptionsScreen` with the three grants and their state,
-  reached from home's Permissions row too. Cores, Shaders and Configuration are message screens (`SetupScreens.kt`): a
+  rather than RetroArch's: a second `OptionsScreen` with the three grants and their state.
+  Cores, Shaders and Configuration are message screens (`SetupScreens.kt`): a
   bulleted list and a line of text, with no rows — the added consoles' cores by their
   display names with the instruction under them, one per core; the shader instruction alone;
   and the confirmation naming the files a write would replace, where A writes them
@@ -424,7 +423,7 @@ it starts scrolled there, and follows the highlight after that by scrolling only
 to bring the selected row back inside the viewport. A screen never shown starts on its first
 row; one returned to with B lands where it was left, `Selection.settle` moving the highlight
 to the nearest enabled row when the one it remembers has since been disabled or dropped (a
-done setup row, on home).
+removed console's row, on home).
 **Screen shapes.** Every screen is `MenuScaffold`, and falls on one side of one rule:
 - *Primary* — home, Apps, a game list, the game screen and the overlay: the title
   left-aligned, the body the full width, `HintBars` at the foot.

@@ -245,7 +245,7 @@ private fun HomeScreenPreview() {
         entries = listOf(
             MenuEntry("Game Boy Advance") {},
             MenuEntry("Sega Genesis") {},
-            MenuEntry("Setup") {},
+            MenuEntry("Apps") {},
         ),
         hints = listOf("A" to "OPEN"),
         leadingHints = listOf("SELECT" to "OPTIONS"),
