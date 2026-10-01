@@ -169,12 +169,28 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `edge_rating`, `origin` and the like are on a few percent or fewer, and the hashes,
   serial and ROM name describe a dump rather than the game. A console owns its games and
   a game its metadata through `ON DELETE CASCADE`, so Remove Console is one delete and
-  takes the console's games, metadata and all, with it. Everything but `retroarch_builds`
-  and `consoles` is derived — from the ROM folders and libretro's databases — so a version
-  upgrade rebuilds it empty rather than migrating it: `onUpgrade` drops every derived table
-  any version has had, so an install over a database written by any other build of the
-  schema opens, and clears every console's `roms_dir_modified`, so each folder is scanned
-  again when its list next opens and the metadata is downloaded again. The console catalogue
+  takes the console's games, metadata and all, with it. A schema change is a version step
+  in `onUpgrade` (`if (oldVersion < N)`, oldest first) that keeps the rows: version 6 is
+  the oldest migrated from, and anything older is dropped whole and made again by
+  `onCreate`. Foreign keys are switched on in `onOpen`, after the upgrade, so a step runs
+  without them. Writing a step:
+  - **A new column** is `ALTER TABLE … ADD COLUMN`. Below API 30 (minSdk is 28) that is
+    all SQLite's `ALTER TABLE` can do besides renaming a table; anything else — dropping or
+    renaming a column, changing a constraint — rebuilds the table: create the new one,
+    copy the rows across, drop the old one, rename. With foreign keys on, that drop
+    would delete every row through `ON DELETE CASCADE`, and they cannot be switched off
+    inside `onUpgrade`'s transaction — hence `onOpen`.
+  - **A new `game_metadata` column** also deletes every `game_metadata` row. The scraper
+    only fills games with no entry, so old entries would keep a NULL there for good, and a
+    NULL reads as "libretro has no value". The games, box art and downloaded `.rdb` files
+    stay; the next Download makes the entries again from the local databases.
+  - **A change to what a scrape stores** — `displayTitle()`, `discSetName()`, the merge of
+    same-named records — needs a version step deleting the `game_metadata` rows too, though
+    the schema is unchanged: the stored titles were made by the old rules.
+  - **A change to what the folder scan lists** (`romFiles()`, the disc-set members it
+    hides) needs a step clearing every console's `roms_dir_modified`, which has each folder
+    scanned again when its list next opens; the metadata of a game still listed stays.
+  The console catalogue
   (`ConsoleTypes.kt`) deliberately stays in code: it is reference data that ships with the
   app, referred to by its stable type id. Write-ahead logging, so a game list read on the
   main thread does not wait for the scraper's writes. Nothing is migrated from the
