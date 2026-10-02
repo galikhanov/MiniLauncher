@@ -541,6 +541,12 @@ Worth knowing about the keys themselves:
   START is in both key sets for that alone — no screen gives it a meaning.
 - **SELECT** opens the options screen from home, and a console's own settings from its
   game list (`Screen.Menu.consoleId`); it is consumed everywhere else.
+- **L1 and R1** on a game list jump to the first game of the previous or next first letter
+  (`letterJump()`, JVM-tested), repeating while held: a letter's games are one run, the list
+  being in title order with case ignored, and a digit or sign counts as a letter of its own.
+  A jump scrolls the row it lands on to the top of the viewport (`Selection.jumpTo`) rather
+  than only just inside it, so the letter's games show below it. Elsewhere L1/R1 step the
+  game screen's tabs, and mean nothing on any other screen with rows.
 - **Rows are not focusable**, and must not become so: `Modifier.clickable` would make them
   focusable, and the focused row and the highlighted one would then be two different things
   — a key the host passes on (a keyboard's Enter) would activate whichever row held the

@@ -69,6 +69,13 @@ class Selection {
     var firstVisible = 0
 
     /**
+     * Set by [jumpTo] and cleared by [MenuBody]'s next scroll, which then
+     * brings the highlighted row to the top of the viewport instead of only
+     * just inside it. A plain field, read once in a SideEffect.
+     */
+    var toTop = false
+
+    /**
      * Puts the highlight on [index] if it can go there, else on the nearest
      * [enabled] row after it, else before it. Answers whether it moved, so a
      * host can tell a press that did nothing from one that did.
@@ -96,6 +103,16 @@ class Selection {
     }
 
     /**
+     * Moves the highlight as [moveTo] does, and scrolls the row it lands on to
+     * the top of the viewport: a jump to a letter shows the rows after it.
+     */
+    fun jumpTo(index: Int, count: Int, enabled: (Int) -> Boolean): Boolean {
+        val moved = moveTo(index, count, enabled)
+        toTop = moved
+        return moved
+    }
+
+    /**
      * Opens a screen not yet shown on [index] rather than on its first row,
      * scrolled to it as well: the list follows the highlight only once it has
      * been measured, so a row past the first screenful would open unseen.
@@ -114,6 +131,30 @@ class Selection {
     fun settle(count: Int, enabled: (Int) -> Boolean) {
         moveTo(index, count, enabled)
     }
+}
+
+/**
+ * The row a letter jump from [from] lands on in [labels], which are in title
+ * order: with [delta] 1 the first row of the next first letter, with -1 the
+ * first row of the one before the letter [from] is under. The ends hold - the
+ * first row for a jump back from the first letter, [from] itself for one on
+ * from the last. A letter's case is ignored, as the list's order ignores it;
+ * a digit or a sign is a letter of its own.
+ */
+fun letterJump(labels: List<String>, from: Int, delta: Int): Int {
+    fun letter(index: Int) = labels[index].firstOrNull()?.uppercaseChar()
+    if (from !in labels.indices) return from
+    var start = from
+    while (start > 0 && letter(start - 1) == letter(from)) start--
+    if (delta < 0) {
+        if (start == 0) return 0
+        var previous = start - 1
+        while (previous > 0 && letter(previous - 1) == letter(start - 1)) previous--
+        return previous
+    }
+    var next = from + 1
+    while (next < labels.size && letter(next) == letter(from)) next++
+    return if (next < labels.size) next else from
 }
 
 private enum class MenuListSlot { Probe, List }
@@ -229,9 +270,12 @@ fun MenuBody(
         val rows = viewport.rows
         if (rows > 0) {
             val first = listState.firstVisibleItemIndex
-            val target = first.coerceIn(maxOf(0, selected - rows + 1), selected)
+            val target =
+                if (selection.toTop) selected
+                else first.coerceIn(maxOf(0, selected - rows + 1), selected)
             if (target != first) listState.requestScrollToItem(target)
         }
+        selection.toTop = false
     }
     SubcomposeLayout(modifier) { constraints ->
         val rowHeight = rowHeights.get(constraints.maxWidth, this) {

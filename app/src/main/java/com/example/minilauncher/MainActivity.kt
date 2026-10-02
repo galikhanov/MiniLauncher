@@ -500,6 +500,19 @@ class MainActivity : AppCompatActivity() {
             if (down && selection.step(walk, rows.count, rows.enabled)) rows.onSelected(selection.index)
             return true
         }
+        // L1 and R1 jump a game list by first letter, on repeats too
+        val jump = when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_L1 -> -1
+            KeyEvent.KEYCODE_BUTTON_R1 -> 1
+            else -> 0
+        }
+        if (jump != 0 && current is Screen.Menu && current.consoleId != null) {
+            if (down) {
+                val target = letterJump(current.entries.map { it.label }, selection.index, jump)
+                if (selection.jumpTo(target, rows.count, rows.enabled)) rows.onSelected(selection.index)
+            }
+            return true
+        }
         if (event.keyCode !in ROW_KEYS) return super.dispatchKeyEvent(event)
         // Everything below belongs to the highlighted row, and is swallowed on
         // its behalf even where the row gives it no meaning, so the fallback
