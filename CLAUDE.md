@@ -41,19 +41,35 @@ generated-config keys, restart it: `adb shell am force-stop com.retroarch.aarch6
 One APK, a handful of loosely coupled pieces (doc §2):
 
 - **[MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt)** —
-  launcher home screen (the added consoles, then Apps — nothing else: permissions, setup
-  and adding consoles are all reached through Options), a console's game list
+  launcher home screen (Recently Played once anything has been played, the added consoles,
+  then Apps — nothing else: permissions, setup and adding consoles are all reached through
+  Options), a console's game list
   (`GameLibrary`: the console's game rows, titled from the scraped metadata where a game
-  has an entry), a game's own
+  has an entry), the recently played list, a game's own
   screen, the options screen, the console catalogue, a console's own settings and the metadata
   download. In a game list A opens the game's screen; on that screen A starts the game. X
   resumes a game that has a resume state, from either (`SaveStates.kt` below). START is no
   screen's. `launchGame()` writes the config, starts `OverlayService` and
   binds to it, and starts RetroArch from `onServiceConnected` — the service's `onCreate`
   has added the overlay window and started the trigger server by then, and the binding is
-  dropped right there; it is only a readiness signal. Screens are a `Screen` sealed
+  dropped right there; it is only a readiness signal. A launch also opens a `plays` row,
+  taken back if RetroArch is never started, and `onResume` ends it (`GameLibrary` below).
+  Screens are a `Screen` sealed
   interface swapped in one `mutableStateOf`, each one naming its `parent` so B leaves to
   where it came from.
+
+  **Recently Played** is a game list across the consoles: the games with a play, by the
+  latest one, capped at 1 000 (`GameLibrary.RECENT_LIMIT`), no headings, no console named
+  on a row. Its rows are a game list's (`gameEntry()`): A opens the game's screen, X
+  resumes; it has no `consoleId`, so SELECT and L1/R1 mean nothing there. It is built like
+  a game list — from the database in the opening frame unless a folder among its games
+  changed since its scan, which is scanned first off the main thread, so a game deleted
+  since is not offered; a console with no folder to read lists none of its games here, as
+  its own list lists none. `Screen.Menu.lastPlay` is when the latest play it lists started:
+  `upToDate()`, run on B and in `onResume`, rebuilds it when a play has started since, and
+  the rebuilt list opens on its first row — the game just played. The home row comes and
+  goes with `anyPlayed`, and `refreshAnyPlayed()` moves home's highlight with it so it
+  stays on the row it was on.
 
   The ROM folder is the one setting a picker sets rather than the form: its row hands A to
   the system folder dialog (`ACTION_OPEN_DOCUMENT_TREE`), and `RomFolder.kt` turns what comes
@@ -160,7 +176,10 @@ One APK, a handful of loosely coupled pieces (doc §2):
   `SQLiteOpenHelper`, no Room): `retroarch_builds` (the three builds, seeded in `onCreate`
   — an enum kept as a table, which `consoles` references), `consoles`, `games` (one row per
   ROM file, by `console_type_id` and `file_name`; a title for a game with no entry is the
-  file name less its extension, made in Kotlin) and `game_metadata` (at most one row per
+  file name less its extension, made in Kotlin), `plays` (one row per launch, in epoch
+  milliseconds: `started_at`, `ended_at` — NULL while it is open — `screen_off_since` while
+  the screen is off and `screen_off_ms` added up; last played, play count and total time
+  are all aggregates over it) and `game_metadata` (at most one row per
   game, present only for a game the scraper found: libretro's record, one field a column —
   `display_title`, `region`, `year`, `month`, `developer`, `publisher`, `genre`, `players`,
   `esrb_rating`, `franchise`, `description` — `display_title` being `NOT NULL` and the
@@ -168,8 +187,10 @@ One APK, a handful of loosely coupled pieces (doc §2):
   databases fill for a real share of games; `rumble`, `analog`, `enhancement_hw`,
   `edge_rating`, `origin` and the like are on a few percent or fewer, and the hashes,
   serial and ROM name describe a dump rather than the game. A console owns its games and
-  a game its metadata through `ON DELETE CASCADE`, so Remove Console is one delete and
-  takes the console's games, metadata and all, with it. A schema change is a version step
+  a game its metadata and plays through `ON DELETE CASCADE`, so Remove Console is one
+  delete and takes the console's games, metadata, plays and all, with it — as a rescan
+  that drops a renamed or deleted file's row takes its plays. One helper per process
+  (`LauncherDatabase.get()`), shared by the activity and the overlay service. A schema change is a version step
   in `onUpgrade` (`if (oldVersion < N)`, oldest first) that keeps the rows: version 6 is
   the oldest migrated from, and anything older is dropped whole and made again by
   `onCreate`. Foreign keys are switched on in `onOpen`, after the upgrade, so a step runs
@@ -276,6 +297,21 @@ One APK, a handful of loosely coupled pieces (doc §2):
   another extension — and Remove Console deletes the console's box-art folder. Only a found
   game gets a row: a miss is retried on the next run, which costs nothing once the database
   is local.
+
+  **Play time** is the span from a launch to the launcher's return, less the time the
+  screen was off — the overlay and RetroArch's own menu count as play. `startPlay()` opens
+  the row at launch (ending any play still open first); the overlay service's receiver
+  marks `screen_off_since` on screen off and adds the span to `screen_off_ms` on screen on;
+  `endPlays()` closes it from `MainActivity.onResume`, which is where every exit lands —
+  the overlay's Quit, RetroArch's own, a crash, the home button — and on an orderly
+  shutdown. The open play is the row with no `ended_at`, so every step is one `UPDATE` and
+  a killed process loses nothing. A play ended while still marked off ends at
+  `screen_off_since` (the device went down with the screen off); one started before the
+  current boot with no such mark was cut off at an unknown moment and ends where it began
+  — counted, with no time. Not seen: a switch to another app through Recents counts as play
+  until the next screen off or launcher return, and a return to RetroArch through Recents
+  after the launcher was shown is not counted. A poll of RetroArch's `GET_STATUS` was built
+  first and dropped (doc §7.3).
 - **[MetadataScraper.kt](app/src/main/java/com/example/minilauncher/MetadataScraper.kt)** —
   the download behind Options → Metadata, from libretro's own data (no account, no
   key): the console type's `libretroNames` name an `.rdb` in libretro-database and a folder
@@ -331,7 +367,8 @@ One APK, a handful of loosely coupled pieces (doc §2):
   question, and one game in two tabs (`GameTab`), whose
   names take the title row (`MenuTabs`, below) — Info, the game's box art beside its
   details (region and year on one line, then genre, developer, publisher — the entry's
-  other columns are not shown), and Files, the bulleted list of the files a game is made of (`gameFiles()` in
+  other columns are not shown — and, for any game launched, Played: the count and total
+  time, `playedSummary()` (JVM-tested), read again on every `onResume`), and Files, the bulleted list of the files a game is made of (`gameFiles()` in
   `DiscSets.kt`: the ROM, then a set's members and theirs, an m3u of cues of bins, read on
   the tab's first showing rather than with the screen). The tab is `Screen.Game.tab`,
   snapshot state, with a `ScrollState` per tab so each keeps its own scroll. Their keys are
@@ -367,6 +404,9 @@ One APK, a handful of loosely coupled pieces (doc §2):
   once per open, and the taken slots' pictures are decoded right after on a worker thread
   (`readSlots()`), a batch overtaken by the next open being dropped. The launch intent tells
   the service which ROM is running, which titles the overlay and locates its slot files.
+  The service also holds the screen-off, screen-on and shutdown receiver behind play time
+  (`GameLibrary.startPlay`): those broadcasts reach only a receiver registered at run time,
+  and the service runs for the whole game.
 - **[OverlayScreen.kt](app/src/main/java/com/example/minilauncher/OverlayScreen.kt)** — the
   overlay as drawn: `MenuScaffold` with the game's title and the B/A hints, and a body of
   two columns — `MenuList` of the service's entries on the left, and on the right the slot

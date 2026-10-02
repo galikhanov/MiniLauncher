@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,7 +81,7 @@ private val LEGACY_STORAGE_PERMISSIONS = arrayOf(
 
 class MainActivity : AppCompatActivity() {
 
-    private val database by lazy { LauncherDatabase(this) }
+    private val database by lazy { LauncherDatabase.get(this) }
     private val consoles by lazy { ConsoleStore(database) }
     private val options by lazy { OptionsStore(this) }
     private val library by lazy { GameLibrary(database, filesDir) }
@@ -111,7 +112,7 @@ class MainActivity : AppCompatActivity() {
          */
         val scroll: ScrollState? get() = null
 
-        /** The console list; its rows are built in homeEntries(). */
+        /** Recently Played, the console list and Apps; its rows are built in homeEntries(). */
         object Home : Screen {
             override val selection = Selection()
         }
@@ -228,6 +229,11 @@ class MainActivity : AppCompatActivity() {
             val consoleId: String? = null,
             /** The folder a game list was built from, which is how upToDate() tells it has gone stale. */
             val romsDir: String? = null,
+            /**
+             * Set on the recently played list: when the latest play it lists
+             * started, which is how upToDate() tells it has gone stale.
+             */
+            val lastPlay: Long? = null,
         ) : Screen {
             override val selection = Selection()
 
@@ -265,6 +271,18 @@ class MainActivity : AppCompatActivity() {
     private var frontGame: FrontGame? = null
     private var frontGameResumable by mutableStateOf(false)
 
+    // Whether anything has been played, which is what puts Recently Played on
+    // home. Snapshot state read on the way to home and in onResume rather
+    // than a query in homeEntries(), which every key press on home runs.
+    private var anyPlayed by mutableStateOf(false)
+
+    // Counts the returns to the launcher, a game's included: the game screen's
+    // play count is read again on each
+    private var resumes by mutableIntStateOf(0)
+
+    // The play row of a launch still waiting for the service (launchGame)
+    private var pendingPlay: Long? = null
+
     private var screen: Screen
         get() = currentScreen.value
         set(value) {
@@ -272,6 +290,7 @@ class MainActivity : AppCompatActivity() {
             // The game screen names its own game; every other screen clears it
             // first, so a game list's opening row can name one below
             setFrontGame((value as? Screen.Game)?.let { FrontGame(it.consoleId, it.romPath) })
+            if (value === Screen.Home) refreshAnyPlayed()
             selectOpeningRow(value)
         }
 
@@ -325,6 +344,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pickingRomsDirFor = savedInstanceState?.getString(STATE_PICKING_ROMS_DIR_FOR)
+        // Set here rather than through refreshAnyPlayed(): the first home
+        // screen has no highlight to carry along yet
+        anyPlayed = library.lastPlayStart() != null
         // Fullscreen like a launcher: draw behind the system bars and hide
         // them; a swipe from the edge reveals them transiently
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -437,6 +459,15 @@ class MainActivity : AppCompatActivity() {
             installedBuilds = consoles.builds.map { it.pkg }
                 .filterTo(HashSet()) { RetroArchLaunch.dataDir(packageManager, it) != null },
         )
+        // The launcher in front is where every play ends, whichever way
+        // RetroArch was left (GameLibrary.startPlay)
+        library.endPlays()
+        refreshAnyPlayed()
+        resumes++
+        // The game just quit has moved to the top of the recently played list
+        val current = screen
+        val fresh = upToDate(current)
+        if (fresh !== current) screen = fresh
         refreshResumable()
     }
 
@@ -621,8 +652,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     // A game list is built when it opens, so one returned to from its console's
-    // settings may list a folder since replaced, or a console since removed
+    // settings may list a folder since replaced, or a console since removed;
+    // and the recently played list one returned to from a game is in the
+    // order from before it. A rebuilt list opens on its first row, which for
+    // the recently played one is the game just played.
     private fun upToDate(screen: Screen): Screen {
+        if (screen is Screen.Menu && screen.lastPlay != null) {
+            return if ((library.lastPlayStart() ?: 0L) == screen.lastPlay) screen else recentScreen()
+        }
         if (screen !is Screen.Menu || screen.consoleId == null) return screen
         val console = consoles.find(screen.consoleId) ?: return Screen.Home
         if (console.romsDir == screen.romsDir) return screen
@@ -645,10 +682,60 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Recently Played comes and goes at the top of home, and the highlight
+    // moves with the row it is on rather than staying on the same index
+    private fun refreshAnyPlayed() {
+        val played = library.lastPlayStart() != null
+        if (played == anyPlayed) return
+        anyPlayed = played
+        val rows = homeEntries()
+        val selection = Screen.Home.selection
+        selection.moveTo(selection.index + if (played) 1 else -1, rows.size) { rows[it].enabled }
+    }
+
     private fun homeEntries(): List<MenuEntry> =
-        consoles.consoles.mapNotNull { console ->
-            console.type?.let { type -> MenuEntry(type.name) { openGameList(console) } }
-        } + MenuEntry("Apps") { openApps() }
+        listOfNotNull(MenuEntry("Recently Played") { openRecent() }.takeIf { anyPlayed }) +
+            consoles.consoles.mapNotNull { console ->
+                console.type?.let { type -> MenuEntry(type.name) { openGameList(console) } }
+            } + MenuEntry("Apps") { openApps() }
+
+    // Built like a game list, from the database in the frame that opens it
+    // unless a folder among its games changed, in which case those folders are
+    // scanned first, off the main thread - so a game deleted since is not
+    // offered. No console of its own: SELECT and L1/R1 mean nothing here.
+    private fun recentScreen(): Screen.Menu {
+        val menu = Screen.Menu(
+            title = "Recently Played",
+            entries = emptyList(),
+            hints = listOf("B" to "BACK", "A" to "OPEN"),
+            emptyText = "Scanning the ROM folders",
+            lastPlay = library.lastPlayStart() ?: 0L,
+        )
+        val added = consoles.consoles
+        val cached = library.cachedRecentGames(added)
+        if (cached != null) {
+            fillRecent(menu, cached)
+        } else {
+            lifecycleScope.launch {
+                val games = withContext(Dispatchers.IO) { library.recentGames(added) }
+                fillRecent(menu, games)
+            }
+        }
+        return menu
+    }
+
+    private fun fillRecent(menu: Screen.Menu, played: List<PlayedGame>) {
+        menu.entries = played.mapNotNull { (typeId, game) ->
+            val console = consoles.find(typeId) ?: return@mapNotNull null
+            gameEntry(typeId, File(console.romsDir, game.fileName).absolutePath, game.title)
+        }
+        menu.emptyText = "No games played"
+        if (screen === menu) selectOpeningRow(menu)
+    }
+
+    private fun openRecent() {
+        screen = recentScreen()
+    }
 
     // Every app a home screen would list, built when the screen opens like a
     // game list is. Resolved to a component rather than a package so an app
@@ -1036,18 +1123,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fillGameList(menu: Screen.Menu, console: Console, games: List<Game>) {
-        val typeId = console.typeId
         menu.entries = games.map {
-            val game = FrontGame(typeId, File(console.romsDir, it.fileName).absolutePath)
-            MenuEntry(
-                it.title,
-                onSelected = { setFrontGame(game) },
-                onX = { resumeFrontGame() },
-                onSelect = { openGame(typeId, game.romPath) },
-            )
+            gameEntry(console.typeId, File(console.romsDir, it.fileName).absolutePath, it.title)
         }
         menu.emptyText = "No games found\nSELECT for console settings"
         if (screen === menu) selectOpeningRow(menu)
+    }
+
+    private fun gameEntry(typeId: String, romPath: String, title: String): MenuEntry {
+        val game = FrontGame(typeId, romPath)
+        return MenuEntry(
+            title,
+            onSelected = { setFrontGame(game) },
+            onX = { resumeFrontGame() },
+            onSelect = { openGame(typeId, romPath) },
+        )
     }
 
     private fun openGameList(console: Console) {
@@ -1081,6 +1171,7 @@ class MainActivity : AppCompatActivity() {
     private fun gameScreen(game: Screen.Game) {
         val rom = File(game.romPath)
         val entry = remember(game) { library.metadata(game.consoleId, rom.name) }
+        val stats = remember(game, resumes) { library.playStats(game.consoleId, rom.name) }
         // Read on the Files tab's first showing rather than with the screen:
         // a set is a file read, and the swap is the frame to keep cheap
         val files = remember(game) { lazy { gameFiles(rom) } }
@@ -1095,7 +1186,7 @@ class MainActivity : AppCompatActivity() {
                     it.developer?.let { developer -> "Developer" to developer },
                     it.publisher?.let { publisher -> "Publisher" to publisher },
                 )
-            }.orEmpty(),
+            }.orEmpty() + listOfNotNull(playedSummary(stats.count, stats.playedMs)?.let { "Played" to it }),
             files = { files.value },
             resumable = frontGameResumable,
             scroll = game.scroll,
@@ -1125,6 +1216,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        // Taken back if RetroArch is never started - by a failed start, or by
+        // another launch replacing this one before the service came up
+        pendingPlay?.let(library::cancelPlay)
+        val playId = library.startPlay(typeId, File(romPath).name)
+        pendingPlay = playId
+
         // The overlay window and the trigger server go up in the service's
         // onCreate, so a connection to it is the signal that RetroArch may
         // start; the binding is dropped as soon as it has served that purpose,
@@ -1139,7 +1236,9 @@ class MainActivity : AppCompatActivity() {
             override fun onServiceConnected(name: ComponentName, service: IBinder) {
                 if (overlayConnection !== this) return
                 unbindOverlay()
+                pendingPlay = null
                 RetroArchLaunch.start(this@MainActivity, console, romPath)?.let {
+                    playId?.let(library::cancelPlay)
                     Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show()
                 }
             }

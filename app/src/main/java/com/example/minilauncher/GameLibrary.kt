@@ -2,12 +2,14 @@ package com.example.minilauncher
 
 import android.content.ContentValues
 import android.database.sqlite.SQLiteConstraintException
+import android.os.SystemClock
 import java.io.File
 
 /*
  * Every added console's games, as rows of the launcher database
- * (LauncherDatabase.kt), and what MetadataScraper.kt found about them: the
- * game list and the game screen read from here, the scraper writes to it.
+ * (LauncherDatabase.kt), what MetadataScraper.kt found about them, and their
+ * plays: the game list, the recently played list and the game screen read
+ * from here; the scraper, the launch and the overlay service write to it.
  *
  * A game row is a file in its console's ROM folder, kept in step with the
  * folder by its modification time, which changes whenever a file in it is
@@ -25,6 +27,12 @@ import java.io.File
 
 /** One row of a game list: the scraped title where there is one, the file's name otherwise. */
 data class Game(val id: Long, val fileName: String, val title: String)
+
+/** A row of the recently played list, which spans the consoles. */
+data class PlayedGame(val typeId: String, val game: Game)
+
+/** How many times a game has been launched, and how long it has been played in all. */
+data class PlayStats(val count: Int, val playedMs: Long)
 
 /**
  * One game's entry: libretro's record for it, one field a column. [displayTitle]
@@ -47,6 +55,11 @@ data class GameMetadata(
 )
 
 class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
+
+    companion object {
+        /** The longest the recently played list gets. */
+        const val RECENT_LIMIT = 1000
+    }
 
     private val boxArtDir = File(filesDir, "boxart")
     private val databaseDir = File(filesDir, "rdb")
@@ -90,6 +103,133 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         }
         return true
     }
+
+    /**
+     * The games last played, most recent first, as [cachedGames] has them: null
+     * when a console with a game among them has to be scanned first, which is
+     * [recentGames]' job; a console with no folder to read lists none of them,
+     * as its own game list lists nothing.
+     */
+    fun cachedRecentGames(consoles: List<Console>): List<PlayedGame>? {
+        val played = recentRows()
+        val listed = HashSet<String>()
+        for (typeId in played.mapTo(HashSet()) { it.typeId }) {
+            val console = consoles.find { it.typeId == typeId }?.takeIf { it.type != null } ?: continue
+            val folder = folder(console) ?: continue
+            if (folder.lastModified() != scannedAt(typeId)) return null
+            listed += typeId
+        }
+        return played.filter { it.typeId in listed }
+    }
+
+    /** The games last played, scanning first every folder among theirs that changed. Blocks. */
+    fun recentGames(consoles: List<Console>): List<PlayedGame> {
+        val typeIds = recentRows().mapTo(HashSet()) { it.typeId }
+        val listed = consoles.filter { it.typeId in typeIds && refresh(it) }.mapTo(HashSet()) { it.typeId }
+        return recentRows().filter { it.typeId in listed }
+    }
+
+    /** When the latest play started; null before the first. */
+    fun lastPlayStart(): Long? =
+        database.readableDatabase.rawQuery("SELECT MAX(started_at) FROM plays", null).use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+        }
+
+    /**
+     * Records a launch of the game [fileName] of the console [typeId], starting
+     * now, and answers its id; null for a game with no row.
+     *
+     * A play is timed from its launch to the launcher's return - whatever
+     * route RetroArch was left by, the overlay's Quit, its own, a crash or the
+     * home button - less the time the screen was off ([screenOff],
+     * [screenOn]); the overlay and RetroArch's own menu count as play. The play
+     * still open is the one row with no end, which is what lets every step be
+     * one UPDATE and a killed process lose nothing. Any play still open is
+     * ended here first, so none runs past the next launch.
+     */
+    fun startPlay(typeId: String, fileName: String): Long? {
+        endPlays()
+        val db = database.writableDatabase
+        val gameId = db.rawQuery(
+            "SELECT id FROM games WHERE console_type_id = ? AND file_name = ?",
+            arrayOf(typeId, fileName),
+        ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null } ?: return null
+        val values = ContentValues().apply {
+            put("game_id", gameId)
+            put("started_at", System.currentTimeMillis())
+        }
+        return try {
+            db.insertOrThrow("plays", null, values)
+        } catch (e: SQLiteConstraintException) {
+            null // the game's row went with a rescan in between
+        }
+    }
+
+    /** Takes back a launch that never started. */
+    fun cancelPlay(playId: Long) {
+        database.writableDatabase.delete("plays", "id = ?", arrayOf(playId.toString()))
+    }
+
+    fun screenOff() {
+        database.writableDatabase.execSQL(
+            "UPDATE plays SET screen_off_since = ? WHERE ended_at IS NULL AND screen_off_since IS NULL",
+            arrayOf<Any>(System.currentTimeMillis()),
+        )
+    }
+
+    fun screenOn() {
+        database.writableDatabase.execSQL(
+            """
+            UPDATE plays SET screen_off_ms = screen_off_ms + MAX(0, ? - screen_off_since), screen_off_since = NULL
+            WHERE ended_at IS NULL AND screen_off_since IS NOT NULL
+            """,
+            arrayOf<Any>(System.currentTimeMillis()),
+        )
+    }
+
+    /**
+     * Ends the play still open, now - or when the screen went off, if it is
+     * still marked off: the device went down with it off and nothing after
+     * that was play. A play started before this boot that the screen does not
+     * date was cut off by a power loss at an unknown moment, and ends where it
+     * began: counted, with no time.
+     */
+    fun endPlays() {
+        val now = System.currentTimeMillis()
+        val bootedAt = now - SystemClock.elapsedRealtime()
+        // Every right-hand side reads the row as it was before the update
+        database.writableDatabase.execSQL(
+            """
+            UPDATE plays SET
+                ended_at = CASE
+                    WHEN screen_off_since IS NOT NULL THEN screen_off_since
+                    WHEN started_at < ? THEN started_at
+                    ELSE ?
+                END,
+                screen_off_ms = CASE
+                    WHEN screen_off_since IS NULL AND started_at < ? THEN 0
+                    ELSE screen_off_ms
+                END,
+                screen_off_since = NULL
+            WHERE ended_at IS NULL
+            """,
+            arrayOf<Any>(bootedAt, now, bootedAt),
+        )
+    }
+
+    // A play still open counts with no time; MAX keeps a wall clock set back
+    // mid-play from taking time off the others
+    fun playStats(typeId: String, fileName: String): PlayStats =
+        database.readableDatabase.rawQuery(
+            """
+            SELECT COUNT(p.id), COALESCE(SUM(MAX(0, p.ended_at - p.started_at - p.screen_off_ms)), 0)
+            FROM games g JOIN plays p ON p.game_id = g.id
+            WHERE g.console_type_id = ? AND g.file_name = ?
+            """,
+            arrayOf(typeId, fileName),
+        ).use { cursor ->
+            if (cursor.moveToFirst()) PlayStats(cursor.getInt(0), cursor.getLong(1)) else PlayStats(0, 0)
+        }
 
     /** What the scraper found for the game [fileName] of the console [typeId]; null for a game it has not found. */
     fun metadata(typeId: String, fileName: String): GameMetadata? =
@@ -202,13 +342,32 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
             """,
             arrayOf(typeId),
         ).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(game(cursor.getLong(0), cursor.getString(1), cursor.getString(2))) }
+        }
+
+    // Every console's, before the caller drops those it does not list
+    private fun recentRows(): List<PlayedGame> =
+        database.readableDatabase.rawQuery(
+            """
+            SELECT g.console_type_id, g.id, g.file_name, m.display_title
+            FROM plays p
+                JOIN games g ON g.id = p.game_id
+                LEFT JOIN game_metadata m ON m.game_id = g.id
+            GROUP BY g.id
+            ORDER BY MAX(p.started_at) DESC
+            LIMIT $RECENT_LIMIT
+            """,
+            null,
+        ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    val fileName = cursor.getString(1)
-                    add(Game(cursor.getLong(0), fileName, cursor.getString(2) ?: fileName.substringBeforeLast('.')))
+                    add(PlayedGame(cursor.getString(0), game(cursor.getLong(1), cursor.getString(2), cursor.getString(3))))
                 }
             }
         }
+
+    private fun game(id: Long, fileName: String, displayTitle: String?) =
+        Game(id, fileName, displayTitle ?: fileName.substringBeforeLast('.'))
 
     private fun reconcile(console: Console, files: List<File>, modified: Long) {
         val db = database.writableDatabase

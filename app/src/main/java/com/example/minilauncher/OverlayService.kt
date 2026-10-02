@@ -4,8 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.PixelFormat
 import android.os.Binder
 import android.os.Handler
@@ -27,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -64,6 +67,23 @@ class OverlayService : Service() {
     private var params: WindowManager.LayoutParams? = null
     private var isShowing = false
     private var httpServer: AiServiceHttpServer? = null
+    private val library by lazy { GameLibrary(LauncherDatabase.get(this), filesDir) }
+
+    // The screen's half of a play's time (GameLibrary.startPlay): a play is
+    // timed from launch to the launcher's return, less the time the screen was
+    // off. Here because the service runs for the whole game, and these
+    // broadcasts reach only a receiver registered at run time. Every write
+    // goes to the play still open in the database, so nothing is held here
+    // that a killed process could lose.
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> library.screenOff()
+                Intent.ACTION_SCREEN_ON -> library.screenOn()
+                Intent.ACTION_SHUTDOWN -> library.endPlays()
+            }
+        }
+    }
     // Snapshot state: the service outlives a launch, and the title is read
     // in composition
     private var romPath by mutableStateOf<String?>(null)
@@ -167,12 +187,23 @@ class OverlayService : Service() {
         } catch (e: Exception) {
             Log.e(TAG, "failed to start AI service HTTP server", e)
         }
+        ContextCompat.registerReceiver(
+            this,
+            screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SHUTDOWN)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         Log.d(TAG, "service created")
     }
 
     override fun onDestroy() {
         httpServer?.stop()
         httpServer = null
+        unregisterReceiver(screenReceiver)
         thumbnailLoader.shutdownNow()
         hide()
         // The window outlives the service otherwise - a service stopped while

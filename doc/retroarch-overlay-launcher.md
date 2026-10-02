@@ -401,7 +401,7 @@ queued**. But the gate is narrower than it first looks:
 |---|---|---|
 | `QUIT` | **works** | quit-key check sits *before* the idle early-out |
 | `MENU_TOGGLE` (and by the same placement the `MENU_UP/DOWN/LEFT/RIGHT/A/B` navigation commands) | **works** (*verified on-device*, 1.22.2: the menu comes up whether the overlay hides before or after the send) | the menu toggle check and the menu iteration sit *before* the idle early-out too — RetroArch's menu has to open and run over paused content |
-| Argument-taking commands — `SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, `GET_STATUS`, `SET_SHADER <path>`, `SHOW_MSG <text>`, `CLOSE_CONTENT`, `LOAD_CORE <path>`… | **work** | executed directly at parse time in the network poll, bypassing the hotkey system |
+| Argument-taking commands — `SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`, `GET_STATUS` (but no reply arrives, §7.3), `SET_SHADER <path>`, `SHOW_MSG <text>`, `CLOSE_CONTENT`, `LOAD_CORE <path>`… | **work** | executed directly at parse time in the network poll, bypassing the hotkey system |
 | The remaining hotkey-injected commands — `PAUSE_TOGGLE`, `AI_SERVICE`, argument-less `SAVE_STATE`/`LOAD_STATE`, `RESET`, `SCREENSHOT`, `FAST_FORWARD`, `MUTE`… | **dropped** | checked *behind* the idle early-out |
 
 Being hotkey-injected is not the criterion — `QUIT` and `MENU_TOGGLE` are injected the same
@@ -524,6 +524,42 @@ while RetroArch is still idle and opens the menu there; the focus regain then fi
 menu already up. The user leaves it RetroArch's way (Resume Content / B at the top level):
 there is no closing it from the overlay, since the AI service hotkey is checked behind the
 menu-iterate return and never fires while RetroArch's menu is alive (*verified on-device*).
+
+### 7.3 `GET_STATUS` as a play clock (tried, dropped)
+
+Nothing reports how long a game was played, and Android will not say which app is in front
+(`getRunningTasks` / `getRunningAppProcesses` answer for the caller's own tasks only since
+5.0; `UsageStatsManager` would, behind a Usage Access grant). RetroArch can say it itself:
+`GET_STATUS` is answered at parse time, over a reply packet to the sender's address.
+*Verified on-device*, 1.22.2, mGBA:
+
+| State | Reply |
+|---|---|
+| Playing | `GET_STATUS PLAYING game_boy_advance,Castlevania - Aria of Sorrow (USA)` |
+| The overlay up | **no reply** while it holds focus; `PLAYING` again once it hides |
+| Window focus lost to the notification shade | `GET_STATUS PAUSED …` |
+| Screen off | `GET_STATUS PAUSED …` |
+| RetroArch's own menu up (`MENU_TOGGLE`) | `GET_STATUS PLAYING …` — indistinguishable from play |
+| In the background (another app in front, or the launcher) | **no reply**, however long one waits |
+| Quit | no reply |
+
+A reply comes back in well under 100 ms. The content part is the system and the ROM's
+name without its extension (no `crc32=` for a zipped ROM). The overlay and the shade both
+take window focus, yet only the shade gets an answer — so §7.1's "`GET_STATUS` works while
+the overlay is visible", read off the source, does not hold for its reply on-device. The
+overlay's own commands are untouched by this: every one of them is sent as the overlay
+hides.
+
+A poll every 15 s crediting the time between two `PLAYING` answers was built and worked
+(it caught a switch away through Recents, which no event shows), but it was dropped: a
+service polling for as long as it lives, a socket per poll, a back-off for a RetroArch that
+stopped answering, and a 15 s loss at every edge, for precision a launcher does not need.
+Play time is instead the span from launch to the launcher's return less the screen-off
+time, from events the app already gets (`GameLibrary.startPlay`). If it is ever wanted
+again, the two rules that made the poll correct: credit only between two `PLAYING`
+answers in a row, at most one interval (the first poll after a sleep finds the game playing
+again), and a socket per poll with a receive timeout (a late reply must not answer the
+next poll).
 
 ---
 

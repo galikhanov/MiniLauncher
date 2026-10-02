@@ -150,6 +150,22 @@ private fun GameInfo(
     }
 }
 
+/**
+ * A game's plays as its Info tab shows them - "12 times, 4 h 20 min" - or
+ * null for one never launched.
+ */
+fun playedSummary(count: Int, playedMs: Long): String? {
+    if (count == 0) return null
+    val minutes = playedMs / 60_000
+    val time = when {
+        minutes == 0L -> "under a minute"
+        minutes < 60 -> "$minutes min"
+        minutes % 60 == 0L -> "${minutes / 60} h"
+        else -> "${minutes / 60} h ${minutes % 60} min"
+    }
+    return "${if (count == 1) "Once" else "$count times"}, $time"
+}
+
 // The box art's share of the body width, up to MenuDimens.BoxArtMaxWidth. Of
 // the whole width, although the art comes second in the row: a Row measures
 // its weighted children last, so the details column takes what the art leaves

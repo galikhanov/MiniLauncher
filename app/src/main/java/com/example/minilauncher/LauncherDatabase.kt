@@ -8,18 +8,29 @@ import android.database.sqlite.SQLiteOpenHelper
 /*
  * The launcher's own database, in private storage: the RetroArch builds a
  * console can launch into, the consoles the user added (Consoles.kt), and
- * their games with what was scraped about them (GameLibrary.kt). The console
- * catalogue is not in here - it ships with the code (ConsoleTypes.kt) and is
- * referred to by its type id.
+ * their games with what was scraped about them and when they were played
+ * (GameLibrary.kt). The console catalogue is not in here - it ships with the
+ * code (ConsoleTypes.kt) and is referred to by its type id.
  *
- * A console owns its games and a game its metadata, both through ON DELETE
- * CASCADE, so removing a console is one delete.
+ * A console owns its games and a game its metadata and plays, all through ON
+ * DELETE CASCADE, so removing a console is one delete.
  */
-class LauncherDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION) {
+class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION) {
 
     companion object {
         private const val NAME = "launcher.db"
-        private const val VERSION = 6
+        private const val VERSION = 7
+
+        @Volatile
+        private var instance: LauncherDatabase? = null
+
+        // One helper for the process: the launcher reads and the overlay
+        // service writes the same file, and two helpers would each run the
+        // upgrade check on their own connection
+        fun get(context: Context): LauncherDatabase =
+            instance ?: synchronized(this) {
+                instance ?: LauncherDatabase(context.applicationContext).also { instance = it }
+            }
     }
 
     init {
@@ -87,6 +98,7 @@ class LauncherDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
             )
             """
         )
+        createPlays(db)
         // In the order a console's form steps through them. Every package
         // here must also be in the manifest's <queries> block, or it looks
         // "not installed" to us even when it is (Android 11+ visibility). The
@@ -118,6 +130,28 @@ class LauncherDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
             recreate(db)
             return
         }
+        if (oldVersion < 7) createPlays(db)
+    }
+
+    // One row per launch, its edges in epoch milliseconds - wall-clock time,
+    // since a play can outlast a boot and the boot-relative clocks restart.
+    // Open while ended_at is NULL; screen_off_since is set while the screen is
+    // off, and the off time is added to screen_off_ms when it comes back on
+    // (GameLibrary.startPlay).
+    private fun createPlays(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE plays (
+                id INTEGER PRIMARY KEY,
+                game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+                started_at INTEGER NOT NULL,
+                ended_at INTEGER,
+                screen_off_since INTEGER,
+                screen_off_ms INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        db.execSQL("CREATE INDEX plays_game ON plays (game_id, started_at)")
     }
 
     private fun recreate(db: SQLiteDatabase) {
