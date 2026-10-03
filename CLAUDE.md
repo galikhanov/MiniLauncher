@@ -99,7 +99,7 @@ the touch half.
 - Gamepad buttons also arrive through Android's fallback keymap (BUTTON_A → DPAD_CENTER,
   BUTTON_B → BACK), so both codes are handled. The launcher consumes every gamepad and
   D-pad key, so an unused press never becomes another key (BUTTON_X → DEL).
-- Up/down and L1/R1 (letter jump on a game list) repeat while held; the rest act once.
+- Up/down and L1/R1 (letter jump on a game list, Apps and the Consoles catalogue) repeat while held; the rest act once.
 - `BackHandler` stays for the gesture back, which never becomes a key event.
 
 ### Rendering

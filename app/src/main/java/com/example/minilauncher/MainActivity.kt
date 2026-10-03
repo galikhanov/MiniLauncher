@@ -64,6 +64,9 @@ class MainActivity : AppCompatActivity() {
         /** [rows] is called by every draw and every key, so both always see the same list. */
         sealed class Rows(val title: String, val rows: () -> List<MenuEntry>) : Screen() {
             val selection = Selection()
+
+            /** L1/R1 jump by first letter; only for rows in title order. */
+            abstract val jumpsByLetter: Boolean
         }
 
         class Menu(
@@ -72,13 +75,18 @@ class MainActivity : AppCompatActivity() {
             val hints: List<Pair<String, String>> = OpenHints,
             val leadingHints: List<Pair<String, String>> = emptyList(),
             val emptyText: () -> String = { "" },
-            /** Set on a console's game list: SELECT opens its settings, L1/R1 jump by letter. */
+            /** Set on a console's game list: SELECT opens its settings. */
             val consoleId: String? = null,
             /** A rebuilt list when this one has gone stale, null otherwise. */
             val refresh: () -> Screen? = { null },
+            override val jumpsByLetter: Boolean = consoleId != null,
         ) : Rows(title, rows)
 
-        class Table(title: String, rows: () -> List<MenuEntry>) : Rows(title, rows)
+        class Table(
+            title: String,
+            override val jumpsByLetter: Boolean = false,
+            rows: () -> List<MenuEntry>,
+        ) : Rows(title, rows)
 
         class Message(
             val content: @Composable (ScrollState) -> Unit,
@@ -112,8 +120,8 @@ class MainActivity : AppCompatActivity() {
         hints = listOf("A" to "OPEN"),
         leadingHints = listOf("SELECT" to "OPTIONS"),
     )
-    private val optionsScreen = Screen.Table("Options", ::optionEntries)
-    private val metadataScreen = Screen.Table("Metadata", ::metadataEntries)
+    private val optionsScreen = Screen.Table("Options", rows = ::optionEntries)
+    private val metadataScreen = Screen.Table("Metadata", rows = ::metadataEntries)
 
     private val currentScreen = mutableStateOf<Screen>(home)
 
@@ -232,7 +240,7 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        if (jump != 0 && current is Screen.Menu && current.consoleId != null) {
+        if (jump != 0 && current is Screen.Rows && current.jumpsByLetter) {
             val rows = current.rows()
             current.selection.jumpTo(letterJump(rows.map { it.label }, current.selection.index, jump), rows.size)
             return
@@ -415,7 +423,7 @@ class MainActivity : AppCompatActivity() {
             .map { it.loadLabel(packageManager).toString() to it.activityInfo }
             .sortedBy { (label, _) -> label.lowercase() }
             .map { (label, activity) -> MenuEntry(label) { startApp(activity) } }
-        return Screen.Menu("Apps", rows = { apps }, emptyText = { "No apps found" })
+        return Screen.Menu("Apps", rows = { apps }, emptyText = { "No apps found" }, jumpsByLetter = true)
     }
 
     private fun startApp(activity: ActivityInfo) {
@@ -445,18 +453,18 @@ class MainActivity : AppCompatActivity() {
         MenuEntry(
             label = "Consoles",
             description = "Add consoles to the home screen and change their settings.",
-            onSelect = { open(Screen.Table("Consoles", ::consoleTypeEntries)) },
+            onSelect = { open(Screen.Table("Consoles", jumpsByLetter = true, rows = ::consoleTypeEntries)) },
         ),
         MenuEntry(
             label = "Permissions",
             description = "Home app, overlay and storage access.",
             value = "${system.grants.count { it }}/${system.grants.size}",
-            onSelect = { open(Screen.Table("Permissions", ::permissionEntries)) },
+            onSelect = { open(Screen.Table("Permissions", rows = ::permissionEntries)) },
         ),
         MenuEntry(
             label = "Setup RetroArch",
             description = "RetroArch, its cores and shaders, and the recommended configuration.",
-            onSelect = { open(Screen.Table("Setup", ::setupEntries)) },
+            onSelect = { open(Screen.Table("Setup", rows = ::setupEntries)) },
         ),
         MenuEntry(
             label = "Metadata",
