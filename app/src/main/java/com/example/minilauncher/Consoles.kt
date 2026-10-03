@@ -3,84 +3,45 @@ package com.example.minilauncher
 import android.content.ContentValues
 import androidx.compose.runtime.mutableStateListOf
 
-/*
- * The consoles the user has added - the launcher home screen's list, and the
- * values behind a console's settings screen (MainActivity builds both).
- *
- * A console is a ConsoleType from the generated catalogue (ConsoleTypes.kt)
- * plus the choices that catalogue cannot make: which RetroArch build to launch
- * into, which of the type's cores to run, and where its games are kept. The
- * list is Compose state as well as rows in the launcher database
- * (LauncherDatabase.kt): reading it inside composition makes the home screen
- * redraw when a console is added or removed, and every change is written
- * through to its row.
- */
-
-/**
- * One configured console. [typeId] is the catalogue key and doubles as the
- * identity of the entry - a console can be added once, and adding it again
- * edits it.
- */
 data class Console(
-    val typeId: String,
+    val type: ConsoleType,
     val retroarchPkg: String,
-    val core: String,
-    /**
-     * Folder scanned for this console's games, empty until one is picked -
-     * there is no folder that is right by default, so a new console has none.
-     */
+    val core: Core,
+    /** Empty until one is picked: no folder is right by default. */
     val romsDir: String,
 ) {
-    /** Null once the catalogue no longer carries the stored type. */
-    val type: ConsoleType?
-        get() = consoleType(typeId)
-
-    /**
-     * The stored core as the catalogue knows it - the three names RetroArch
-     * files it under (ConsoleTypes.kt). Null for a core the catalogue has
-     * dropped, as for a dropped type.
-     */
-    val coreEntry: Core?
-        get() = type?.core(core)
+    val typeId: String get() = type.id
 }
 
-/** A RetroArch build games can be launched into (doc §4), as the retroarch_builds table has it. */
-data class RetroArchBuild(
-    val pkg: String,
-    /** What the form's RetroArch row displays - the package names are too long for a row. */
-    val abi: String,
-    /** What the Play Store lists the build as - the name to look for there. */
-    val storeName: String,
-)
+/** A row of the retroarch_builds table (doc §4). [abi] is what the console's settings show. */
+data class RetroArchBuild(val pkg: String, val abi: String, val storeName: String)
 
+/** The added consoles: Compose state and `consoles` rows, every change written through. */
 class ConsoleStore(private val database: LauncherDatabase) {
 
     companion object {
-        // Not the first build: the 64-bit one is what this design was
-        // verified against (doc §1) and what the target device runs
+        // The build this design was verified against (doc §1), and what the target device runs
         const val DEFAULT_RETROARCH_PKG = "com.retroarch.aarch64"
     }
 
-    /** The builds a console can launch into, in the order its form steps through them. */
     val builds: List<RetroArchBuild> = loadBuilds()
 
     fun build(pkg: String): RetroArchBuild = builds.first { it.pkg == pkg }
 
-    /** Added consoles, by name - the order the home screen lists them in. */
+    /** In name order, which is how home lists them. */
     val consoles = mutableStateListOf<Console>().apply { addAll(load().sortedBy(::sortKey)) }
 
     fun find(typeId: String): Console? = consoles.find { it.typeId == typeId }
 
     /**
-     * Adds a console, or replaces the one already registered for its type. A
-     * changed folder forgets when the old one was scanned, so the next game
-     * list scans the new one (GameLibrary.kt).
+     * Adds a console, or replaces the one of its type. A new folder clears when
+     * the old one was scanned, so the next game list scans it (GameLibrary.kt).
      */
     fun save(console: Console) {
         val existing = consoles.indexOfFirst { it.typeId == console.typeId }
         val values = ContentValues().apply {
             put("retroarch_package", console.retroarchPkg)
-            put("core", console.core)
+            put("core", console.core.file)
             put("roms_dir", console.romsDir)
         }
         if (existing >= 0) {
@@ -95,13 +56,13 @@ class ConsoleStore(private val database: LauncherDatabase) {
         }
     }
 
-    /** Removes the console, and with it every game and metadata row it had. */
+    /** Takes the console's games, metadata and plays with it (ON DELETE CASCADE). */
     fun remove(typeId: String) {
         database.writableDatabase.delete("consoles", "type_id = ?", arrayOf(typeId))
         consoles.removeAll { it.typeId == typeId }
     }
 
-    private fun sortKey(console: Console) = console.type?.name.orEmpty().lowercase()
+    private fun sortKey(console: Console) = console.type.name.lowercase()
 
     private fun loadBuilds(): List<RetroArchBuild> =
         database.readableDatabase.rawQuery(
@@ -115,9 +76,8 @@ class ConsoleStore(private val database: LauncherDatabase) {
             }
         }
 
-    // A console whose type the catalogue has dropped keeps its row but is not
-    // listed; a core the catalogue has dropped falls back to the type's default
-    // rather than losing the console, and the user can re-pick it in the form
+    // A type the catalogue has dropped keeps its row but is not listed; a
+    // dropped core falls back to the type's default
     private fun load(): List<Console> =
         database.readableDatabase.rawQuery(
             "SELECT type_id, retroarch_package, core, roms_dir FROM consoles",
@@ -125,13 +85,12 @@ class ConsoleStore(private val database: LauncherDatabase) {
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    val typeId = cursor.getString(0)
-                    val type = consoleType(typeId) ?: continue
+                    val type = consoleType(cursor.getString(0)) ?: continue
                     add(
                         Console(
-                            typeId = typeId,
+                            type = type,
                             retroarchPkg = cursor.getString(1),
-                            core = cursor.getString(2).takeIf { type.core(it) != null } ?: type.cores.first().file,
+                            core = type.core(cursor.getString(2)) ?: type.cores.first(),
                             romsDir = cursor.getString(3),
                         )
                     )

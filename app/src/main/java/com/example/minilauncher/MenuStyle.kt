@@ -8,8 +8,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -21,7 +23,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -36,12 +37,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/*
- * Nothing here paints a screen background: the launcher gets black from the
- * activity's android:windowBackground (res/values/themes.xml) and the overlay
- * gets its scrim from the service's root view (OverlayService).
- */
-
 private val MenuFont = FontFamily(Font(R.font.mplus_rounded1c_extrabold))
 
 private val BaseFontSize = 26.sp
@@ -49,23 +44,19 @@ private val BaseFontSize = 26.sp
 object MenuTextSize {
     val Menu = BaseFontSize
     val Caption = BaseFontSize * 0.7f
-
-    // A button hint's label, and the sizes of the badge beside it: one letter
-    // (A, B) or a whole word (SELECT)
     val Hint = BaseFontSize * 0.7f
     val KeyLetter = Hint * 0.85f
     val KeyWord = Hint * 0.5f
 }
 
 object MenuDimens {
-    /** Every pill insets its text by this much - it is what makes titles line up with rows. */
+    // Applied only through Modifier.pill: it is what lines titles up with the rows
     val PillInsetH = 14.dp
     val PillInsetV = 3.dp
     val PillInsets = PaddingValues(horizontal = PillInsetH, vertical = PillInsetV)
 
-    // The hint bar is a pill too, tighter around its smaller badges. It is
-    // set in from the footer's edge by what that takes off, so a badge at the
-    // left end still starts where the rows' text does.
+    // Set in by what its tighter insets save, so a badge at the left end starts
+    // where the rows' text does
     val HintBarInsetH = 6.dp
     val HintBarInsets = PaddingValues(horizontal = HintBarInsetH, vertical = PillInsetV)
     val HintBarOffset = PillInsetH - HintBarInsetH
@@ -77,47 +68,35 @@ object MenuDimens {
     val SectionGap = 12.dp
     val RowGap = 4.dp
 
-    /**
-     * How far a secondary screen's body - an options table (OptionsMenu.kt), a
-     * message (MessageScreen.kt) - sits in from the sides, under its centred
-     * title. A primary screen's body spans the width.
-     */
+    // Fixed, so a list can be cut to whole rows (MenuBody). The label's line
+    // box is 1.395 em in this font; the gap above the pill is the headroom.
+    val RowHeight: Dp
+        @Composable get() = with(LocalDensity.current) { MenuTextSize.Menu.toDp() * 1.4f } + PillInsetV * 2 + RowGap
+
     val SecondaryInset = 80.dp
 
-    // The overlay's slot panel (SlotPicker.kt). The caps are what stop a
-    // savestate thumbnail, drawn at the core's few hundred pixels, from being
-    // blown up across a large phone's screen.
+    // The caps keep a picture of a few hundred pixels from being blown up across a large phone
     val SlotFrameInset = 10.dp
     val SlotDot = 8.dp
     val SlotDotGap = 10.dp
     val SlotPanelMaxWidth = 360.dp
     val SlotPanelMaxHeight = 300.dp
-
-    // The game screen's box art (GameScreen.kt), capped for the same reason:
-    // libretro's thumbnails are a few hundred pixels on a side.
     val BoxArtMaxWidth = 360.dp
     val BoxArtMaxHeight = 400.dp
 
-    /** Below this body width the overlay stacks the slot panel under the menu (OverlayScreen.kt). */
     val OverlayColumnsMinWidth = 500.dp
 
-    /**
-     * Height of a button hint's badge, sized to the text beside it. Taken from
-     * the font rather than fixed in dp so it holds up at a system font scale
-     * other than 1; 1.15 approximates this font's line box.
-     */
+    // The sizes below follow the font, so they hold up at a system font scale
+    // other than 1. 1.15 approximates this font's line box.
     val HintKeySize: Dp
         @Composable get() = with(LocalDensity.current) { MenuTextSize.Hint.toDp() * 1.15f }
 
-    /** An options row's circle mark (OptionsMenu.kt), a capital letter's height for the same reason. */
     val CheckMarkSize: Dp
         @Composable get() = with(LocalDensity.current) { MenuTextSize.Menu.toDp() * 0.7f }
 
-    /** The download's spinner (MetadataScreen.kt), a little over a line of menu text. */
     val LoaderSize: Dp
         @Composable get() = with(LocalDensity.current) { MenuTextSize.Menu.toDp() * 1.3f }
 
-    /** The battery icon (BatteryIcon.kt), sized to the title beside it for the same reason. */
     val BatteryIconSize: DpSize
         @Composable get() = with(LocalDensity.current) {
             val height = MenuTextSize.Menu.toDp() * 0.7f
@@ -129,23 +108,18 @@ object MenuColors {
     val Content = Color.White
     val ContentInverted = Color.Black
 
-    /**
-     * A row that cannot be activated. Opaque rather than [Content] at an alpha,
-     * so it dims against the launcher's black without letting a game show
-     * through the glyphs on the overlay.
-     */
+    // Opaque rather than white at an alpha, so a game cannot show through the
+    // glyphs on the overlay
     val ContentDisabled = Color(0xFF666666)
 
-    /** The charging bolt, laid over the battery icon's white fill. */
     val BatteryBolt = Color(0xFF4D4D4D)
 
     val PillSelected = Color.White
     val PillIdle = Color.Transparent
 
-    /** The title pill and the hint bar: invisible on black, legible over a game. */
+    // Invisible on the launcher's black, legible over a game
     val PillSolid = Color.Black
 
-    /** Dims the game behind the in-game overlay. */
     val Scrim = Color(0xB3000000)
 }
 
@@ -156,68 +130,35 @@ fun Modifier.pill(background: Color): Modifier = this
     .background(background)
     .padding(MenuDimens.PillInsets)
 
-/**
- * The gap above a row. Applied after [menuRowTap], so it sits inside the tap
- * target rather than in a dead strip between rows.
- */
+/** The gap above a row; applied after [menuRowTap] so it is part of the tap target. */
 fun Modifier.menuRowGap(): Modifier = this.padding(top = MenuDimens.RowGap)
 
 /**
- * Every key a menu row answers to, in one place. [onActivate] is A, and the
- * touch tap, which is the same act; [onX] is the row's second action, where it
- * has one - a game list resumes from X.
- *
- * A null action is a key this row does not take. The rows themselves listen to
- * nothing: the host reads the key, looks the selected row's [RowKeys] up and
- * runs it (MainActivity.dispatchKeyEvent, OverlayService.onKey).
- */
-class RowKeys(
-    val onActivate: () -> Unit,
-    val onX: (() -> Unit)? = null,
-)
-
-/**
- * The row's touch half, and what it reports to accessibility. Deliberately not
- * [clickable]: that makes the row focusable, and the focused row and the
- * highlighted one would then be two different things - a key the host passes
- * on (a keyboard's Enter, say) would activate whichever row held the focus
- * rather than the one [Selection] highlights.
- *
- * A tap both moves the highlight to the row and activates it, which is what a
- * touch does on any launcher. [enabled] false drops both, and marks the row
- * disabled for accessibility; pair it with [PillLabel]'s enabled for the
- * matching colour.
+ * A tap moves the highlight to the row and activates it. Deliberately not
+ * clickable(), which makes the row focusable: a focused row and the
+ * highlighted one would then be two things, and a key the host passes on
+ * (a keyboard's Enter) would activate the focused one.
  */
 @Composable
-fun Modifier.menuRowTap(enabled: Boolean, selected: Boolean, onTap: () -> Unit): Modifier = this
-    .semantics {
-        role = Role.Button
-        this.selected = selected
-        if (!enabled) disabled()
-        onClick {
-            onTap()
-            true
+fun Modifier.menuRowTap(selected: Boolean, onTap: () -> Unit): Modifier {
+    val tap by rememberUpdatedState(onTap)
+    return this
+        .semantics {
+            role = Role.Button
+            this.selected = selected
+            onClick {
+                tap()
+                true
+            }
         }
-    }
-    .then(
-        if (!enabled) Modifier
-        else Modifier.pointerInput(Unit) { detectTapGestures { onTap() } }
-    )
+        .pointerInput(Unit) { detectTapGestures { tap() } }
+}
 
 @Composable
-fun PillLabel(
-    text: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
+fun PillLabel(text: String, selected: Boolean, modifier: Modifier = Modifier) {
     MenuText(
         text,
-        color = when {
-            selected -> MenuColors.ContentInverted
-            enabled -> MenuColors.Content
-            else -> MenuColors.ContentDisabled
-        },
+        color = if (selected) MenuColors.ContentInverted else MenuColors.Content,
         modifier = modifier.pill(if (selected) MenuColors.PillSelected else MenuColors.PillIdle),
         singleLine = true,
     )
@@ -225,6 +166,7 @@ fun PillLabel(
 
 private val BaseTextStyle = TextStyle(fontFamily = MenuFont)
 
+/** [singleLine] text that does not fit is clipped and fades out at its end, MinUI-style. */
 @Composable
 fun MenuText(
     text: String,
@@ -235,13 +177,8 @@ fun MenuText(
     textAlign: TextAlign? = null,
     minLines: Int = 1,
 ) {
-    // MinUI-style truncation: a name that doesn't fit is clipped to one line
-    // and fades out at the end (no wrap, no ellipsis). The mask is applied
-    // only once layout has reported the text really overflows.
-    //
-    // Never read this during composition: onTextLayout writes it from the
-    // measure pass, so a composition read costs a second composition and
-    // layout. The draw and layer blocks below are the only readers.
+    // Written from the measure pass: read only in the layer and draw blocks.
+    // A read in composition costs a second composition and layout.
     val clipped = remember(text) { mutableStateOf(false) }
     val style = remember(color, fontSize, textAlign) {
         BaseTextStyle.copy(
@@ -256,21 +193,17 @@ fun MenuText(
         style = style,
         minLines = minLines,
         maxLines = if (singleLine) 1 else Int.MAX_VALUE,
-        // softWrap off so the clipped line runs to the edge (into the fade)
-        // instead of ending early at the last word boundary that would fit
+        // Off, so the clipped line runs on into the fade instead of ending at a word
         softWrap = !singleLine,
         onTextLayout = { if (singleLine) clipped.value = it.hasVisualOverflow },
     )
 }
 
-// DstIn keeps the text's pixels where the mask is opaque and erases them
-// where it is transparent; Offscreen compositing scopes the mask to this
-// node's own drawing, so the pill background behind the text stays solid.
-// The font size doubles as the fade's width - it spans about one glyph.
+// DstIn erases the text where the mask is transparent; Offscreen scopes that
+// to the text, so a pill behind it stays solid. Offscreen costs a buffer, so
+// only a clipped text asks for one.
 private fun Modifier.fadeClippedEnd(clipped: State<Boolean>): Modifier = this
     .graphicsLayer {
-        // Offscreen costs a buffer per row, so only a row that draws the mask
-        // asks for one
         compositingStrategy =
             if (clipped.value) CompositingStrategy.Offscreen else CompositingStrategy.Auto
     }

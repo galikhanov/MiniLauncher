@@ -27,26 +27,11 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 
-/*
- * The screens Options > Metadata leads to; Metadata itself is an options table
- * (MainActivity.metadataEntries). The download is a screen of its own for as
- * long as it runs: a spinner and how far it has got, centred, and B to
- * cancel - after which, or once it is done, the table is back with its new
- * count. One that fails
- * stays up with the reason until B. The reset is a confirmation. All keys are
- * MainActivity.dispatchKeyEvent's; the numbers are MetadataScraper's.
- */
-
-/**
- * No [progress] and no [error] is a download still waiting on the job before
- * it (MetadataScraper.start). A download that ends without an error is not
- * shown for long: the host swaps the screen out.
- */
+/** No [progress] and no [error] is a download still waiting on the job before it. */
 @Composable
 fun MetadataDownloadScreen(progress: MetadataScraper.Progress?, error: String?) {
     MenuScaffold(
-        // Empty rather than left out: the title row keeps the battery, and the
-        // body starts where it does on every other screen
+        // Empty rather than left out, so the battery stays and the body starts where it does elsewhere
         title = "",
         titleAlignment = Alignment.CenterHorizontally,
         footer = {
@@ -77,8 +62,7 @@ fun MetadataDownloadScreen(progress: MetadataScraper.Progress?, error: String?) 
                 }
                 else -> {
                     Line("Downloading")
-                    // Holds its line, so the text does not jump once the
-                    // numbers arrive
+                    // Holds its line, so the text does not jump when the numbers arrive
                     Line("", caption = true)
                 }
             }
@@ -86,10 +70,7 @@ fun MetadataDownloadScreen(progress: MetadataScraper.Progress?, error: String?) 
     }
 }
 
-/**
- * A quarter arc going round a dim ring, so the screen shows it is alive while
- * a game's lookup or a whole database download holds the numbers still.
- */
+// Shows the screen is alive while a database download holds the numbers still
 @Composable
 private fun Loader(modifier: Modifier = Modifier) {
     val turn by rememberInfiniteTransition(label = "loader").animateFloat(
@@ -102,9 +83,7 @@ private fun Loader(modifier: Modifier = Modifier) {
         modifier = modifier
             .size(MenuDimens.LoaderSize)
             .semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }
-            // Turned in the layer, where the angle is read, rather than in the
-            // draw block: every frame is then a layer update, with no redraw
-            // and no recomposition
+            // Turned in the layer: every frame is a layer update, with no redraw or recomposition
             .graphicsLayer { rotationZ = turn },
     ) {
         val stroke = size.minDimension * LoaderStroke
@@ -119,7 +98,6 @@ private fun Loader(modifier: Modifier = Modifier) {
 
 private const val LoaderTurnMillis = 900
 
-// The ring's width, as a share of its diameter
 private const val LoaderStroke = 0.12f
 
 @Composable
@@ -133,7 +111,6 @@ private fun Line(text: String, caption: Boolean = false) {
     )
 }
 
-/** The question A on Metadata's Reset row opens. */
 @Composable
 fun ResetMetadataScreen(scroll: ScrollState) {
     MessageScreen(

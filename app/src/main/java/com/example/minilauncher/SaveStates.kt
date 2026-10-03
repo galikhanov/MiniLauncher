@@ -6,37 +6,25 @@ import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 
 /*
- * The overlay's save-state slots and the resume state: where the launcher
- * has RetroArch keep its states, which file a slot is, and the picture of
- * the game RetroArch saves beside it. RetroArch reports nothing about a slot
- * back (doc §7.1), so the overlay tells an empty slot from a taken one by
- * looking for the file itself - which is why the config pins the folder
- * and its layout (RetroArchLaunch.kt).
+ * RetroArch reports nothing about a slot back (doc §7.1), so a slot is taken
+ * when its file exists - which is why the config pins the folder and its layout.
  */
 object SaveStates {
     const val SLOT_COUNT = 8
 
-    // RetroArch's own menu and hotkeys walk slots up from 0; ours start far
-    // above, so a state made there is never mistaken for one of these
+    // RetroArch's own menu and hotkeys use slots up from 0
     const val SLOT_BASE = 500
 
     val DIR: String
         get() = "$LAUNCHER_DIR/states"
 
-    /**
-     * `<core name>/<content name>.state<slot>` (doc §7.1): RetroArch files states
-     * under the core that made them, and only that core can load them. The
-     * core name is [Core.name], not [Core.file].
-     */
+    /** `<Core.name>/<content name>.state<slot>`: only the core that made a state can load it (doc §7.1). */
     fun slotFile(coreName: String, romPath: String, slot: Int): File =
         stateFile(coreName, romPath, "${SLOT_BASE + slot}")
 
     /**
-     * The resume state, `<content name>.state.auto`: RetroArch's own auto-save,
-     * written on every exit with `savestate_auto_save` set and loaded at content
-     * start with `savestate_auto_load` - the one name it loads at start, and the
-     * one way in, since the launch intent cannot name a slot (doc §7.1). Present
-     * means the game can be resumed, from wherever its last session ended.
+     * RetroArch's auto-save, the one state it loads at content start: the
+     * launch intent cannot name a slot (doc §7.1).
      */
     fun resumeFile(coreName: String, romPath: String): File =
         stateFile(coreName, romPath, ".auto")
@@ -44,20 +32,11 @@ object SaveStates {
     private fun stateFile(coreName: String, romPath: String, suffix: String): File =
         File(DIR, "$coreName/${File(romPath).nameWithoutExtension}.state$suffix")
 
-    /**
-     * The frame RetroArch was showing when the slot was saved, `<state file>.png` -
-     * written by `savestate_thumbnail_enable` (doc §7.1). Absent for a state saved
-     * before the key was set, or one RetroArch failed to picture.
-     */
+    /** Written by `savestate_thumbnail_enable`; absent for a state saved before it was set. */
     fun thumbnailFile(coreName: String, romPath: String, slot: Int): File =
         File(slotFile(coreName, romPath, slot).path + ".png")
 
-    /**
-     * Decodes a thumbnail no wider than [maxWidth] pixels, or null when there is
-     * none. Blocking - call it off the main thread. The frame is the core's own
-     * output for a software core (240x160 for a GBA), but a hardware core's is
-     * the whole viewport, hence the bound.
-     */
+    /** Blocks. A hardware core's thumbnail is the whole viewport, hence [maxWidth]. */
     fun loadThumbnail(file: File, maxWidth: Int): ImageBitmap? {
         if (!file.exists()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

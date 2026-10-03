@@ -9,8 +9,7 @@ import kotlin.concurrent.thread
 object NciClient {
     private const val TAG = "NciClient"
     private const val HOST = "127.0.0.1"
-    // Non-default port (RetroArch default: 55355) so we never command a
-    // RetroArch instance that wasn't launched with MiniLauncher's config
+    // Not RetroArch's default (55355), so a RetroArch not launched with our config is never commanded
     const val PORT = 53715
 
     fun send(command: String) {

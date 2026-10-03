@@ -4,21 +4,10 @@ import java.io.File
 import java.nio.ByteBuffer
 
 /*
- * A reader for libretro-database's `.rdb` files - RetroArch's own game
- * database, one file per system - and the naming rules that turn one of its
- * records into a title on screen and a file on the thumbnail server. Pure Kotlin, no Android in it, so it runs under the JVM unit tests.
- *
- * The file is `RARCHDB\0`, an 8-byte big-endian offset to the index, and then
- * one msgpack map per game until a nil. Only the msgpack forms libretro's
- * writer emits are decoded; anything else is a malformed file.
+ * libretro-database's `.rdb`: `RARCHDB\0`, an 8-byte big-endian offset to the
+ * index, then one msgpack map per game until a nil.
  */
-
-/**
- * One game as the database has it. [name] is the No-Intro / Redump name, tags
- * and all - what the thumbnail server files it under. [crc] is lowercase hex,
- * null for the few records without a hash. [region] is the record's own
- * ("USA", "Japan"), [users] the number of players, [releaseMonth] 1 to 12.
- */
+/** [name] is the No-Intro / Redump name, tags and all, which the thumbnail server files it under. [crc] is lowercase hex. */
 data class LibretroRecord(
     val name: String,
     val romName: String?,
@@ -38,7 +27,7 @@ data class LibretroRecord(
 object LibretroDatabase {
     private val MAGIC = "RARCHDB".toByteArray(Charsets.US_ASCII) + 0
 
-    /** Every game in [file]. Throws on a file that is not an rdb. */
+    /** Throws on a file that is not an rdb. */
     fun read(file: File): List<LibretroRecord> = read(file.readBytes())
 
     fun read(bytes: ByteArray): List<LibretroRecord> {
@@ -73,12 +62,8 @@ object LibretroDatabase {
     }
 }
 
-/**
- * Decodes the subset of msgpack libretro-database is written in. Strings come
- * back as String, binary as lowercase hex (the hashes are stored as bytes),
- * integers as Long, maps as Map<Any?, Any?>, arrays as List. [next] is null at
- * a nil, which is how the record stream ends.
- */
+// Only the msgpack forms libretro's writer emits. Binary comes back as
+// lowercase hex (the hashes are stored as bytes), and a nil ends the records.
 private class MsgPackReader(private val buf: ByteBuffer) {
     fun next(): Any? {
         val b = buf.get().toInt() and 0xff
@@ -126,22 +111,19 @@ private class MsgPackReader(private val buf: ByteBuffer) {
     }
 }
 
-// The trailing groups a No-Intro or Redump name carries: region, language,
-// revision, "(Virtual Console)", "[b]". Everything else stays, the article's
-// place included - "Legend of Zelda, The" keeps the list in the order the file
-// names have it.
+// A No-Intro or Redump name's trailing groups: region, language, revision,
+// "[b]". The article stays where it is ("Legend of Zelda, The"), so the list
+// keeps the order the file names have.
 private val TrailingTags = Regex("""(\s*[(\[][^()\[\]]*[)\]])+\s*$""")
 private val Tag = Regex("""[(\[][^()\[\]]*[)\]]""")
 
-// The one tag kept: a disc shown on its own row (no playlist hides it) needs
-// it to be told from the game's other discs
+// Kept, so a disc on its own row (no playlist hides it) can be told from the others
 private val DiscTag = Regex("""\((Disc|Disk|CD|Side|Tape)\s[^()]*\)""", RegexOption.IGNORE_CASE)
 
-/** [name] without its disc tag: what a playlist standing for every disc is called. */
+/** What a playlist standing for every disc is called. */
 fun discSetName(name: String): String =
     DiscTag.replace(name, "").replace(Regex("""\s{2,}"""), " ").trim().ifEmpty { name }
 
-/** [name] as the game list shows it: the database name without its tags, the disc number apart. */
 fun displayTitle(name: String): String {
     val tags = TrailingTags.find(name) ?: return name
     val title = name.substring(0, tags.range.first).trim()
@@ -149,9 +131,7 @@ fun displayTitle(name: String): String {
     return (sequenceOf(title) + disc).filter { it.isNotEmpty() }.joinToString(" ").ifEmpty { name }
 }
 
-// The characters the thumbnail repository cannot carry in a file name, each
-// replaced by an underscore - libretro's own rule, applied to the database name
+// libretro's own rule for the thumbnail server's file names
 private val ThumbnailUnsafe = Regex("""[&*/:`<>?\\|]""")
 
-/** The file on thumbnails.libretro.com for the record named [name], without its folder. */
 fun thumbnailFileName(name: String): String = name.replace(ThumbnailUnsafe, "_") + ".png"

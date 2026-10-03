@@ -26,22 +26,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
-/*
- * The overlay's save-slot panel, MinUI-style: a white frame holding the
- * slot's preview - the game as it was when the slot was saved, or the words
- * Empty/Taken Slot when there is no picture - over a row of dots, one per
- * slot, the selected one filled. The box takes the shape the caller gives
- * it: the picture's own, so it fills the box exactly, and for a slot without
- * one whatever shape the other slots' pictures have, so the box holds still
- * while stepping across them. The panel is as large as its room and
- * MenuDimens' caps allow in both directions, so a wide, short screen bounds
- * it by height and a narrow one by width. Shown beside the menu while Save
- * or Load is the highlighted row. Purely a picture of the state - left/right are
- * handled by OverlayService, which owns the selected index and decodes
- * the pictures, and A is the row's own activation; nothing here is
- * focusable.
+/**
+ * The save-slot panel, MinUI-style: a frame holding the slot's preview over a
+ * row of dots, one per slot. The box takes the shape the caller gives it, and is
+ * as large as its room and MenuDimens' caps allow in both directions.
  */
-
 @Composable
 fun SlotPicker(
     taken: Boolean,
@@ -52,8 +41,7 @@ fun SlotPicker(
     modifier: Modifier = Modifier,
 ) = BoxWithConstraints(modifier) {
     val inset = MenuDimens.SlotFrameInset
-    // What the frame adds to the box's height: the inset above and below it,
-    // and the dots with their own inset
+    // The frame's height beside the picture: insets above, below and between, and the dots
     val chrome = inset * 3 + MenuDimens.SlotDot
     val width = minOf(
         maxWidth,
@@ -76,8 +64,7 @@ fun SlotPicker(
             contentAlignment = Alignment.Center,
         ) {
             if (image != null) {
-                // Nearest-neighbour keeps the pixels, which the box shows a
-                // few times larger than they were drawn
+                // Nearest-neighbour: the box shows the core's pixels a few times larger
                 Image(
                     bitmap = image,
                     contentDescription = null,
@@ -105,13 +92,13 @@ fun SlotPicker(
     }
 }
 
-/** The panel's column's share of the overlay body's width; the menu's column takes the rest. */
+/** The panel's share of the overlay body's width. */
 const val SlotPickerWidth = 0.6f
 
 private val SlotPickerShape = RoundedCornerShape(12.dp)
 private val SlotPreviewShape = RoundedCornerShape(6.dp)
 
-/** The box's shape when no slot has a picture to take it from. */
+/** The box's shape when no slot has a picture. */
 const val SlotPreviewAspect = 4f / 3f
 private const val SlotDotIdleAlpha = 0.25f
 

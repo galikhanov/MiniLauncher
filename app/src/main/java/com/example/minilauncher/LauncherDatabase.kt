@@ -5,16 +5,6 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-/*
- * The launcher's own database, in private storage: the RetroArch builds a
- * console can launch into, the consoles the user added (Consoles.kt), and
- * their games with what was scraped about them and when they were played
- * (GameLibrary.kt). The console catalogue is not in here - it ships with the
- * code (ConsoleTypes.kt) and is referred to by its type id.
- *
- * A console owns its games and a game its metadata and plays, all through ON
- * DELETE CASCADE, so removing a console is one delete.
- */
 class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION) {
 
     companion object {
@@ -24,9 +14,7 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
         @Volatile
         private var instance: LauncherDatabase? = null
 
-        // One helper for the process: the launcher reads and the overlay
-        // service writes the same file, and two helpers would each run the
-        // upgrade check on their own connection
+        // One helper per process: the activity and the overlay service share the file
         fun get(context: Context): LauncherDatabase =
             instance ?: synchronized(this) {
                 instance ?: LauncherDatabase(context.applicationContext).also { instance = it }
@@ -34,15 +22,13 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
     }
 
     init {
-        // The scraper writes from its thread while a game list is read on the
-        // main one; with a write-ahead log the read does not wait for it
+        // So a game list read on the main thread does not wait for the scraper's writes
         setWriteAheadLoggingEnabled(true)
     }
 
-    // In onOpen rather than onConfigure: onUpgrade runs with them off, so a
-    // migration that rebuilds a table can drop the old one without ON DELETE
-    // CASCADE emptying the tables under it. onOpen comes after onUpgrade and
-    // outside its transaction, inside which the setting cannot change.
+    // In onOpen, which runs after onUpgrade and outside its transaction, rather
+    // than onConfigure: a migration that rebuilds a table can then drop the old
+    // one without ON DELETE CASCADE emptying the tables under it
     override fun onOpen(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
@@ -78,8 +64,7 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
             )
             """
         )
-        // libretro's record for a found game, one field a column; its NULLs
-        // mean "libretro has no value"
+        // A NULL means libretro has no value
         db.execSQL(
             """
             CREATE TABLE game_metadata (
@@ -99,11 +84,9 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
             """
         )
         createPlays(db)
-        // In the order a console's form steps through them. Every package
-        // here must also be in the manifest's <queries> block, or it looks
-        // "not installed" to us even when it is (Android 11+ visibility). The
-        // store name is what the Play Store lists a build as; the 32-bit one
-        // is not on the store at all, it comes from retroarch.com.
+        // Every package must also be in the manifest's <queries>, or it looks
+        // not installed on Android 11+. The 32-bit build is not on the Play
+        // Store; it comes from retroarch.com.
         for ((pkg, abi, storeName) in listOf(
             Triple("com.retroarch", "Universal", "RetroArch"),
             Triple("com.retroarch.ra32", "AArch32", "RetroArch (32-bit)"),
@@ -121,10 +104,7 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
         }
     }
 
-    // One step per version, oldest first, each making only its own change so
-    // the rows survive it - the rules for writing one are in CLAUDE.md. A
-    // database older than the oldest version kept is started again from
-    // onCreate rather than migrated.
+    // One step per version, oldest first, keeping the rows; the rules are in CLAUDE.md
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 6) {
             recreate(db)
@@ -133,11 +113,8 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
         if (oldVersion < 7) createPlays(db)
     }
 
-    // One row per launch, its edges in epoch milliseconds - wall-clock time,
-    // since a play can outlast a boot and the boot-relative clocks restart.
-    // Open while ended_at is NULL; screen_off_since is set while the screen is
-    // off, and the off time is added to screen_off_ms when it comes back on
-    // (GameLibrary.startPlay).
+    // Wall-clock milliseconds: a play can outlast a boot, and the boot-relative
+    // clocks restart. Open while ended_at is NULL.
     private fun createPlays(db: SQLiteDatabase) {
         db.execSQL(
             """

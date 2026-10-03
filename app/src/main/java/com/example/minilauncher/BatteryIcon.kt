@@ -22,15 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.core.content.ContextCompat
 
-/*
- * The battery indicator in every screen's title row (MenuScaffold): an
- * outlined body filled to the charge level from its base, terminal on the
- * left, a grey bolt over the fill while the device is plugged in. Its state comes
- * straight from the system's battery broadcast, so the launcher and the
- * overlay service - two windows with nothing else in common - draw the same
- * thing without either owning it.
- */
-
+// Terminal on the left, filled from the base; a bolt over the fill while plugged in
 data class BatteryStatus(val level: Int, val charging: Boolean)
 
 private fun BatteryStatus(intent: Intent): BatteryStatus {
@@ -42,8 +34,7 @@ private fun BatteryStatus(intent: Intent): BatteryStatus {
     )
 }
 
-// Returned as State rather than a value: the icon reads it in its draw block,
-// so a level change repaints the icon and recomposes nothing.
+// Read in the draw block, so a level change repaints and recomposes nothing
 @Composable
 private fun rememberBatteryStatus(): State<BatteryStatus> {
     val status = remember { mutableStateOf(BatteryStatus(level = 70, charging = false)) }
@@ -55,8 +46,7 @@ private fun rememberBatteryStatus(): State<BatteryStatus> {
                 status.value = BatteryStatus(intent)
             }
         }
-        // ACTION_BATTERY_CHANGED is sticky: registering hands back the current
-        // state at once, so the first frame already shows the real level
+        // Sticky: registering hands back the current state at once
         ContextCompat.registerReceiver(
             context,
             receiver,
@@ -92,8 +82,6 @@ fun BatteryIcon(modifier: Modifier = Modifier) {
             style = Stroke(stroke),
         )
 
-        // The fill sits inside the outline with a gap of half a stroke and
-        // grows from the base, away from the terminal
         val inset = stroke * 1.8f
         val inner = Size(bodyWidth - inset * 2, h - inset * 2)
         val fillWidth = inner.width * current.level / 100
@@ -109,8 +97,6 @@ fun BatteryIcon(modifier: Modifier = Modifier) {
     }
 }
 
-// A lightning bolt centred in [box], nearly as tall as the box and about half
-// as wide
 private fun bolt(topLeft: Offset, box: Size): Path {
     val h = box.height * 0.85f
     val w = h * 0.55f

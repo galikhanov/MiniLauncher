@@ -1,65 +1,39 @@
 package com.example.minilauncher
 
 /*
- * The console catalogue: every system MiniLauncher can be pointed at, with the
- * libretro cores that run it and the file extensions its ROMs use.
- *
  * Transcribed from the Daijishou platform definitions
- * (https://github.com/TapiocaFox/Daijishou/tree/main/platforms,
- * databaseVersion 14, as of 2026-08-14): the platforms that have a RetroArch
- * player, and only what a launch needs of them. A type's [ConsoleType.id] is
- * what a stored console is keyed by, so an entry may be edited but its id must
- * not change.
- *
- * Core *names* come from a second source: the `corename` field of
- * `assets/info/<file>_libretro.info` in RetroArch's own APK, which is
- * world-readable, and the display names from the `display_name` field of the
- * same files (https://github.com/libretro/libretro-core-info). A core with no
- * info file there (`fbalpha`, dropped in favour of `fbneo`) keeps its file
- * name as its name and has no display name of its own; it is not shipped
- * either, so it cannot be launched anyway.
- *
- * The libretro system names are the `LIBRETRO:<name>` entries of a platform's
- * `scraperSourceList`, in the order Daijishou lists them. A platform with none
- * gets an empty list and cannot be scraped (MetadataScraper.kt).
- *
- * Which of these the user has actually configured lives in Consoles.kt.
+ * (https://github.com/TapiocaFox/Daijishou/tree/main/platforms, databaseVersion
+ * 14, as of 2026-08-14): the platforms with a RetroArch player. An entry may be
+ * edited but its id must not change. Core names and display names come from
+ * `corename` and `display_name` in `assets/info/<file>_libretro.info` inside
+ * RetroArch's APK (https://github.com/libretro/libretro-core-info); libretro
+ * names from the `LIBRETRO:<name>` entries of a platform's `scraperSourceList`.
+ * A type's first core is the launcher's choice of default, ahead of Daijishou's
+ * order: one the Play Store build can install (doc §4.4).
  */
-
 /**
- * One libretro core, under the three names RetroArch knows it by.
- *
- * [file] is the libretro id: the core is `<file>_libretro_android.so`, and this
- * is the half that gets persisted in a console. [name] is what RetroArch calls
- * it - "mGBA" against a file called `mgba` - and the folder it files the core's
- * presets, options (doc §8.1) and save states (SaveStates.kt) under.
- * [displayName] is the row RetroArch's Core Downloader lists it as - "Nintendo -
- * Game Boy Advance (mGBA)" - which is what the setup's core list shows, so the
- * user finds the same words on both screens. None can be derived from another.
+ * A libretro core under the three names RetroArch knows it by, none derivable
+ * from another. [file]: the core is `<file>_libretro_android.so`, and this is
+ * what a console stores. [name] ("mGBA" for `mgba`): the folder RetroArch files
+ * the core's presets, options and save states under. [displayName]: the row
+ * RetroArch's Core Downloader lists it as.
  */
 data class Core(val file: String, val name: String, val displayName: String = name)
 
-/**
- * One system. [cores] is ordered, most appropriate first - a new console starts
- * on cores.first(). [id] is Daijishou's uniqueId and is what gets persisted.
- */
+/** [cores]' first is the default, what a new console starts on. [id] is what a stored console is keyed by. */
 data class ConsoleType(
     val id: String,
     val name: String,
     val cores: List<Core>,
-    /** Lowercase, no leading dot - matched against File.extension. */
+    /** Lowercase, no leading dot. */
     val extensions: Set<String>,
     /**
-     * The system as libretro's database and thumbnail server name it, most
-     * appropriate first: "Nintendo - Game Boy Advance" is a `.rdb` in
-     * libretro-database and a folder on thumbnails.libretro.com alike. More
-     * than one where a system's games are split across databases (MSX and
-     * MSX2, an arcade board under FBNeo and MAME); empty for a system libretro
-     * has no data for.
+     * The `.rdb` in libretro-database and the folder on thumbnails.libretro.com,
+     * several where a system's games are split across databases; empty for a
+     * system libretro has no data for.
      */
     val libretroNames: List<String>,
 ) {
-    /** The stored core of a console, or null once the catalogue drops it. */
     fun core(file: String): Core? = cores.find { it.file == file }
 }
 

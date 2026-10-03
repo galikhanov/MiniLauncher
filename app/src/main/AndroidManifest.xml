@@ -8,19 +8,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- A console's ROM folder is anywhere in shared storage, read with plain
-         File and handed to RetroArch as a path - which is what All Files
-         Access covers and scoped storage does not (doc §8). Granted from the
-         Permissions screen's Storage row, not by a runtime dialog. -->
+    <!-- ROM folders are read with plain File and handed to RetroArch as paths,
+         which All Files Access covers and scoped storage does not (doc §8) -->
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 
-    <!-- Below Android 11 there is no All Files Access: the same reads and
-         writes are the legacy pair, which is a runtime grant (the storage row
-         asks for it with a dialog rather than a settings screen) and needs
-         requestLegacyExternalStorage on Android 10 to opt out of scoped
-         storage. -->
+    <!-- The same reach below Android 11, with requestLegacyExternalStorage on 10 -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
@@ -28,16 +22,14 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
-    <!-- Android 11+ package visibility: needed for getApplicationInfo() on
-         RetroArch to resolve its data dir (explicit-intent launch is exempt).
-         Keep in sync with the retroarch_builds rows (LauncherDatabase.kt) -->
+    <!-- Android 11+ package visibility, for RetroArch's data dir. Keep in sync
+         with the retroarch_builds rows (LauncherDatabase.kt) -->
     <queries>
         <package android:name="com.retroarch" />
         <package android:name="com.retroarch.ra32" />
         <package android:name="com.retroarch.aarch64" />
-        <!-- The Apps screen: every app with a launcher activity, as any home
-             app sees them. The intent form rather than QUERY_ALL_PACKAGES, which
-             is a Play policy exception to justify -->
+        <!-- The Apps screen; the intent form rather than QUERY_ALL_PACKAGES,
+             a Play policy exception to justify -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -53,17 +45,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.MiniLauncher">
 
-        <!-- A home app: HOME is what the home button and the home swipe
-             resolve to once the user picks this launcher as the default (the
-             setup's Home App row). singleTask, so that press reaches
-             the running instance as onNewIntent instead of stacking a second
-             one; the other two are what stock launchers set - not in Recents,
-             and resumed before the app being left has finished pausing so the
-             switch is not seen waiting on it. No stateNotNeeded, unlike a
-             stock launcher: the folder picker's result comes back through the
-             saved state (MainActivity.pickingRomsDirFor), which the system is
-             free to discard once an activity says it needs none. LAUNCHER
-             stays so the app is still openable from any other home app. -->
+        <!-- A home app. singleTask, so the home button reaches the running
+             instance as onNewIntent. resumeWhilePausing, as stock launchers set,
+             so the switch does not wait on the app being left. No
+             stateNotNeeded, unlike a stock launcher: the folder picker's answer
+             relies on the saved state (MainActivity.pickingRomsDirFor). -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

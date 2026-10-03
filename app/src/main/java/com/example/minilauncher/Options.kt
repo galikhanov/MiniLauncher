@@ -7,24 +7,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 
-/*
- * The launcher's own settings - the values behind the global Options screen
- * (MainActivity builds its rows, OptionsMenu.kt renders them). Settings that
- * belong to one console live in Consoles.kt instead.
- *
- * This is Compose state as well as a SharedPreferences entry: reading it
- * inside composition redraws the row, writing it keeps the choice for the
- * next launch.
- */
-
 /**
- * A button the in-game menu can be bound to. [padButton] is what goes into the
- * generated config as `input_ai_service_btn`: RetroArch's Android joypad driver
- * names buttons by Android keycode, which is why Back's id is 4 (doc §5).
- *
- * L2 and R2 are the digital keycodes. A pad that reports its triggers as axes
- * only would need `input_ai_service_axis` instead - a bind this app does not
- * generate, so on such a pad those two entries do nothing.
+ * [padButton] is `input_ai_service_btn`: RetroArch's Android joypad driver names
+ * buttons by Android keycode, which is why Back is 4 (doc §5). L2 and R2 are the
+ * digital keycodes; a pad reporting its triggers as axes alone would need
+ * `input_ai_service_axis`, which is not generated.
  */
 enum class MenuButton(val label: String, val padButton: Int) {
     Back("Back", KeyEvent.KEYCODE_BACK),
@@ -40,8 +27,7 @@ class OptionsStore(context: Context) {
         private const val PREFS = "launcher_options"
         private const val KEY_MENU_BUTTON = "menu_button"
 
-        // Back is the one choice that is not also a RetroPad button, so it is
-        // the one that cannot double as a press inside the game
+        // The one choice that is not also a RetroPad button, so it never doubles as a press in the game
         val DEFAULT_MENU_BUTTON = MenuButton.Back
     }
 
@@ -49,7 +35,6 @@ class OptionsStore(context: Context) {
 
     private var storedMenuButton by mutableStateOf(loadMenuButton())
 
-    /** Opens the overlay during a game; bound in the generated config (doc §5). */
     var menuButton: MenuButton
         get() = storedMenuButton
         set(value) {
@@ -57,8 +42,6 @@ class OptionsStore(context: Context) {
             prefs.edit { putString(KEY_MENU_BUTTON, value.name) }
         }
 
-    // A name no longer in the enum falls back instead of throwing, so a
-    // renamed entry costs the user their choice and nothing more
     private fun loadMenuButton(): MenuButton {
         val stored = prefs.getString(KEY_MENU_BUTTON, null)
         return MenuButton.entries.find { it.name == stored } ?: DEFAULT_MENU_BUTTON

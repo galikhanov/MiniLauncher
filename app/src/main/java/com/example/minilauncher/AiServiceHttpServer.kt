@@ -9,12 +9,9 @@ import java.net.Socket
 import kotlin.concurrent.thread
 
 /*
- * The overlay's trigger (doc/retroarch-overlay-launcher.md §5): RetroArch's
- * AI Service hotkey POSTs the current frame, as JSON with a base64 image, to
- * ai_service_url with its own query params appended. The POST is the whole
- * signal - the body is read to its end and dropped - and the reply is "{}",
- * which RetroArch logs as an invalid response and draws nothing for. It does
- * not pause the game; the overlay taking window focus does (doc §6.3).
+ * RetroArch's AI Service hotkey POSTs the current frame to ai_service_url (doc
+ * §5). The POST is the whole signal; the body is dropped and the answer is
+ * "{}", which RetroArch logs as invalid and draws nothing for.
  */
 class AiServiceHttpServer(
     private val port: Int,
@@ -76,7 +73,7 @@ class AiServiceHttpServer(
         Log.d(TAG, "$requestLine (body $consumed bytes)")
 
         val post = requestLine.startsWith("POST ")
-        // Respond before triggering any UI work so RetroArch's HTTP task never waits on us
+        // Answered before the overlay opens, so RetroArch's HTTP task never waits on it
         respond(client, if (post) "200 OK" else "405 Method Not Allowed", if (post) "{}" else "")
         if (post) onAiServicePost()
     }

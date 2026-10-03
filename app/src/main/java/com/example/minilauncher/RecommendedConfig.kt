@@ -4,38 +4,21 @@ import android.content.pm.PackageManager
 import java.io.File
 
 /*
- * The recommended RetroArch setup, written by the Setup screen's Configuration
- * step once the user has confirmed it (MainActivity.kt): keys for the
- * launcher's config, and for each added console's core its options and a
- * shader preset - each a file in the folder RetroArch keeps that core's own
- * under (doc §8.1), so RetroArch loads them exactly as it would its own. The
- * per-core config override RetroArch would also read from that folder is
- * deliberately not among them (doc §8.2).
- *
- * A reset, not a merge: each file is replaced whole, so whatever RetroArch had
- * saved into it - the user's own settings included - is gone, which is what
- * the confirmation warns of. Written on that press and RetroArch's from then
- * on, unlike the launcher's essential keys, which RetroArchLaunch re-asserts on
- * every launch; a value the user then changes in RetroArch's menu and saves
- * stays changed until the step is taken again.
- *
- * The tables are keyed by Core.file, the id a console stores, and hold entries
- * for a system's default core only (the first of its ConsoleType's cores);
- * another core the user picks is theirs to configure.
+ * The setup's Configuration step: keys for the launcher's config, and for each
+ * added console's core its options and a shader preset, in the folder RetroArch
+ * keeps that core's own under (doc §8.1). A reset, not a merge: each file is
+ * replaced whole. Written once on that press and RetroArch's from then on,
+ * unlike the essential keys RetroArchLaunch re-asserts on every launch (doc
+ * §8.2). The tables hold a system's default core only.
  */
 object RecommendedConfig {
 
-    /**
-     * Keys set in the launcher's config (RetroArchLaunch.CONFIG_PATH). None of
-     * the launcher's essential keys belong here - the next launch would
-     * overwrite them anyway.
-     */
+    // None of the essential keys belong here: the next launch would overwrite them
     val CONFIG: Map<String, String> = mapOf(
         "video_scale_integer" to "true",
         "menu_swap_ok_cancel_buttons" to "false",
-        // RetroArch's main menu is reached from the overlay's Settings row
-        // alone, so the tabs that browse content are hidden; netplay's is an
-        // enum, 0 hidden
+        // RetroArch's menu is reached only from the overlay's Settings row, so
+        // the tabs that browse content are hidden; netplay's is an enum, 0 hidden
         "content_show_explore" to "false",
         "content_show_favorites" to "false",
         "content_show_images" to "false",
@@ -43,7 +26,7 @@ object RecommendedConfig {
         "content_show_netplay" to "0",
     )
 
-    /** A core's options, `<config>/<core name>/<core name>.opt`. */
+    /** `<config>/<core name>/<core name>.opt`, by Core.file. */
     val CORE_OPTIONS: Map<String, Map<String, String>> = mapOf(
         "mgba" to mapOf(
             "mgba_color_correction" to "Auto",
@@ -57,16 +40,12 @@ object RecommendedConfig {
     )
 
     /**
-     * A core's shader preset, as a path under RetroArch's own `shaders_glsl`
-     * folder - the one Online Updater > Update GLSL Shaders fills, which the
-     * Shaders step points the user at. Written as `<core name>.glslp`, a
-     * `#reference` to that preset (doc §8.1).
+     * `<core name>.glslp`, a `#reference` to a preset under RetroArch's own
+     * `shaders_glsl` folder - the one Online Updater > Update GLSL Shaders fills.
      */
     val CORE_SHADERS: Map<String, String> = buildMap {
-        // Home consoles and arcade boards of the CRT era, up to the 32/64-bit
-        // generation - the systems a CRT look is for. Genesis Plus GX also
-        // runs the Game Gear, which gets the CRT preset with the rest of its
-        // core: a preset is per core, and the Genesis is the core's main use.
+        // The CRT era. A preset is per core, so the Game Gear gets the CRT look
+        // with the rest of Genesis Plus GX.
         for (core in listOf(
             "stella", "atari800", "prosystem", "virtualjaguar", "opera", "same_cdi",
             "freechaf", "freeintv", "o2em", "mamemess", "bluemsx", "uzem",
@@ -82,42 +61,32 @@ object RecommendedConfig {
         )) put(core, "handheld/lcd3x.glslp")
     }
 
-    /** One file the step writes, and how. */
     private class Write(val file: File, val run: () -> Unit)
 
-    /** The files [apply] would write for [consoles], as paths under LAUNCHER_DIR - what the confirmation lists. */
+    /** What [apply] would write, as paths under LAUNCHER_DIR. */
     fun files(packageManager: PackageManager, consoles: List<Console>): List<String> =
         writes(packageManager, consoles).map { it.file.toRelativeString(File(LAUNCHER_DIR)) }
 
-    /** Writes the tables above for [consoles]; a core with no entry in a table gets no file for it. */
     fun apply(packageManager: PackageManager, consoles: List<Console>) {
         writes(packageManager, consoles).forEach { it.run() }
     }
 
-    // One list behind both, so what the confirmation names is what the press
-    // writes. A core shared by two consoles is written once.
+    // One list behind both, so what the confirmation names is what the press writes
     private fun writes(packageManager: PackageManager, consoles: List<Console>): List<Write> {
-        val writes = mutableListOf<Write>()
-        if (CONFIG.isNotEmpty()) {
-            val config = File(RetroArchLaunch.CONFIG_PATH)
-            writes += Write(config) { writeKeys(config, CONFIG) }
-        }
-        // By core, not by console: every file below is named after the core
-        // alone, so two consoles sharing one - and two builds of RetroArch
-        // sharing it - are one set of files, written once
+        val config = File(RetroArchLaunch.CONFIG_PATH)
+        val writes = mutableListOf(Write(config) { writeKeys(config, CONFIG) })
+        // Every file is named after the core alone, so consoles sharing one,
+        // on one RetroArch build or two, share its files
         for (console in consoles.distinctBy { it.core }) {
-            val core = console.coreEntry ?: continue
+            val core = console.core
             val dir = File(RetroArchLaunch.CONFIG_DIR, core.name)
             CORE_OPTIONS[core.file]?.let { keys ->
                 val file = File(dir, "${core.name}.opt")
                 writes += Write(file) { writeKeys(file, keys) }
             }
             CORE_SHADERS[core.file]?.let { preset ->
-                // The shaders live in RetroArch's private storage, under the
-                // DATADIR it is launched with (doc §4.1) - a path the launcher
-                // can name but not check; no RetroArch, no preset to name.
-                // One preset file per core, so where two builds run the same
-                // core it names the build of the first console using it.
+                // The shaders are in RetroArch's private storage: a path we can
+                // name but not check, and RetroArch follows it from our file
                 val dataDir = RetroArchLaunch.dataDir(packageManager, console.retroarchPkg) ?: return@let
                 val file = File(dir, "${core.name}.glslp")
                 writes += Write(file) {

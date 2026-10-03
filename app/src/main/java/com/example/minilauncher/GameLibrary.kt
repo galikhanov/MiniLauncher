@@ -6,40 +6,18 @@ import android.os.SystemClock
 import java.io.File
 
 /*
- * Every added console's games, as rows of the launcher database
- * (LauncherDatabase.kt), what MetadataScraper.kt found about them, and their
- * plays: the game list, the recently played list and the game screen read
- * from here; the scraper, the launch and the overlay service write to it.
- *
  * A game row is a file in its console's ROM folder, kept in step with the
  * folder by its modification time, which changes whenever a file in it is
- * added, removed or renamed: a folder whose time matches the one stored at
- * its last scan is listed from the database alone. Listing a folder of
- * thousands of files through the storage FUSE daemon takes about a second,
- * where the time is one stat. A rescan adds and removes rows rather than
- * rewriting them, so a game still in the folder keeps its metadata.
- *
- * Box art and the downloaded libretro databases are files in private storage
- * beside the database: `boxart/<typeId>/<rom name>.png`, the ROM's file name
- * without its extension, and `rdb/<system>.rdb`. A rescan that drops a game's
- * row deletes its box art, and removing a console its box-art folder.
+ * added, removed or renamed (verified on the Retroid's exFAT SD card through
+ * FUSE). A folder whose time matches the one stored at its last scan is listed
+ * from the database alone: listing it through the storage FUSE daemon costs
+ * about 0.4 ms per entry, a second for a large folder.
  */
 
-/** One row of a game list: the scraped title where there is one, the file's name otherwise. */
-data class Game(val id: Long, val fileName: String, val title: String)
+data class Game(val typeId: String, val fileName: String, val title: String)
 
-/** A row of the recently played list, which spans the consoles. */
-data class PlayedGame(val typeId: String, val game: Game)
-
-/** How many times a game has been launched, and how long it has been played in all. */
 data class PlayStats(val count: Int, val playedMs: Long)
 
-/**
- * One game's entry: libretro's record for it, one field a column. [displayTitle]
- * is the database name without its tags, the disc number apart
- * (LibretroDatabase.kt); [region] the record's own ("USA"), [month] 1 to 12,
- * [players] the number the game takes.
- */
 data class GameMetadata(
     val displayTitle: String,
     val region: String?,
@@ -57,117 +35,71 @@ data class GameMetadata(
 class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
 
     companion object {
-        /** The longest the recently played list gets. */
         const val RECENT_LIMIT = 1000
     }
 
+    // Box art is named after the ROM file rather than the game's row id, which
+    // a file removed and added again would change
     private val boxArtDir = File(filesDir, "boxart")
     private val databaseDir = File(filesDir, "rdb")
 
-    /**
-     * The console's games by title, when its folder is as it was at the last
-     * scan; null when it has to be scanned first, which is [games]' job.
-     * Empty for a console with no folder, or one whose folder is not there.
-     */
-    fun cachedGames(console: Console): List<Game>? {
-        val folder = folder(console) ?: return emptyList()
-        if (folder.lastModified() != scannedAt(console.typeId)) return null
-        return list(console.typeId)
-    }
+    /** The console's games by title; null when its folder has to be scanned first, which [games] does. */
+    fun cachedGames(console: Console): List<Game>? =
+        scanned(listOf(console))?.flatMap { list(it.typeId) }
 
-    /** The console's games by title, scanning its folder first if it changed. Blocks. */
+    /** Blocks. */
     fun games(console: Console): List<Game> =
         if (refresh(console)) list(console.typeId) else emptyList()
 
+    /** The games last played, latest first; null when a folder has to be scanned first. */
+    fun cachedRecentGames(consoles: List<Console>): List<Game>? =
+        scanned(consoles)?.let(::recent)
+
+    /** Blocks. */
+    fun recentGames(consoles: List<Console>): List<Game> =
+        recent(consoles.filter(::refresh))
+
     /**
-     * Brings the console's rows in step with its folder, scanning it if it
-     * changed since the last scan. Blocks. False when there is no folder to
-     * read - not set, not there (an SD card taken out), not readable - in
-     * which case the rows are left alone rather than taken for an empty
-     * folder, or every game's metadata would go with them.
+     * Brings the console's rows in step with its folder. Blocks. False when
+     * there is no folder to read (an SD card taken out): the rows are then left
+     * alone rather than taken for an empty folder's, which would drop every
+     * game's metadata.
      */
     @Synchronized
     fun refresh(console: Console): Boolean {
-        val type = console.type ?: return false
         val folder = folder(console) ?: return false
-        // Read before the listing: a file copied in while it runs moves the
-        // time past this one, and the next open scans again
+        // Read before the listing: a file copied in meanwhile moves the time
+        // past this one, and the next open scans again
         val modified = folder.lastModified()
         if (modified == scannedAt(console.typeId)) return true
-        val files = romFiles(folder, type.extensions) ?: return false
+        val files = romFiles(folder, console.type.extensions) ?: return false
         try {
             reconcile(console, files, modified)
         } catch (e: SQLiteConstraintException) {
-            // The console was removed while its folder was being read
-            return false
+            return false // the console was removed during the scan
         }
         return true
     }
 
-    /**
-     * The games last played, most recent first, as [cachedGames] has them: null
-     * when a console with a game among them has to be scanned first, which is
-     * [recentGames]' job; a console with no folder to read lists none of them,
-     * as its own game list lists nothing.
-     */
-    fun cachedRecentGames(consoles: List<Console>): List<PlayedGame>? {
-        val played = recentRows()
-        val listed = HashSet<String>()
-        for (typeId in played.mapTo(HashSet()) { it.typeId }) {
-            val console = consoles.find { it.typeId == typeId }?.takeIf { it.type != null } ?: continue
-            val folder = folder(console) ?: continue
-            if (folder.lastModified() != scannedAt(typeId)) return null
-            listed += typeId
-        }
-        return played.filter { it.typeId in listed }
-    }
-
-    /** The games last played, scanning first every folder among theirs that changed. Blocks. */
-    fun recentGames(consoles: List<Console>): List<PlayedGame> {
-        val typeIds = recentRows().mapTo(HashSet()) { it.typeId }
-        val listed = consoles.filter { it.typeId in typeIds && refresh(it) }.mapTo(HashSet()) { it.typeId }
-        return recentRows().filter { it.typeId in listed }
-    }
-
-    /** When the latest play started; null before the first. */
     fun lastPlayStart(): Long? =
         database.readableDatabase.rawQuery("SELECT MAX(started_at) FROM plays", null).use { cursor ->
             if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
         }
 
-    /**
-     * Records a launch of the game [fileName] of the console [typeId], starting
-     * now, and answers its id; null for a game with no row.
-     *
-     * A play is timed from its launch to the launcher's return - whatever
-     * route RetroArch was left by, the overlay's Quit, its own, a crash or the
-     * home button - less the time the screen was off ([screenOff],
-     * [screenOn]); the overlay and RetroArch's own menu count as play. The play
-     * still open is the one row with no end, which is what lets every step be
-     * one UPDATE and a killed process lose nothing. Any play still open is
-     * ended here first, so none runs past the next launch.
+    /*
+     * A play runs from a launch to the launcher's return, however RetroArch
+     * was left, less the time the screen was off; the overlay and RetroArch's
+     * menu count as play. The open play is the one row with no end, so every
+     * step is one UPDATE and a killed process loses nothing. Not seen: a switch
+     * to another app through Recents counts as play (doc §7.3).
      */
-    fun startPlay(typeId: String, fileName: String): Long? {
-        endPlays()
-        val db = database.writableDatabase
-        val gameId = db.rawQuery(
-            "SELECT id FROM games WHERE console_type_id = ? AND file_name = ?",
-            arrayOf(typeId, fileName),
-        ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null } ?: return null
-        val values = ContentValues().apply {
-            put("game_id", gameId)
-            put("started_at", System.currentTimeMillis())
-        }
-        return try {
-            db.insertOrThrow("plays", null, values)
-        } catch (e: SQLiteConstraintException) {
-            null // the game's row went with a rescan in between
-        }
-    }
 
-    /** Takes back a launch that never started. */
-    fun cancelPlay(playId: Long) {
-        database.writableDatabase.delete("plays", "id = ?", arrayOf(playId.toString()))
+    fun startPlay(typeId: String, fileName: String) {
+        endPlays()
+        database.writableDatabase.execSQL(
+            "INSERT INTO plays (game_id, started_at) SELECT id, ? FROM games WHERE console_type_id = ? AND file_name = ?",
+            arrayOf<Any>(System.currentTimeMillis(), typeId, fileName),
+        )
     }
 
     fun screenOff() {
@@ -188,16 +120,13 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
     }
 
     /**
-     * Ends the play still open, now - or when the screen went off, if it is
-     * still marked off: the device went down with it off and nothing after
-     * that was play. A play started before this boot that the screen does not
-     * date was cut off by a power loss at an unknown moment, and ends where it
-     * began: counted, with no time.
+     * Ends the open play now, or when the screen went off if it is still off:
+     * the device went down with it. One started before this boot with no such
+     * mark was cut off at an unknown moment, and ends where it began.
      */
     fun endPlays() {
         val now = System.currentTimeMillis()
         val bootedAt = now - SystemClock.elapsedRealtime()
-        // Every right-hand side reads the row as it was before the update
         database.writableDatabase.execSQL(
             """
             UPDATE plays SET
@@ -217,8 +146,7 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         )
     }
 
-    // A play still open counts with no time; MAX keeps a wall clock set back
-    // mid-play from taking time off the others
+    // MAX keeps a wall clock set back mid-play from taking time off the others
     fun playStats(typeId: String, fileName: String): PlayStats =
         database.readableDatabase.rawQuery(
             """
@@ -231,7 +159,6 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
             if (cursor.moveToFirst()) PlayStats(cursor.getInt(0), cursor.getLong(1)) else PlayStats(0, 0)
         }
 
-    /** What the scraper found for the game [fileName] of the console [typeId]; null for a game it has not found. */
     fun metadata(typeId: String, fileName: String): GameMetadata? =
         database.readableDatabase.rawQuery(
             """
@@ -259,7 +186,6 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
             )
         }
 
-    /** The console's games the scraper has not found yet, as ids and file names. */
     fun unscraped(typeId: String): List<Pair<Long, String>> =
         database.readableDatabase.rawQuery(
             """
@@ -281,7 +207,6 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         typeId,
     )
 
-    /** Stores what was found for the game [gameId]. Nothing is stored for a game a rescan has just removed. */
     fun putMetadata(gameId: Long, metadata: GameMetadata) {
         val values = ContentValues().apply {
             put("game_id", gameId)
@@ -300,23 +225,23 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         try {
             database.writableDatabase.insertOrThrow("game_metadata", null, values)
         } catch (e: SQLiteConstraintException) {
-            // Its game row is gone - or it already has an entry, which a
-            // single scraper job never writes twice
+            // A rescan removed the game meanwhile
         }
     }
 
-    /** Removes every entry, box art and database, so the next download starts from nothing. */
     fun clearMetadata() {
         database.writableDatabase.delete("game_metadata", null, null)
         boxArtDir.deleteRecursively()
         databaseDir.deleteRecursively()
     }
 
-    /** Where the box art of the game [fileName] of the console [typeId] is, whether or not the file exists yet. */
     fun boxArt(typeId: String, fileName: String): File =
         File(boxArtDir, "$typeId/${fileName.substringBeforeLast('.')}.png")
 
-    /** The local copy of libretro's database for [system], downloaded or not. */
+    fun removeBoxArt(typeId: String) {
+        File(boxArtDir, typeId).deleteRecursively()
+    }
+
     fun database(system: String): File = File(databaseDir, "$system.rdb")
 
     private fun folder(console: Console): File? =
@@ -328,28 +253,37 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
             arrayOf(typeId),
         ).use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null }
 
-    // Sorted by what the rows show rather than by file name, so the list's
-    // order and its titles never disagree on screen. A game with no entry sorts
-    // by its file name, extension included: that moves it only among names
-    // alike up to the dot, and SQLite has no plain way to strip an extension.
+    // The consoles whose folder can be read; null when one of them changed since its last scan
+    private fun scanned(consoles: List<Console>): List<Console>? {
+        val readable = ArrayList<Console>()
+        for (console in consoles) {
+            val folder = folder(console) ?: continue
+            if (folder.lastModified() != scannedAt(console.typeId)) return null
+            readable += console
+        }
+        return readable
+    }
+
+    // Sorted by what the rows show. A game with no entry sorts by its file
+    // name with the extension, which SQLite has no plain way to strip.
     private fun list(typeId: String): List<Game> =
         database.readableDatabase.rawQuery(
             """
-            SELECT g.id, g.file_name, m.display_title
+            SELECT g.file_name, m.display_title
             FROM games g LEFT JOIN game_metadata m ON m.game_id = g.id
             WHERE g.console_type_id = ?
             ORDER BY COALESCE(m.display_title, g.file_name) COLLATE NOCASE
             """,
             arrayOf(typeId),
         ).use { cursor ->
-            buildList { while (cursor.moveToNext()) add(game(cursor.getLong(0), cursor.getString(1), cursor.getString(2))) }
+            buildList { while (cursor.moveToNext()) add(game(typeId, cursor.getString(0), cursor.getString(1))) }
         }
 
-    // Every console's, before the caller drops those it does not list
-    private fun recentRows(): List<PlayedGame> =
-        database.readableDatabase.rawQuery(
+    private fun recent(consoles: List<Console>): List<Game> {
+        val listed = consoles.mapTo(HashSet()) { it.typeId }
+        return database.readableDatabase.rawQuery(
             """
-            SELECT g.console_type_id, g.id, g.file_name, m.display_title
+            SELECT g.console_type_id, g.file_name, m.display_title
             FROM plays p
                 JOIN games g ON g.id = p.game_id
                 LEFT JOIN game_metadata m ON m.game_id = g.id
@@ -361,14 +295,17 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    add(PlayedGame(cursor.getString(0), game(cursor.getLong(1), cursor.getString(2), cursor.getString(3))))
+                    if (cursor.getString(0) in listed) add(game(cursor.getString(0), cursor.getString(1), cursor.getString(2)))
                 }
             }
         }
+    }
 
-    private fun game(id: Long, fileName: String, displayTitle: String?) =
-        Game(id, fileName, displayTitle ?: fileName.substringBeforeLast('.'))
+    private fun game(typeId: String, fileName: String, displayTitle: String?) =
+        Game(typeId, fileName, displayTitle ?: fileName.substringBeforeLast('.'))
 
+    // Adds and removes rows rather than rewriting them, so a game still in the
+    // folder keeps its metadata and plays
     private fun reconcile(console: Console, files: List<File>, modified: Long) {
         val db = database.writableDatabase
         val gone = HashMap<String, Long>()
@@ -388,8 +325,8 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
                 insert.executeInsert()
             }
             for (id in gone.values) db.delete("games", "id = ?", arrayOf(id.toString()))
-            // Matched on the folder too: one picked while this scan ran has
-            // had its time cleared, and must keep it cleared to be scanned
+            // Matched on the folder too: one picked during this scan has had
+            // its time cleared, and must keep it cleared to be scanned
             db.update(
                 "consoles",
                 ContentValues().apply { put("roms_dir_modified", modified) },
@@ -400,18 +337,12 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         } finally {
             db.endTransaction()
         }
-        // After the commit, so a scan that failed leaves the pictures of the
-        // rows it kept. Box art is named without the extension, so a file
-        // still in the folder under another extension keeps what it shares.
+        // Box art is named without the extension, so a file still in the
+        // folder under another extension keeps what it shares
         val kept = files.mapTo(HashSet()) { it.nameWithoutExtension }
         for (fileName in gone.keys) {
             if (fileName.substringBeforeLast('.') !in kept) boxArt(console.typeId, fileName).delete()
         }
-    }
-
-    /** Removes the box art of every game of the console [typeId]; its rows go with the console's. */
-    fun removeBoxArt(typeId: String) {
-        File(boxArtDir, typeId).deleteRecursively()
     }
 
     private fun count(sql: String, typeId: String): Int =
@@ -420,12 +351,7 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         }
 }
 
-/**
- * The ROM files in [folder], a multi-file game counted once: a playlist or cue
- * sheet stands in for the files it names (DiscSets.kt). Null for a folder that
- * cannot be read, which finds nothing without All Files Access on stock
- * Android 11+ (doc §8).
- */
+/** Null for a folder that cannot be read: any folder without All Files Access on stock Android 11+ (doc §8). */
 private fun romFiles(folder: File, extensions: Set<String>): List<File>? {
     val files = (folder.listFiles() ?: return null)
         // isFile last: it is a stat per file, where the name checks are free

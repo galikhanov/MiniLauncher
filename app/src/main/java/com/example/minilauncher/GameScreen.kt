@@ -30,38 +30,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/*
- * One game, as the game list's A opens it, in two tabs whose names take the
- * title row. Info: the game's title heading what the metadata store knows -
- * region and year, genre, developer, publisher - with the box art to the
- * right. The title is a row of the content rather than the screen's title,
- * since a game's full name wraps where the title row would fade it. Files:
- * a bulleted list of the full file names the game is made of - one line for
- * a cartridge, the playlist and every disc behind it for a multi-disc game
- * (DiscSets.kt).
- *
- * Each tab's body is a ScrollingBody with a scroll of its own: a long title
- * and a long genre outgrow a small screen between them, and at a large system
- * font scale so do fewer. Its keys are all MainActivity.dispatchKeyEvent's,
- * the same on either tab: left/right and L1/R1 step the tab, up and down
- * scroll it, A starts the game from the beginning, X resumes it where the
- * overlay's Quit left it and B leaves. The box art is read from disk here
- * rather than handed in decoded, so the screen swap does not wait on a file -
- * and its column is laid out from the first frame whenever there is a file to
- * read, so the title does not rewrap when the picture lands.
- */
+enum class GameTab { Info, Files }
 
-enum class GameTab(val label: String) {
-    Info("Info"),
-    Files("Files"),
-}
-
-/**
- * [details] are label/value pairs, in the order shown, a null label being a
- * value shown on its own; a game nothing is known about shows just its title.
- * [files] is read by the Files tab alone. [resumable] is whether the game has
- * a resume state, which is what puts the X hint up.
- */
+/** [details] are label/value pairs in the order shown, a null label for a value on its own. */
 @Composable
 fun GameScreen(
     tab: GameTab,
@@ -72,12 +43,12 @@ fun GameScreen(
     resumable: Boolean,
     scroll: ScrollState,
 ) {
-    // Decoded whichever tab is up, so a return to Info does not decode it again
     val art = boxArt?.let { loadBitmap(it) }
     GameScreen(tab, title, hasArt = boxArt != null, art, details, files, resumable, scroll)
 }
 
-/** [hasArt] reserves the box art column; [art] is what fills it once decoded. */
+// The box art column is laid out from the first frame whenever there is a file,
+// so the title does not rewrap when the picture is decoded
 @Composable
 private fun GameScreen(
     tab: GameTab,
@@ -90,7 +61,7 @@ private fun GameScreen(
     scroll: ScrollState,
 ) {
     MenuScaffold(
-        header = { MenuTabs(GameTab.entries.map { it.label }, selected = tab.ordinal) },
+        header = { MenuTabs(GameTab.entries.map { it.name }, selected = tab.ordinal) },
         footer = {
             HintBars(
                 leading = listOfNotNull(ResumeHint.takeIf { resumable }),
@@ -150,10 +121,7 @@ private fun GameInfo(
     }
 }
 
-/**
- * A game's plays as its Info tab shows them - "12 times, 4 h 20 min" - or
- * null for one never launched.
- */
+/** "12 times, 4 h 20 min"; null for a game never launched. */
 fun playedSummary(count: Int, playedMs: Long): String? {
     if (count == 0) return null
     val minutes = playedMs / 60_000
@@ -166,12 +134,10 @@ fun playedSummary(count: Int, playedMs: Long): String? {
     return "${if (count == 1) "Once" else "$count times"}, $time"
 }
 
-// The box art's share of the body width, up to MenuDimens.BoxArtMaxWidth. Of
-// the whole width, although the art comes second in the row: a Row measures
-// its weighted children last, so the details column takes what the art leaves
+// Of the whole body width, though the art comes second: a Row measures its
+// weighted children last, so the details take what the art leaves
 private const val BoxArtWidth = 0.4f
 
-// Null until decoded, and null for good if the file is missing or not an image
 @Composable
 private fun loadBitmap(file: File): ImageBitmap? {
     val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = file) {
@@ -236,8 +202,6 @@ private fun GameFilesPreview() {
     )
 }
 
-// A portrait cover in two flat colours, standing in for a box the preview has
-// no file to read
 private fun placeholderBoxArt(): ImageBitmap {
     val image = ImageBitmap(300, 420)
     val canvas = Canvas(image)

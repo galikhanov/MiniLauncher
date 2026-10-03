@@ -15,18 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 
-/*
- * The in-game overlay as it is drawn: the game's title over two columns - the
- * menu rows on the left, and on the right the slot panel (SlotPicker.kt)
- * while Save or Load is the highlighted row - and the B/A hints at the
- * footer's right end. A body too narrow for two columns (a phone held
- * upright) stacks them instead, the panel under the rows. A picture of
- * OverlayService's state - the service owns the entries, decides when
- * the panel is up and which slot it shows, and takes the keys; the scrim
- * over the game is on its window's root view, not painted here.
- */
-
-/** What the slot panel shows for the selected slot, see [SlotPicker]. */
 class SlotPanel(
     val taken: Boolean,
     val image: ImageBitmap?,
@@ -34,6 +22,7 @@ class SlotPanel(
     val selected: Int,
 )
 
+/** The in-game menu, with the slot panel beside it, or under it on a narrow screen. */
 @Composable
 fun OverlayScreen(
     title: String,
@@ -45,9 +34,6 @@ fun OverlayScreen(
         title = title,
         footer = { HintBars(leading = emptyList(), trailing = listOf("B" to "BACK", "A" to "OKAY")) },
     ) {
-        // The panel's column is there whether or not the panel is: the rows
-        // would otherwise reflow into its space and back with every step of
-        // the highlight between Continue and Save
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             if (maxWidth >= MenuDimens.OverlayColumnsMinWidth) {
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -56,6 +42,8 @@ fun OverlayScreen(
                         modifier = Modifier.weight(1f - SlotPickerWidth),
                         selection = selection,
                     )
+                    // Laid out with or without the panel, so the rows do not
+                    // reflow as the highlight moves on and off Save and Load
                     Box(
                         modifier = Modifier
                             .weight(SlotPickerWidth)
@@ -67,8 +55,6 @@ fun OverlayScreen(
                     }
                 }
             } else {
-                // Each block is as tall as its content: the rows take theirs,
-                // the panel what is left up to its cap, not a forced half
                 Column(modifier = Modifier.fillMaxSize()) {
                     MenuList(entries, selection = selection)
                     Box(
@@ -98,11 +84,11 @@ private fun SlotPanelPicker(slots: SlotPanel) {
 }
 
 private val previewEntries = listOf(
-    MenuEntry("Continue") {},
-    MenuEntry("Save") {},
-    MenuEntry("Load") {},
-    MenuEntry("Settings") {},
-    MenuEntry("Quit") {},
+    MenuEntry("Continue"),
+    MenuEntry("Save"),
+    MenuEntry("Load"),
+    MenuEntry("Settings"),
+    MenuEntry("Quit"),
 )
 
 // The scrim is the window root's, so the previews paint it themselves

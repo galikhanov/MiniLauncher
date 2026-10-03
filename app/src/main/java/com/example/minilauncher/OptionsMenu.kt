@@ -12,11 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -37,69 +33,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-/*
- * The secondary screens' table: the same chrome and pill rows as the launcher
- * menus, but under a centred title, the rows set in from the sides as a
- * label/value table centred down the screen, and the bottom line explaining
- * the highlighted option instead of listing button hints. It serves every
- * settings screen (MainActivity.kt) - Options, a console's own settings, the
- * console catalogue, the setup, Metadata, and the list of choices a value is
- * picked from. Where the rows' names say enough (the catalogue, a choice
- * list) they pass no description and that bottom line stays empty, and the
- * value column can be a mark: a filled circle on a system already added or
- * the choice in force, an empty one on the rest.
- *
- * The body is MenuList.kt's, so a list too long for the screen scrolls the same
- * way a game list does; a short one gathers around the middle of the screen,
- * and the highlight is that same index. A is a row's one key ([keys] below,
- * which the host runs): it opens what the row leads to - a screen, the list a
- * value is chosen from, a system picker - or does what the row names. No key
- * steps a value in place.
- */
-
-/**
- * One row of the options screen. Label and value share a line at the menu font
- * size, so the label has to stay short - anything long belongs in the
- * description. A value need not: see [OptionValue].
- */
-data class OptionEntry(
-    val label: String,
-    /**
-     * Help text shown at the bottom of the screen while this row is highlighted.
-     * Empty on a screen whose rows speak for themselves - the line still holds
-     * its space, so the table above it sits where it does on every other screen.
-     */
-    val description: String = "",
-    /** null for a row that carries no value of its own (an action row). */
-    val value: String? = null,
-    /**
-     * A mark in the value column instead of a value: a filled circle when
-     * true, an empty one when false; null for no mark.
-     */
-    val checked: Boolean? = null,
-    /** What A runs; null for a row that only reports its value. */
-    val onSelect: (() -> Unit)? = null,
-    /** As [MenuEntry.enabled]: dimmed, and stepped over by the D-pad. */
-    val enabled: Boolean = true,
-)
-
-// The gap a value keeps from its label. There is no value column width: the
-// label takes what it needs and the value the rest, ending on the row's right
-// edge, which is what lines the values up down the screen.
-private val OptionLabelValueGutter = 24.dp
-
-// How long a value that does not fit its column holds still at each end of its
-// walk, and how long the walk itself takes. The walk is a fixed duration rather
-// than a fixed speed: how far it has to go is known only once the text is
-// measured, and reading that during composition would cost a frame on a screen
-// that swaps in one (MenuStyle.MenuText).
-private const val ValueScrollHoldMillis = 1000
-private const val ValueScrollMillis = 1500
-
+/** The label/value table every settings screen is, with the highlighted row's description at the foot. */
 @Composable
 fun OptionsScreen(
     title: String,
-    options: List<OptionEntry>,
+    options: List<MenuEntry>,
     selection: Selection = remember { Selection() },
 ) {
     MenuScaffold(
@@ -111,62 +49,45 @@ fun OptionsScreen(
                 color = MenuColors.Content,
                 fontSize = MenuTextSize.Caption,
                 textAlign = TextAlign.Center,
-                // Two lines are always reserved: a one-line description would
-                // otherwise let the centred table jump as the highlight moves
+                // Two lines always, so the centred table does not jump with the highlight
                 minLines = 2,
-                // A screen-wide footer, deliberately not tied to the width of
-                // the table above it - only to the screen's padding
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = MenuDimens.PillInsetH),
             )
         },
     ) {
-        MenuBody(
-            options.size,
-            centred = true,
-            selection = selection,
-        ) { index ->
+        MenuBody(options.size, centred = true, selection = selection) { index ->
             OptionRow(
                 options[index],
                 selected = index == selection.index,
-                onTap = { selection.moveTo(index, options.size) { options[it].enabled } },
+                onTap = { selection.moveTo(index, options.size) },
             )
         }
     }
 }
 
+private val OptionLabelValueGutter = 24.dp
+
 @Composable
-private fun OptionRow(
-    option: OptionEntry,
-    selected: Boolean,
-    onTap: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun OptionRow(option: MenuEntry, selected: Boolean, onTap: () -> Unit) {
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            // On each row, not on the list around them: the list has to be
-            // measured at the same width as every other screen's to share the
-            // cached row height (MenuList.kt)
             .padding(horizontal = MenuDimens.SecondaryInset)
-            .menuRowTap(option.enabled, selected) {
+            .menuRowTap(selected) {
                 onTap()
-                option.keys().onActivate()
+                option.onSelect()
             }
             .menuRowGap(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PillLabel(option.label, selected = selected, enabled = option.enabled)
+        PillLabel(option.label, selected = selected)
         Spacer(modifier = Modifier.width(OptionLabelValueGutter))
         if (option.value != null) {
-            // Weighted, so the value column is the rest of the row: the label
-            // is measured first and takes what it needs, the value gets the
-            // remainder and ends on the row's right edge
             OptionValue(
                 option.value,
                 scrolling = selected,
-                enabled = option.enabled,
                 modifier = Modifier
                     .weight(1f)
                     .padding(MenuDimens.PillInsets),
@@ -178,80 +99,62 @@ private fun OptionRow(
     }
 }
 
-/**
- * The value column's mark ([OptionEntry.checked]): a circle the size of a
- * capital letter, filled or outlined. A Canvas drawing rather than the ● and ○
- * glyphs, which the menu font would hand to a system fallback font of another
- * size.
- */
+// Drawn rather than the ● and ○ glyphs, which the menu font lacks: the system
+// fallback font would draw them at another size
 @Composable
 private fun CheckMark(checked: Boolean, modifier: Modifier = Modifier) {
-    val size = MenuDimens.CheckMarkSize
     Canvas(
         modifier = modifier
-            .size(size)
+            .size(MenuDimens.CheckMarkSize)
             .semantics { toggleableState = ToggleableState(checked) }
     ) {
-        val stroke = this.size.minDimension * CheckMarkStroke
+        val stroke = size.minDimension * 0.14f
         if (checked) {
             drawCircle(MenuColors.Content)
         } else {
-            drawCircle(MenuColors.Content, radius = (this.size.minDimension - stroke) / 2, style = Stroke(stroke))
+            drawCircle(MenuColors.Content, radius = (size.minDimension - stroke) / 2, style = Stroke(stroke))
         }
     }
 }
 
-// The outline's width, as a share of the circle's diameter
-private const val CheckMarkStroke = 0.14f
-
-/** What the host runs for this row (MainActivity.dispatchKeyEvent). */
-fun OptionEntry.keys(): RowKeys = RowKeys(onActivate = { onSelect?.invoke() })
-
-/** How much of a value is hidden past the end of its column, in pixels. */
 private class ValueOverflow {
     var px = 0
 }
 
+private const val ValueScrollHoldMillis = 1000L
+private const val ValueScrollMillis = 1500
+
 /**
- * The value, ending on the column's right edge. One too long for the column is
- * walked to its far end and back for as long as its row is [scrolling], since
- * the head of two libretro core ids can be the same all the way to where the
- * column stops. Both edges fade over whatever is still hidden that way.
+ * A value ending on the column's right edge. One too long for the column is
+ * walked to its far end and back while its row is highlighted, both edges
+ * fading over what is hidden: two core ids can be the same up to where the
+ * column stops (mupen64plus_next_gles2, _gles3).
  */
 @Composable
-private fun OptionValue(text: String, scrolling: Boolean, enabled: Boolean, modifier: Modifier = Modifier) {
-    // Plain field rather than snapshot state: it is written from a measure
-    // block, where a snapshot write would invalidate the layout that produced
-    // it. Both readers run after that measure - the effect below once its wait
-    // is up, the mask at draw time.
+private fun OptionValue(text: String, scrolling: Boolean, modifier: Modifier = Modifier) {
+    // A plain field: it is written from the measure block, where a snapshot
+    // write would invalidate the layout that produced it
     val overflow = remember(text) { ValueOverflow() }
     val shift = remember { Animatable(0f) }
     LaunchedEffect(text, scrolling) {
         shift.snapTo(0f)
         if (!scrolling) return@LaunchedEffect
-        delay(ValueScrollHoldMillis.toLong())
-        // A value that fits is left without an animation at all, rather than
-        // one that resolves to no movement: the layout block below reads this
-        // animation, so a running one costs a measure pass every frame.
+        delay(ValueScrollHoldMillis)
+        // A running animation costs a measure pass every frame
         if (overflow.px == 0) return@LaunchedEffect
-        // Spelled out rather than an infiniteRepeatable with RepeatMode.Reverse:
-        // that spec's delay sits at the start of every iteration, and a reversed
-        // iteration plays that delay last - so both holds land on the head of
-        // the value and the tail is never held at all.
+        // Not infiniteRepeatable(RepeatMode.Reverse): its delay plays at the
+        // start of each iteration, so the tail would never be held
         while (true) {
             shift.animateTo(1f, tween(ValueScrollMillis, easing = LinearEasing))
-            delay(ValueScrollHoldMillis.toLong())
+            delay(ValueScrollHoldMillis)
             shift.animateTo(0f, tween(ValueScrollMillis, easing = LinearEasing))
-            delay(ValueScrollHoldMillis.toLong())
+            delay(ValueScrollHoldMillis)
         }
     }
     MenuText(
         text,
-        color = if (enabled) MenuColors.Content else MenuColors.ContentDisabled,
+        color = MenuColors.Content,
         modifier = modifier
-            // Offscreen whatever the text measures, unlike MenuText's own fade:
-            // the mask comes and goes with the scroll, and an options screen
-            // holds a handful of values rather than a screenful
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
                 clip = true
@@ -285,8 +188,6 @@ private fun OptionValue(text: String, scrolling: Boolean, enabled: Boolean, modi
                     )
                 }
             }
-            // Measured unbounded so the whole value is there to be walked
-            // through; the column's own width is what the layer above clips to
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(
                     constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
@@ -294,8 +195,6 @@ private fun OptionValue(text: String, scrolling: Boolean, enabled: Boolean, modi
                 val width = constraints.maxWidth
                 overflow.px = (placeable.width - width).coerceAtLeast(0)
                 layout(width, placeable.height) {
-                    // A value that fits ends on the column's right edge; one
-                    // that does not starts flush left, where the walk begins
                     val x =
                         if (overflow.px > 0) -(shift.value * overflow.px).roundToInt()
                         else width - placeable.width
@@ -312,12 +211,12 @@ private fun OptionsScreenPreview() {
     OptionsScreen(
         title = "Options",
         options = listOf(
-            OptionEntry(
+            MenuEntry(
                 label = "Menu Button",
                 description = "Gamepad button that opens the in-game menu.",
                 value = "Back",
             ),
-            OptionEntry(
+            MenuEntry(
                 label = "Consoles",
                 description = "Add consoles to the home screen and change their settings.",
             ),
@@ -325,8 +224,6 @@ private fun OptionsScreenPreview() {
     )
 }
 
-// The console catalogue: no description line, and the systems already on the
-// home screen marked. Long enough to overflow the screen.
 @Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 private fun ConsolesPreview() {
@@ -341,37 +238,32 @@ private fun ConsolesPreview() {
             "GameCube" to false,
             "Game Gear" to false,
             "Intellivision" to false,
-        ).map { (name, added) ->
-            OptionEntry(label = name, checked = added, onSelect = {})
-        },
+        ).map { (name, added) -> MenuEntry(label = name, checked = added) },
     )
 }
 
-// The longest core id an N64 row can show, and a ROM folder deep enough to
-// overrun its column
 @Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF000000)
 @Composable
 private fun ConsoleOptionsPreview() {
     OptionsScreen(
         title = "Nintendo 64",
         options = listOf(
-            OptionEntry(
+            MenuEntry(
                 label = "RetroArch",
                 description = "RetroArch build that games are launched into.",
                 value = "AArch64",
             ),
-            OptionEntry(
+            MenuEntry(
                 label = "Core",
                 description = "Emulator core RetroArch loads for this console.",
                 value = "mupen64plus_next_gles3",
             ),
-            OptionEntry(
+            MenuEntry(
                 label = "ROM Folder",
                 description = "Folder scanned for Nintendo 64 games.",
                 value = "/storage/emulated/0/ROMs/Nintendo 64",
-                onSelect = {},
             ),
-            OptionEntry(
+            MenuEntry(
                 label = "Remove Console",
                 description = "Drops Nintendo 64 from the home screen.",
             ),
