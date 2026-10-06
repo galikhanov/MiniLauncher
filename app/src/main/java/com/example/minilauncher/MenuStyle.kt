@@ -68,6 +68,10 @@ object MenuDimens {
     val SectionGap = 12.dp
     val RowGap = 4.dp
 
+    val ScrollArrow = DpSize(14.dp, 7.dp)
+    val ScrollArrowStroke = 2.dp
+    val ScrollArrowGap = 6.dp
+
     // Fixed, so a list can be cut to whole rows (MenuBody). The label's line
     // box is 1.395 em in this font; the gap above the pill is the headroom.
     val RowHeight: Dp

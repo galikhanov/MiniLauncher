@@ -44,14 +44,17 @@ the map and the rules that the code alone does not show.
 - **Launcher** — [MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt):
   every screen, every key, and the launch. Screens are a `Screen` sealed class swapped in one
   `mutableStateOf`: `Menu` (home, a game list, Recently Played, Apps), `Table` (every
-  settings screen and choice list, drawn by `OptionsScreen`), `Message` (confirmations and
-  setup instructions), `Game` and `Download`. A row screen's `rows` lambda is called by both
-  the draw and the key handler, so the two never disagree about what row 3 is. `open()` sets
-  a screen's `parent`, which B returns to; a `Menu` built from the database has a `refresh`
-  that rebuilds it once stale (a folder changed, a console removed, a new play).
+  settings screen and choice list, drawn by `OptionsScreen`), `Message` (confirmations,
+  setup instructions and the Read Me), `Game` and `Download`. A row screen's `rows` lambda
+  is called by both the draw and the key handler, so the two never disagree about what row 3
+  is. `open()` sets a screen's `parent`, which B returns to; a `Menu` built from the database
+  has a `refresh` that rebuilds it once stale (a folder changed, a console removed, a new
+  play).
 - **RetroArch launch** — [RetroArchLaunch.kt](app/src/main/java/com/example/minilauncher/RetroArchLaunch.kt):
-  the essential config keys re-asserted on every launch, and the intent. The setup's
-  one-time recommended files are [RecommendedConfig.kt](app/src/main/java/com/example/minilauncher/RecommendedConfig.kt) (doc §8.2).
+  the essential config keys re-asserted on every launch, and the intent. The Read Me
+  ([ReadMeScreen.kt](app/src/main/java/com/example/minilauncher/ReadMeScreen.kt)) lists the
+  same keys by hand: change both together. The setup's one-time recommended files are
+  [RecommendedConfig.kt](app/src/main/java/com/example/minilauncher/RecommendedConfig.kt) (doc §8.2).
 - **Overlay** — [OverlayService.kt](app/src/main/java/com/example/minilauncher/OverlayService.kt)
   (window, trigger server, screen-off receiver for play time),
   [AiServiceHttpServer.kt](app/src/main/java/com/example/minilauncher/AiServiceHttpServer.kt) (trigger in),
@@ -62,7 +65,7 @@ the map and the rules that the code alone does not show.
   consoles), [GameLibrary.kt](app/src/main/java/com/example/minilauncher/GameLibrary.kt)
   (games, metadata, plays), [ConsoleTypes.kt](app/src/main/java/com/example/minilauncher/ConsoleTypes.kt)
   (the catalogue, in code), [Options.kt](app/src/main/java/com/example/minilauncher/Options.kt)
-  (the menu button, in SharedPreferences).
+  (the menu button and the Read Me's visibility, in SharedPreferences).
 - **Metadata** — [MetadataScraper.kt](app/src/main/java/com/example/minilauncher/MetadataScraper.kt),
   [LibretroDatabase.kt](app/src/main/java/com/example/minilauncher/LibretroDatabase.kt),
   [DiscSets.kt](app/src/main/java/com/example/minilauncher/DiscSets.kt).

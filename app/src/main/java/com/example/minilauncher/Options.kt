@@ -26,6 +26,7 @@ class OptionsStore(context: Context) {
     companion object {
         private const val PREFS = "launcher_options"
         private const val KEY_MENU_BUTTON = "menu_button"
+        private const val KEY_SHOW_READ_ME = "show_read_me"
 
         // The one choice that is not also a RetroPad button, so it never doubles as a press in the game
         val DEFAULT_MENU_BUTTON = MenuButton.Back
@@ -40,6 +41,15 @@ class OptionsStore(context: Context) {
         set(value) {
             storedMenuButton = value
             prefs.edit { putString(KEY_MENU_BUTTON, value.name) }
+        }
+
+    private var storedShowReadMe by mutableStateOf(prefs.getBoolean(KEY_SHOW_READ_ME, true))
+
+    var showReadMe: Boolean
+        get() = storedShowReadMe
+        set(value) {
+            storedShowReadMe = value
+            prefs.edit { putBoolean(KEY_SHOW_READ_ME, value) }
         }
 
     private fun loadMenuButton(): MenuButton {

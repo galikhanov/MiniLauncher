@@ -84,10 +84,10 @@ private fun GameInfo(
     details: List<Pair<String?, String>>,
     scroll: ScrollState,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().scrollArrows(scroll)) {
         val artWidth = minOf(maxWidth * BoxArtWidth, MenuDimens.BoxArtMaxWidth)
         Row(modifier = Modifier.fillMaxSize()) {
-            ScrollingBody(scroll, modifier = Modifier.weight(1f)) {
+            ScrollingBody(scroll, modifier = Modifier.weight(1f), arrows = false) {
                 for ((label, value) in listOf(null to title) + details) {
                     if (label != null) {
                         MenuText(label, color = MenuColors.ContentDisabled, fontSize = MenuTextSize.Caption)

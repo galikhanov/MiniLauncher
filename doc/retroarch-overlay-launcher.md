@@ -154,9 +154,11 @@ Two things learned on-device that the table depends on:
   RetroArch starts.
 - **The touch overlay resolves.** With `DEFAULT_DIR_OVERLAY` populated from `DATADIR`,
   RetroArch's default `input_overlay` path exists and `config_overlay_enable_default()` is
-  *on* for mobile builds, so `input_overlay_enable = false` in the generated config (§8) is
-  the only thing keeping the on-screen gamepad off a device with real buttons. A user who
-  wants it can turn it on in RetroArch's menu.
+  *on* for mobile builds, so `input_overlay_enable = false` is the only thing keeping the
+  on-screen gamepad off a device with real buttons (not `menu_show_overlays`, which only
+  hides the Quick Menu's overlay submenu and draws nothing either way). It is in the
+  recommended config (§8.2), not the re-asserted keys of §8: nothing in the launcher
+  depends on it, so whether it shows is the user's to decide in RetroArch's menu.
 
 Saves live in `<shared>/MiniLauncher/saves`, not beside the content; a build that anchored
 the tree through `SDCARD` put them in `<shared>/MiniLauncher/RetroArch/saves`. Moving those
@@ -593,7 +595,6 @@ changes it in RetroArch's menu and saves with **Save Current Configuration**:
 | `ai_service_mode` | `0` | image mode; default is 1 (speech), which happens to behave the same for `{}` responses but would turn the next press into "stop audio" if a response ever started audio |
 | `input_ai_service` | `nul` | keyboard bind explicitly unbound |
 | `input_ai_service_btn` | the Menu Button option's keycode, `4` (Back) by default | the button that opens the overlay (§5) |
-| `input_overlay_enable` | `false` | the on-screen touch gamepad, which `config_overlay_enable_default()` turns **on** for any `RARCH_MOBILE` build. With `DATADIR` passed the overlay dir resolves (§4.1), so this key is the only thing keeping it off. Not `menu_show_overlays`, which only hides the Quick Menu's overlay submenu and draws nothing either way |
 | `rgui_config_directory`, `savefile_directory`, `savestate_directory` | `<shared-storage>/MiniLauncher/{config,saves,states}` | the user directories the launcher has a stake in, pinned instead of anchored through `SDCARD` (§4.1, `RETROARCH_DIRS`). |
 | `sort_savestates_enable` | `true` | one subfolder per core: the slot file's path is `<states>/<core name>/<content name>.state<slot>`, and a state made by another core is not offered (§7.1) |
 | `sort_savestates_by_content_enable` | `false` | no further level for the content's folder — pinned so a config saved from RetroArch's menu cannot add one |
@@ -685,6 +686,12 @@ listing the files it replaces, is for: a user who wants their own configuration 
 not take the step. Merging the recommended keys over the saved file was the alternative and
 lost on clarity: "some of your settings" is a harder promise to read than "these files". The
 first-occurrence rule of §8 does not arise, since the written file has one line per key.
+
+Besides the menu's content tabs, the main config's keys are the picture —
+`video_scale_integer` with `video_scale_integer_scaling = 2`, *Smart*: overscale, dropping to
+underscale when that crops too much and to a non-integer scale when the underscale's borders
+are too wide (1.22.2 has Underscale `0`, Overscale `1` and Smart `2`, no automatic mode beyond
+Smart) — and `input_overlay_enable = false` (§4.1).
 
 Per core it writes what RetroArch's own menu would save into `<rgui_config_directory>/<core
 name>/` (§8.1): `<core name>.opt`, the core options, and `<core name>.glslp`, a `#reference`

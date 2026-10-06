@@ -16,6 +16,13 @@ object RecommendedConfig {
     // None of the essential keys belong here: the next launch would overwrite them
     val CONFIG: Map<String, String> = mapOf(
         "video_scale_integer" to "true",
+        // Smart: overscale, dropping to underscale when that crops too much and
+        // to a non-integer scale when the underscale's borders are too wide
+        "video_scale_integer_scaling" to "2",
+        // Defaults to true on mobile, and with DATADIR passed the overlay dir
+        // resolves: this alone keeps the on-screen gamepad off a device with
+        // real buttons (doc §4.1)
+        "input_overlay_enable" to "false",
         "menu_swap_ok_cancel_buttons" to "false",
         // RetroArch's menu is reached only from the overlay's Settings row, so
         // the tabs that browse content are hidden; netplay's is an enum, 0 hidden

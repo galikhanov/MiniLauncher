@@ -34,7 +34,9 @@ object RetroArchLaunch {
     private const val CONFIG_MARKER = "# MiniLauncher"
 
     // The keys re-asserted on every launch (doc §4, §5, §8); everything else in
-    // the file is what the user saved from RetroArch's menu
+    // the file is what the user saved from RetroArch's menu. The Read Me lists
+    // them too (ReadMeScreen.kt): a key added, removed or changed here is
+    // changed there as well.
     private fun requiredConfig(menuButton: MenuButton, resume: Boolean): Map<String, String> = buildMap {
         put("network_cmd_enable", "true")
         put("network_cmd_port", NciClient.PORT.toString())
@@ -66,10 +68,6 @@ object RetroArchLaunch {
         // start on a resume launch alone (doc §7.1)
         put("savestate_auto_save", "true")
         put("savestate_auto_load", resume.toString())
-        // Defaults to true on mobile, and with DATADIR passed the overlay dir
-        // resolves: this alone keeps the on-screen gamepad off a device with
-        // real buttons (doc §4.1)
-        put("input_overlay_enable", "false")
     }
 
     fun writeConfig(menuButton: MenuButton, resume: Boolean) {

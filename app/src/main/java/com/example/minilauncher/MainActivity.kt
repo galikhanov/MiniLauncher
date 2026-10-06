@@ -355,7 +355,10 @@ class MainActivity : AppCompatActivity() {
     private fun homeEntries(): List<MenuEntry> =
         listOf(MenuEntry("Recently Played") { open(recentScreen()) }) +
             consoles.consoles.map { console -> MenuEntry(console.type.name) { open(gameListScreen(console)) } } +
-            MenuEntry("Apps") { open(appsScreen()) }
+            MenuEntry("Apps") { open(appsScreen()) } +
+            listOfNotNull(
+                MenuEntry("Read Me") { open(Screen.Message({ ReadMeScreen(it) })) }.takeIf { options.showReadMe }
+            )
 
     // Built from the database in the frame that opens it, unless a folder among
     // its games changed since its last scan: it then opens empty and fills once
@@ -447,6 +450,19 @@ class MainActivity : AppCompatActivity() {
                     choices = MenuButton.entries.map { it.label },
                     current = { MenuButton.entries.indexOf(options.menuButton) },
                     pick = { options.menuButton = MenuButton.entries[it] },
+                )
+            },
+        ),
+        MenuEntry(
+            label = "Read Me",
+            description = "Shows the setup instructions on the home screen.",
+            value = if (options.showReadMe) "Shown" else "Hidden",
+            onSelect = {
+                openChoice(
+                    title = "Read Me",
+                    choices = listOf("Shown", "Hidden"),
+                    current = { if (options.showReadMe) 0 else 1 },
+                    pick = { options.showReadMe = it == 0 },
                 )
             },
         ),
