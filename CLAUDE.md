@@ -43,7 +43,7 @@ the map and the rules that the code alone does not show.
 
 - **Launcher** — [MainActivity.kt](app/src/main/java/com/example/minilauncher/MainActivity.kt):
   every screen, every key, and the launch. Screens are a `Screen` sealed class swapped in one
-  `mutableStateOf`: `Menu` (home, a game list, Recently Played, Apps), `Table` (every
+  `mutableStateOf`: `Menu` (home, a game list, Recently Played, Games and Apps), `Table` (every
   settings screen and choice list, drawn by `OptionsScreen`), `Message` (confirmations,
   setup instructions and the Read Me), `Game` and `Download`. A row screen's `rows` lambda
   is called by both the draw and the key handler, so the two never disagree about what row 3
@@ -63,7 +63,8 @@ the map and the rules that the code alone does not show.
 - **Data** — [LauncherDatabase.kt](app/src/main/java/com/example/minilauncher/LauncherDatabase.kt)
   (schema), [Consoles.kt](app/src/main/java/com/example/minilauncher/Consoles.kt) (added
   consoles), [GameLibrary.kt](app/src/main/java/com/example/minilauncher/GameLibrary.kt)
-  (games, metadata, plays), [ConsoleTypes.kt](app/src/main/java/com/example/minilauncher/ConsoleTypes.kt)
+  (games, metadata, plays), [Apps.kt](app/src/main/java/com/example/minilauncher/Apps.kt)
+  (Android apps and the Games/Apps category picked for them), [ConsoleTypes.kt](app/src/main/java/com/example/minilauncher/ConsoleTypes.kt)
   (the catalogue, in code), [Options.kt](app/src/main/java/com/example/minilauncher/Options.kt)
   (the menu button and the Read Me's visibility, in SharedPreferences).
 - **Metadata** — [MetadataScraper.kt](app/src/main/java/com/example/minilauncher/MetadataScraper.kt),
@@ -102,6 +103,8 @@ the touch half.
 - Gamepad buttons also arrive through Android's fallback keymap (BUTTON_A → DPAD_CENTER,
   BUTTON_B → BACK), so both codes are handled. The launcher consumes every gamepad and
   D-pad key, so an unused press never becomes another key (BUTTON_X → DEL).
+- START on a Games or Apps row opens that app's menu (category, delete); SELECT is the
+  home and console settings.
 - Up/down and L1/R1 (letter jump on a game list, Apps and the Consoles catalogue) repeat while held; the rest act once.
 - `BackHandler` stays for the gesture back, which never becomes a key event.
 

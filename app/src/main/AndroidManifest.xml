@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Without it the system's uninstall dialog never opens for an app targeting 28+ -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <!-- ROM folders are read with plain File and handed to RetroArch as paths,
          which All Files Access covers and scoped storage does not (doc §8) -->

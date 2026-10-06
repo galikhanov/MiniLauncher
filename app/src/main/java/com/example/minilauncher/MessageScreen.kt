@@ -52,8 +52,24 @@ fun RemoveConsoleScreen(name: String, scroll: ScrollState) {
     )
 }
 
+@Composable
+fun DeleteAppScreen(label: String, scroll: ScrollState) {
+    MessageScreen(
+        title = "Delete App",
+        text = "Delete $label? The app and all its data are removed. Android asks once more.",
+        hints = listOf("B" to "BACK", "A" to "DELETE"),
+        scroll = scroll,
+    )
+}
+
 @ScreenPreviews
 @Composable
 private fun RemoveConsoleScreenPreview() {
     RemoveConsoleScreen(name = "Game Boy Advance", scroll = rememberScrollState())
+}
+
+@ScreenPreviews
+@Composable
+private fun DeleteAppScreenPreview() {
+    DeleteAppScreen(label = "Stardew Valley", scroll = rememberScrollState())
 }

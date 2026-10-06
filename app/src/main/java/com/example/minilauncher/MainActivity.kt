@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private val options by lazy { OptionsStore(this) }
     private val library by lazy { GameLibrary(database, filesDir) }
     private val scraper by lazy { MetadataScraper(library, lifecycleScope) }
+    private val apps by lazy { AppStore(database, packageManager) }
 
     /** One level of the launcher. B leaves to [parent], the screen [open] was called from. */
     private sealed class Screen {
@@ -77,7 +78,7 @@ class MainActivity : AppCompatActivity() {
             val emptyText: () -> String = { "" },
             /** Set on a console's game list: SELECT opens its settings. */
             val consoleId: String? = null,
-            /** A rebuilt list when this one has gone stale, null otherwise. */
+            /** A rebuilt list when this one has gone stale, null to keep this one, which may refill its rows. */
             val refresh: () -> Screen? = { null },
             override val jumpsByLetter: Boolean = consoleId != null,
         ) : Rows(title, rows)
@@ -114,6 +115,8 @@ class MainActivity : AppCompatActivity() {
     private class GameEntry(title: String, val typeId: String, val romPath: String, onSelect: () -> Unit) :
         MenuEntry(title, onSelect = onSelect)
 
+    private class AppEntry(val app: LauncherApp, onSelect: () -> Unit) : MenuEntry(app.label, onSelect = onSelect)
+
     private val home = Screen.Menu(
         title = "MiniLauncher",
         rows = ::homeEntries,
@@ -138,6 +141,10 @@ class MainActivity : AppCompatActivity() {
     private var resumes by mutableIntStateOf(0)
 
     private var system by mutableStateOf(SystemState())
+
+    // The app categories home has a row for; read again only once apps.revision() moves on
+    private var appCategories by mutableStateOf(emptySet<String>())
+    private var appCategoriesRevision = -1
 
     // The picker answers with a folder and nothing else. Saved with the
     // instance state: the launcher can be killed while the picker is up.
@@ -196,6 +203,7 @@ class MainActivity : AppCompatActivity() {
         // Every play ends here, however RetroArch was left
         library.endPlays()
         resumes++
+        readAppCategories()
         screen = upToDate(screen)
     }
 
@@ -260,6 +268,7 @@ class MainActivity : AppCompatActivity() {
                 val row = current.rows().getOrNull(current.selection.index) ?: return
                 if (activate) row.onSelect()
                 if (code == KeyEvent.KEYCODE_BUTTON_X && row is GameEntry) resume(row.typeId, row.romPath)
+                if (code == KeyEvent.KEYCODE_BUTTON_START && row is AppEntry) open(appSettings(row.app))
             }
             is Screen.Game -> when (code) {
                 KeyEvent.KEYCODE_BUTTON_X -> resume(current.typeId, current.romPath)
@@ -355,8 +364,11 @@ class MainActivity : AppCompatActivity() {
     private fun homeEntries(): List<MenuEntry> =
         listOf(MenuEntry("Recently Played") { open(recentScreen()) }) +
             consoles.consoles.map { console -> MenuEntry(console.type.name) { open(gameListScreen(console)) } } +
-            MenuEntry("Apps") { open(appsScreen()) } +
             listOfNotNull(
+                MenuEntry("Games") { open(appList("Games", AppStore.GAME, "No games found")) }
+                    .takeIf { AppStore.GAME in appCategories },
+                MenuEntry("Apps") { open(appList("Apps", AppStore.APP, "No apps found")) }
+                    .takeIf { AppStore.APP in appCategories },
                 MenuEntry("Read Me") { open(Screen.Message({ ReadMeScreen(it) })) }.takeIf { options.showReadMe }
             )
 
@@ -419,14 +431,28 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    // One row per launcher activity rather than per package, as on any home screen
-    private fun appsScreen(): Screen.Menu {
-        val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-            .filter { it.activityInfo.packageName != packageName }
-            .map { it.loadLabel(packageManager).toString() to it.activityInfo }
-            .sortedBy { (label, _) -> label.lowercase() }
-            .map { (label, activity) -> MenuEntry(label) { startApp(activity) } }
-        return Screen.Menu("Apps", rows = { apps }, emptyText = { "No apps found" }, jumpsByLetter = true)
+    // Refilled in place rather than rebuilt, so the highlight stays where it was
+    // when an app is installed, removed or moved to the other list
+    private fun appList(title: String, categoryId: String, emptyText: String): Screen.Menu {
+        fun entries() = apps.launcherApps(packageName)
+            .filter { apps.category(it).id == categoryId }
+            .map { app -> AppEntry(app) { startApp(app.activity) } }
+        var built = apps.revision()
+        val rows = mutableStateOf(entries())
+        return Screen.Menu(
+            title = title,
+            rows = { rows.value },
+            emptyText = { emptyText },
+            jumpsByLetter = true,
+            refresh = {
+                val now = apps.revision()
+                if (now != built) {
+                    built = now
+                    rows.value = entries()
+                }
+                null
+            },
+        )
     }
 
     private fun startApp(activity: ActivityInfo) {
@@ -437,6 +463,46 @@ class MainActivity : AppCompatActivity() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
             }
         )
+    }
+
+    private fun readAppCategories() {
+        val now = apps.revision()
+        if (now == appCategoriesRevision) return
+        appCategoriesRevision = now
+        appCategories = apps.categoriesInUse(packageName)
+    }
+
+    private fun appSettings(app: LauncherApp): Screen.Table = Screen.Table(app.label) {
+        listOfNotNull(
+            MenuEntry(
+                label = "Category",
+                description = "Lists ${app.label} under Games or Apps.",
+                value = apps.category(app).name,
+                onSelect = {
+                    openChoice(
+                        title = "Category",
+                        choices = apps.categories.map { it.name },
+                        current = { apps.categories.indexOf(apps.category(app)) },
+                        pick = {
+                            apps.pick(app, apps.categories[it])
+                            readAppCategories()
+                        },
+                    )
+                },
+            ),
+            MenuEntry(
+                label = "Delete",
+                description = "Uninstalls ${app.label} and removes its data.",
+                onSelect = { open(Screen.Message({ DeleteAppScreen(app.label, it) }, onA = { deleteApp(app) })) },
+            ).takeIf { app.removable },
+        )
+    }
+
+    // Android asks once more in a dialog of its own, which no app can skip.
+    // Back on the list whatever the answer: it drops the app on return if it went.
+    private fun deleteApp(app: LauncherApp) {
+        screen = screen.parent?.parent ?: home
+        startActivity(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.pkg, null)))
     }
 
     private fun optionEntries(): List<MenuEntry> = listOf(

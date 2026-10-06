@@ -9,7 +9,7 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val NAME = "launcher.db"
-        private const val VERSION = 7
+        private const val VERSION = 8
 
         @Volatile
         private var instance: LauncherDatabase? = null
@@ -84,6 +84,7 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
             """
         )
         createPlays(db)
+        createApps(db)
         // Every package must also be in the manifest's <queries>, or it looks
         // not installed on Android 11+. The 32-bit build is not on the Play
         // Store; it comes from retroarch.com.
@@ -111,6 +112,7 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
             return
         }
         if (oldVersion < 7) createPlays(db)
+        if (oldVersion < 8) createApps(db)
     }
 
     // Wall-clock milliseconds: a play can outlast a boot, and the boot-relative
@@ -129,6 +131,37 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
             """
         )
         db.execSQL("CREATE INDEX plays_game ON plays (game_id, started_at)")
+    }
+
+    // An app has a row only once its category is picked by hand; any other
+    // takes the one Android gives it (Apps.kt)
+    private fun createApps(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE app_categories (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL
+            )
+            """
+        )
+        for ((id, name) in listOf("app" to "App", "game" to "Game")) {
+            db.insertOrThrow(
+                "app_categories",
+                null,
+                ContentValues().apply {
+                    put("id", id)
+                    put("name", name)
+                },
+            )
+        }
+        db.execSQL(
+            """
+            CREATE TABLE apps (
+                package TEXT PRIMARY KEY,
+                category TEXT NOT NULL REFERENCES app_categories(id)
+            )
+            """
+        )
     }
 
     private fun recreate(db: SQLiteDatabase) {
