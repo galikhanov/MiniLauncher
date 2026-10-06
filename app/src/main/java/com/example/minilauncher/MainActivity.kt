@@ -152,6 +152,9 @@ class MainActivity : AppCompatActivity() {
 
     private var overlayConnection: ServiceConnection? = null
 
+    // What SELECT last opened; SELECT anywhere beneath it closes it
+    private var openedSettings: Screen? = null
+
     private val romsDirPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::onRomsDirPicked)
 
@@ -255,7 +258,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (repeat) return
         when (code) {
-            KeyEvent.KEYCODE_BUTTON_SELECT -> openSettings()
+            KeyEvent.KEYCODE_BUTTON_SELECT -> toggleSettings()
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> back()
             else -> press(current, code)
         }
@@ -307,12 +310,20 @@ class MainActivity : AppCompatActivity() {
         return fresh
     }
 
-    private fun openSettings() {
+    private fun toggleSettings() {
         val current = screen
-        when {
-            current === home -> open(optionsScreen)
-            current is Screen.Menu && current.consoleId != null -> open(consoleSettings(current.consoleId))
+        val settings = openedSettings
+        if (settings != null && generateSequence(current) { it.parent }.any { it === settings }) {
+            screen = upToDate(settings.parent ?: home)
+            return
         }
+        val next = when {
+            current === home -> optionsScreen
+            current is Screen.Menu && current.consoleId != null -> consoleSettings(current.consoleId)
+            else -> return
+        }
+        open(next)
+        openedSettings = next
     }
 
     @Composable
