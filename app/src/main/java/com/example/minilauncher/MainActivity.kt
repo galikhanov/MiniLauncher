@@ -208,6 +208,9 @@ class MainActivity : AppCompatActivity() {
         system = SystemState.read(this, consoles.builds)
         // Every play ends here, however RetroArch was left
         library.endPlays()
+        // The overlay sits above every activity, the launcher too (doc §6.4). A
+        // broadcast rather than a start command, which would create the service.
+        sendBroadcast(Intent(OverlayService.ACTION_HIDE).setPackage(packageName))
         resumes++
         readAppCategories()
         screen = upToDate(screen)

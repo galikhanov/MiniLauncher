@@ -56,7 +56,7 @@ the map and the rules that the code alone does not show.
   same keys by hand: change both together. The setup's one-time recommended files are
   [RecommendedConfig.kt](app/src/main/java/com/example/minilauncher/RecommendedConfig.kt) (doc §8.2).
 - **Overlay** — [OverlayService.kt](app/src/main/java/com/example/minilauncher/OverlayService.kt)
-  (window, trigger server, screen-off receiver for play time),
+  (window, trigger server, a receiver for play time and for the launcher's hide, doc §6.4),
   [AiServiceHttpServer.kt](app/src/main/java/com/example/minilauncher/AiServiceHttpServer.kt) (trigger in),
   [NciClient.kt](app/src/main/java/com/example/minilauncher/NciClient.kt) (commands out),
   [SaveStates.kt](app/src/main/java/com/example/minilauncher/SaveStates.kt) (slot and resume files).

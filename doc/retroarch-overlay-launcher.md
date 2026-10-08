@@ -385,6 +385,29 @@ Residual watch items (nothing observed so far on the target device): focus chang
 restoring system bars over RetroArch's immersive fullscreen (would resize the surface —
 GL reconfiguration glitch), and audio dropouts on focus loss.
 
+### 6.4 Leaving the game with the overlay up
+
+The overlay is a window of its own, not an activity's, so it stays above whatever activity
+is in front. Pressing Home with the menu open fronts the launcher and sends RetroArch to the
+background, and the overlay stays on top of the launcher, still holding input focus. The window
+manager takes focus away only from windows that belong to an activity, so the overlay
+gets no focus loss to react to (*observed on-device*, Android 14).
+
+The service cannot see Home itself: the key never reaches an app, and
+`ACTION_CLOSE_SYSTEM_DIALOGS` is deprecated for third-party apps from Android 12. The
+launcher sees every return, though: Home arrives as `onNewIntent` (singleTask), and Home
+and Recents alike pass through `onResume`. So `MainActivity.onResume`, where every play
+already ends, sends the app-private broadcast `OverlayService.ACTION_HIDE`, and the
+service's runtime receiver hides the overlay. It uses a broadcast because, with no game
+running, nothing receives it; a start command would create the service, its window and its
+port just to hide them.
+
+RetroArch is left in the background with the game loaded, the same as after Home during
+play. Quitting it then is not possible: a `QUIT` sent while it is unfocused only lands once
+it is fronted again (§7.1), and killing the process loses the game unsaved. The hide also
+needs MiniLauncher to be the home app; under another launcher neither callback runs and the
+overlay stays up.
+
 ---
 
 ## 7. Commanding RetroArch — NCI

@@ -55,6 +55,8 @@ class OverlayService : Service() {
         // Not RetroArch's default (4404), so a stock RetroArch with the AI
         // service enabled never opens our menu
         const val AI_SERVICE_PORT = 53716
+        /** Sent by the launcher on its return, which no window event shows here (doc §6.4). */
+        const val ACTION_HIDE = "com.example.minilauncher.action.HIDE_OVERLAY"
     }
 
     private enum class SlotAction(val command: String) {
@@ -81,9 +83,10 @@ class OverlayService : Service() {
 
     // Screen off and on are delivered only to a receiver registered at run time,
     // and the service runs for the whole game (GameLibrary's play time)
-    private val screenReceiver = object : BroadcastReceiver() {
+    private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
+                ACTION_HIDE -> hide()
                 Intent.ACTION_SCREEN_OFF -> library.screenOff()
                 Intent.ACTION_SCREEN_ON -> library.screenOn()
                 Intent.ACTION_SHUTDOWN -> library.endPlays()
@@ -143,8 +146,9 @@ class OverlayService : Service() {
         }
         ContextCompat.registerReceiver(
             this,
-            screenReceiver,
+            receiver,
             IntentFilter().apply {
+                addAction(ACTION_HIDE)
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_SHUTDOWN)
@@ -155,7 +159,7 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         httpServer.stop()
-        unregisterReceiver(screenReceiver)
+        unregisterReceiver(receiver)
         thumbnailLoader.shutdownNow()
         // A service stopped while the process lives on would otherwise leave the
         // window attached, and the next launch would add a second
