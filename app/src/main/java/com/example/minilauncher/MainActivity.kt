@@ -493,23 +493,16 @@ class MainActivity : AppCompatActivity() {
         appCategories = apps.categoriesInUse(packageName)
     }
 
+    // A move goes back to the list rather than staying here: the app has just left it
     private fun appSettings(app: LauncherApp): Screen.Table = Screen.Table(app.label) {
-        listOf(
-            MenuEntry(
-                label = "Category",
-                value = apps.category(app).name,
-                onSelect = {
-                    openChoice(
-                        title = "Category",
-                        choices = apps.categories.map { it.name },
-                        current = { apps.categories.indexOf(apps.category(app)) },
-                        pick = {
-                            apps.pick(app, apps.categories[it])
-                            readAppCategories()
-                        },
-                    )
-                },
-            ),
+        val current = apps.category(app)
+        apps.categories.filter { it != current }.map { category ->
+            MenuEntry(label = "Move to ${category.name}", onSelect = {
+                apps.pick(app, category)
+                readAppCategories()
+                back()
+            })
+        } + listOf(
             MenuEntry(
                 label = "Delete",
                 enabled = app.removable,
@@ -540,19 +533,6 @@ class MainActivity : AppCompatActivity() {
             },
         ),
         MenuEntry(
-            label = "Read Me",
-            description = "Shows the setup instructions on the home screen.",
-            value = if (options.showReadMe) "Shown" else "Hidden",
-            onSelect = {
-                openChoice(
-                    title = "Read Me",
-                    choices = listOf("Shown", "Hidden"),
-                    current = { if (options.showReadMe) 0 else 1 },
-                    pick = { options.showReadMe = it == 0 },
-                )
-            },
-        ),
-        MenuEntry(
             label = "Consoles",
             description = "Add consoles to the home screen and change their settings.",
             onSelect = { open(Screen.Table("Consoles", jumpsByLetter = true, rows = ::consoleTypeEntries)) },
@@ -575,6 +555,11 @@ class MainActivity : AppCompatActivity() {
                 scraper.refreshStatsAsync(consoles.consoles.toList())
                 open(metadataScreen)
             },
+        ),
+        MenuEntry(
+            label = if (options.showReadMe) "Hide Read Me" else "Show Read Me",
+            description = "The setup instructions on the home screen.",
+            onSelect = { options.showReadMe = !options.showReadMe },
         ),
     )
 
