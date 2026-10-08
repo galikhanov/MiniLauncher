@@ -75,18 +75,19 @@ private fun OptionRow(option: MenuEntry, selected: Boolean, onTap: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = MenuDimens.SecondaryInset)
-            .menuRowTap(selected) {
+            .menuRowTap(selected, option.enabled) {
                 onTap()
                 option.onSelect()
             }
             .menuRowGap(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PillLabel(option.label, selected = selected)
+        PillLabel(option.label, selected = selected, enabled = option.enabled)
         Spacer(modifier = Modifier.width(OptionLabelValueGutter))
         if (option.value != null) {
             OptionValue(
                 option.value,
+                color = if (option.enabled) MenuColors.Content else MenuColors.ContentDisabled,
                 scrolling = selected,
                 modifier = Modifier
                     .weight(1f)
@@ -131,7 +132,7 @@ private const val ValueScrollMillis = 1500
  * column stops (mupen64plus_next_gles2, _gles3).
  */
 @Composable
-private fun OptionValue(text: String, scrolling: Boolean, modifier: Modifier = Modifier) {
+private fun OptionValue(text: String, color: Color, scrolling: Boolean, modifier: Modifier = Modifier) {
     // A plain field: it is written from the measure block, where a snapshot
     // write would invalidate the layout that produced it
     val overflow = remember(text) { ValueOverflow() }
@@ -153,7 +154,7 @@ private fun OptionValue(text: String, scrolling: Boolean, modifier: Modifier = M
     }
     MenuText(
         text,
-        color = MenuColors.Content,
+        color = color,
         modifier = modifier
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen

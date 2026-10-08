@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -144,25 +145,31 @@ fun Modifier.menuRowGap(): Modifier = this.padding(top = MenuDimens.RowGap)
  * (a keyboard's Enter) would activate the focused one.
  */
 @Composable
-fun Modifier.menuRowTap(selected: Boolean, onTap: () -> Unit): Modifier {
+fun Modifier.menuRowTap(selected: Boolean, enabled: Boolean = true, onTap: () -> Unit): Modifier {
     val tap by rememberUpdatedState(onTap)
+    val live by rememberUpdatedState(enabled)
     return this
         .semantics {
             role = Role.Button
             this.selected = selected
+            if (!enabled) disabled()
             onClick {
-                tap()
-                true
+                if (live) tap()
+                live
             }
         }
-        .pointerInput(Unit) { detectTapGestures { tap() } }
+        .pointerInput(Unit) { detectTapGestures { if (live) tap() } }
 }
 
 @Composable
-fun PillLabel(text: String, selected: Boolean, modifier: Modifier = Modifier) {
+fun PillLabel(text: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true) {
     MenuText(
         text,
-        color = if (selected) MenuColors.ContentInverted else MenuColors.Content,
+        color = when {
+            !enabled -> MenuColors.ContentDisabled
+            selected -> MenuColors.ContentInverted
+            else -> MenuColors.Content
+        },
         modifier = modifier.pill(if (selected) MenuColors.PillSelected else MenuColors.PillIdle),
         singleLine = true,
     )

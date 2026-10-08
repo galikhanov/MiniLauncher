@@ -26,13 +26,15 @@ import androidx.compose.ui.platform.LocalDensity
 /**
  * One row. A menu list shows the label alone; an options table also shows
  * [value], or a filled or empty circle for [checked], and [description] under
- * the table while the row is highlighted.
+ * the table while the row is highlighted. A row not [enabled] is grey and the
+ * highlight steps over it.
  */
 open class MenuEntry(
     val label: String,
     val value: String? = null,
     val checked: Boolean? = null,
     val description: String = "",
+    val enabled: Boolean = true,
     val onSelect: () -> Unit = {},
 )
 
@@ -45,21 +47,25 @@ class Selection {
     var firstVisible = 0
     var toTop = false
 
-    fun moveTo(index: Int, count: Int): Boolean {
+    /** Onto [index], or the nearest [enabled] row after it, else before it. */
+    fun moveTo(index: Int, count: Int, enabled: (Int) -> Boolean = { true }): Boolean {
         if (count == 0) return false
-        val target = index.coerceIn(0, count - 1)
+        val wanted = index.coerceIn(0, count - 1)
+        val target = (wanted until count).firstOrNull(enabled) ?: (wanted downTo 0).firstOrNull(enabled) ?: return false
         val moved = target != this.index
         this.index = target
         return moved
     }
 
-    fun step(delta: Int, count: Int) {
-        if (index + delta in 0 until count) index += delta
+    fun step(delta: Int, count: Int, enabled: (Int) -> Boolean = { true }) {
+        var next = index + delta
+        while (next in 0 until count && !enabled(next)) next += delta
+        if (next in 0 until count) index = next
     }
 
     /** Moves as [moveTo] does, and scrolls the row to the top of the viewport. */
-    fun jumpTo(index: Int, count: Int) {
-        toTop = moveTo(index, count)
+    fun jumpTo(index: Int, count: Int, enabled: (Int) -> Boolean = { true }) {
+        toTop = moveTo(index, count, enabled)
     }
 
     /** Opens a screen not shown yet on [index], scrolled to it. */
@@ -101,13 +107,13 @@ fun MenuList(
         Box(
             Modifier
                 .fillMaxWidth()
-                .menuRowTap(index == selection.index) {
+                .menuRowTap(index == selection.index, entries[index].enabled) {
                     selection.moveTo(index, entries.size)
                     entries[index].onSelect()
                 }
                 .menuRowGap(),
         ) {
-            PillLabel(entries[index].label, selected = index == selection.index)
+            PillLabel(entries[index].label, selected = index == selection.index, enabled = entries[index].enabled)
         }
     }
 }

@@ -132,7 +132,10 @@ class MainActivity : AppCompatActivity() {
         get() = currentScreen.value
         set(value) {
             // The rows may have shrunk since the screen was last shown
-            if (value is Screen.Rows) value.selection.moveTo(value.selection.index, value.rows().size)
+            if (value is Screen.Rows) {
+                val rows = value.rows()
+                value.selection.moveTo(value.selection.index, rows.size) { rows[it].enabled }
+            }
             currentScreen.value = value
         }
 
@@ -244,7 +247,8 @@ class MainActivity : AppCompatActivity() {
         // These two repeat while held; every other key acts once per press
         if (walk != 0) {
             if (current is Screen.Rows) {
-                current.selection.step(walk, current.rows().size)
+                val rows = current.rows()
+                current.selection.step(walk, rows.size) { rows[it].enabled }
             } else {
                 // Compose's dispatcher carries the frame clock the animation needs
                 current.scroll?.let { lifecycleScope.launch(AndroidUiDispatcher.Main) { it.stepBody(walk) } }
@@ -253,7 +257,9 @@ class MainActivity : AppCompatActivity() {
         }
         if (jump != 0 && current is Screen.Rows && current.jumpsByLetter) {
             val rows = current.rows()
-            current.selection.jumpTo(letterJump(rows.map { it.label }, current.selection.index, jump), rows.size)
+            current.selection.jumpTo(letterJump(rows.map { it.label }, current.selection.index, jump), rows.size) {
+                rows[it].enabled
+            }
             return
         }
         if (repeat) return
@@ -269,6 +275,7 @@ class MainActivity : AppCompatActivity() {
         when (current) {
             is Screen.Rows -> {
                 val row = current.rows().getOrNull(current.selection.index) ?: return
+                if (!row.enabled) return
                 if (activate) row.onSelect()
                 if (code == KeyEvent.KEYCODE_BUTTON_X && row is GameEntry) resume(row.typeId, row.romPath)
                 if (code == KeyEvent.KEYCODE_BUTTON_START && row is AppEntry) open(appSettings(row.app))
@@ -484,10 +491,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appSettings(app: LauncherApp): Screen.Table = Screen.Table(app.label) {
-        listOfNotNull(
+        listOf(
             MenuEntry(
                 label = "Category",
-                description = "Lists ${app.label} under Games or Apps.",
                 value = apps.category(app).name,
                 onSelect = {
                     openChoice(
@@ -503,9 +509,9 @@ class MainActivity : AppCompatActivity() {
             ),
             MenuEntry(
                 label = "Delete",
-                description = "Uninstalls ${app.label} and removes its data.",
+                enabled = app.removable,
                 onSelect = { open(Screen.Message({ DeleteAppScreen(app.label, it) }, onA = { deleteApp(app) })) },
-            ).takeIf { app.removable },
+            ),
         )
     }
 
