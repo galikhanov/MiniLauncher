@@ -48,6 +48,7 @@ class OverlayService : Service() {
     companion object {
         private const val TAG = "OverlayService"
         const val EXTRA_ROM_PATH = "rom_path"
+        const val EXTRA_TITLE = "title"
         /** Core.name: the folder RetroArch files the game's states under. */
         const val EXTRA_CORE_NAME = "core_name"
         private const val NOTIFICATION_ID = 1
@@ -94,8 +95,9 @@ class OverlayService : Service() {
         }
     }
 
-    private var romPath by mutableStateOf<String?>(null)
+    private var romPath: String? = null
     private var coreName: String? = null
+    private var gameTitle by mutableStateOf<String?>(null)
 
     private val selection = Selection()
     private var selectedSlot by mutableIntStateOf(0)
@@ -179,6 +181,7 @@ class OverlayService : Service() {
         intent?.getStringExtra(EXTRA_ROM_PATH)?.let {
             romPath = it
             coreName = intent.getStringExtra(EXTRA_CORE_NAME)
+            gameTitle = intent.getStringExtra(EXTRA_TITLE) ?: File(it).nameWithoutExtension
             selectedSlot = 0
         }
         // Redelivered rather than sticky: the game outlives the launcher's
@@ -299,7 +302,7 @@ class OverlayService : Service() {
         val composeView = ComposeView(this).apply {
             setContent {
                 OverlayScreen(
-                    title = romPath?.let { File(it).nameWithoutExtension } ?: "MiniLauncher",
+                    title = gameTitle ?: "MiniLauncher",
                     entries = menuEntries,
                     selection = selection,
                     slots = if (highlightedAction == null) null else SlotPanel(

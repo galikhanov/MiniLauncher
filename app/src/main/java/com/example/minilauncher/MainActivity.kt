@@ -942,8 +942,10 @@ class MainActivity : AppCompatActivity() {
         // RetroArch starts once the service is connected: its onCreate has added
         // the overlay window and started the trigger server by then. The binding
         // serves nothing else and is dropped at once.
+        val rom = File(romPath)
         val overlayIntent = Intent(this, OverlayService::class.java)
             .putExtra(OverlayService.EXTRA_ROM_PATH, romPath)
+            .putExtra(OverlayService.EXTRA_TITLE, library.metadata(typeId, rom.name)?.displayTitle ?: rom.nameWithoutExtension)
             .putExtra(OverlayService.EXTRA_CORE_NAME, console.core.name)
         startForegroundService(overlayIntent)
         unbindOverlay()
@@ -952,7 +954,7 @@ class MainActivity : AppCompatActivity() {
                 if (overlayConnection !== this) return
                 unbindOverlay()
                 val error = RetroArchLaunch.start(this@MainActivity, console, romPath)
-                if (error != null) toast(error) else library.startPlay(typeId, File(romPath).name)
+                if (error != null) toast(error) else library.startPlay(typeId, rom.name)
             }
 
             override fun onServiceDisconnected(name: ComponentName) {}
