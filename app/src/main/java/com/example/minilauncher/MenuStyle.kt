@@ -117,8 +117,6 @@ object MenuColors {
     // glyphs on the overlay
     val ContentDisabled = Color(0xFF666666)
 
-    val BatteryBolt = Color(0xFF4D4D4D)
-
     val PillSelected = Color.White
     val PillIdle = Color.Transparent
 
