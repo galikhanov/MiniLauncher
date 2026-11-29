@@ -9,7 +9,7 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val NAME = "launcher.db"
-        private const val VERSION = 8
+        private const val VERSION = 9
 
         @Volatile
         private var instance: LauncherDatabase? = null
@@ -50,7 +50,8 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
                 retroarch_package TEXT NOT NULL REFERENCES retroarch_builds(package),
                 core TEXT NOT NULL,
                 roms_dir TEXT NOT NULL,
-                roms_dir_modified INTEGER
+                roms_dir_modified INTEGER,
+                web_source TEXT
             )
             """
         )
@@ -113,6 +114,7 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
         }
         if (oldVersion < 7) createPlays(db)
         if (oldVersion < 8) createApps(db)
+        if (oldVersion < 9) db.execSQL("ALTER TABLE consoles ADD COLUMN web_source TEXT")
     }
 
     // Wall-clock milliseconds: a play can outlast a boot, and the boot-relative

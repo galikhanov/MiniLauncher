@@ -9,6 +9,8 @@ data class Console(
     val core: Core,
     /** Empty until one is picked: no folder is right by default. */
     val romsDir: String,
+    /** The page its games are downloaded from (WebDownloads.kt); null until one is entered. */
+    val webSource: String? = null,
 ) {
     val typeId: String get() = type.id
 }
@@ -43,6 +45,7 @@ class ConsoleStore(private val database: LauncherDatabase) {
             put("retroarch_package", console.retroarchPkg)
             put("core", console.core.file)
             put("roms_dir", console.romsDir)
+            put("web_source", console.webSource)
         }
         if (existing >= 0) {
             if (consoles[existing].romsDir != console.romsDir) values.putNull("roms_dir_modified")
@@ -80,7 +83,7 @@ class ConsoleStore(private val database: LauncherDatabase) {
     // dropped core falls back to the type's default
     private fun load(): List<Console> =
         database.readableDatabase.rawQuery(
-            "SELECT type_id, retroarch_package, core, roms_dir FROM consoles",
+            "SELECT type_id, retroarch_package, core, roms_dir, web_source FROM consoles",
             null,
         ).use { cursor ->
             buildList {
@@ -92,6 +95,7 @@ class ConsoleStore(private val database: LauncherDatabase) {
                             retroarchPkg = cursor.getString(1),
                             core = type.core(cursor.getString(2)) ?: type.cores.first(),
                             romsDir = cursor.getString(3),
+                            webSource = cursor.getString(4),
                         )
                     )
                 }

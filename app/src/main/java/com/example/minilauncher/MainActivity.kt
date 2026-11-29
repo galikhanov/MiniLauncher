@@ -11,10 +11,15 @@ import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.WindowManager
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
@@ -155,6 +160,10 @@ class MainActivity : AppCompatActivity() {
 
     private var overlayConnection: ServiceConnection? = null
 
+    // In memory only: a download that outlives the launcher's process stays in Download
+    private val webVisits = mutableListOf<WebVisit>()
+    private var sweeping = false
+
     // What SELECT last opened; SELECT anywhere beneath it closes it
     private var openedSettings: Screen? = null
 
@@ -214,6 +223,7 @@ class MainActivity : AppCompatActivity() {
         resumes++
         readAppCategories()
         screen = upToDate(screen)
+        sweepWebDownloads()
     }
 
     // The home button, once this is the default home app: singleTask delivers it here
@@ -433,7 +443,7 @@ class MainActivity : AppCompatActivity() {
             val now = consoles.find(console.typeId)
             when {
                 now == null -> home
-                now.romsDir != console.romsDir -> gameListScreen(now)
+                now.romsDir != console.romsDir || library.stale(now) -> gameListScreen(now)
                 else -> null
             }
         },
@@ -732,6 +742,18 @@ class MainActivity : AppCompatActivity() {
                 onSelect = { pickRomsDir(consoleId) },
             ),
             MenuEntry(
+                label = "Web Source",
+                description = "Page that ${type.name} games are downloaded from.",
+                value = console.webSource ?: "Not set",
+                onSelect = { editWebSource(consoleId) },
+            ),
+            MenuEntry(
+                label = "Open Web Source",
+                description = "Opens it in the browser. Downloads move to the ROM folder on return.",
+                enabled = console.webSource != null && console.romsDir.isNotEmpty(),
+                onSelect = { openWebSource(consoleId) },
+            ),
+            MenuEntry(
                 label = "Remove Console",
                 description = "Drops ${type.name} from the home screen.",
                 onSelect = {
@@ -746,6 +768,72 @@ class MainActivity : AppCompatActivity() {
     private fun update(consoleId: String, change: (Console) -> Console) {
         val console = consoles.find(consoleId) ?: return
         consoles.save(change(console))
+    }
+
+    // The one value typed rather than picked. A dialog, so the text field and
+    // the keyboard live in a window of their own and nothing in the launcher's
+    // composition becomes focusable.
+    private fun editWebSource(consoleId: String) {
+        val field = EditText(this).apply {
+            setText(consoles.find(consoleId)?.webSource.orEmpty())
+            hint = "example.com/roms"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            isSingleLine = true
+        }
+        val save = { update(consoleId) { it.copy(webSource = webSourceUrl(field.text.toString())) } }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Web Source")
+            .setView(field)
+            .setPositiveButton("Save") { _, _ -> save() }
+            .setNegativeButton("Cancel", null)
+            .create()
+        field.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+            save()
+            dialog.dismiss()
+            true
+        }
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        // Once shown: the field's focus arriving moves the cursor back to the start
+        dialog.setOnShowListener { field.setSelection(field.text.length) }
+        dialog.show()
+    }
+
+    private fun openWebSource(consoleId: String) {
+        val url = consoles.find(consoleId)?.webSource ?: return
+        try {
+            startActivity(webSourceIntent(url))
+        } catch (e: ActivityNotFoundException) {
+            toast("No browser installed")
+            return
+        }
+        webVisits += WebVisit(consoleId, nowSeconds())
+    }
+
+    // On every return, so a download still running when its tab was closed is
+    // moved on a later one. One sweep at a time: two would move a file twice.
+    private fun sweepWebDownloads() {
+        val now = nowSeconds()
+        for (visit in webVisits) if (visit.closedAt == null) visit.closedAt = now
+        if (sweeping) return
+        // A visit whose console has gone since has nowhere to move to
+        webVisits.removeAll { consoles.find(it.consoleId) == null }
+        val visits = webVisits.mapNotNull { visit -> consoles.find(visit.consoleId)?.let { visit to it } }
+        if (visits.isEmpty()) return
+        sweeping = true
+        lifecycleScope.launch {
+            val sweeps = withContext(Dispatchers.IO) {
+                visits.map { (visit, console) -> sweepDownloads(this@MainActivity, visit, console) }
+            }
+            sweeping = false
+            visits.zip(sweeps).forEach { (visitAndConsole, sweep) ->
+                val (visit, console) = visitAndConsole
+                if (sweep.downloading == 0) webVisits -= visit
+                sweep.summary(console.type.name)?.let { toast(it) }
+            }
+            if (sweeps.any { it.moved > 0 }) screen = upToDate(screen)
+        }
     }
 
     private fun removeConsole(consoleId: String) {

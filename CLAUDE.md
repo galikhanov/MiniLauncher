@@ -70,6 +70,9 @@ the map and the rules that the code alone does not show.
 - **Metadata** — [MetadataScraper.kt](app/src/main/java/com/example/minilauncher/MetadataScraper.kt),
   [LibretroDatabase.kt](app/src/main/java/com/example/minilauncher/LibretroDatabase.kt),
   [DiscSets.kt](app/src/main/java/com/example/minilauncher/DiscSets.kt).
+- **Web source** — [WebDownloads.kt](app/src/main/java/com/example/minilauncher/WebDownloads.kt):
+  a console's download page, opened in the browser, and the move of what it downloaded into
+  the console's ROM folder (below).
 - **UI kit** — [MenuStyle.kt](app/src/main/java/com/example/minilauncher/MenuStyle.kt)
   (sizes, colours, text, pills; no MaterialTheme and no material dependency),
   [MenuList.kt](app/src/main/java/com/example/minilauncher/MenuList.kt) (`MenuEntry`,
@@ -141,6 +144,30 @@ keeps the rows; version 6 is the oldest migrated from. Foreign keys are switched
   same-named records) deletes the `game_metadata` rows too.
 - **A change to what the folder scan lists** (`romFiles()`, the disc-set members it hides)
   clears every console's `roms_dir_modified`, so each folder is scanned again.
+
+### Web source
+
+A console's Web Source URL opens in the default browser as a Custom Tab, not in a WebView.
+A WebView never saves a file: it hands the app a URL to fetch again, and that second request
+fails on sites that reach the file through a captcha, a form POST, a one-time link or a bot
+check tied to the browser's connection. GeckoView, which does hand over the original
+response, was rejected for its size (tens of MB against an app of about 20). No browser
+lets an app choose its download folder, so the launcher finds the files afterwards.
+
+Checked on the Retroid with Chrome 158:
+- A download gets its `MediaStore.Downloads` row the moment it starts, with `IS_PENDING`
+  set, its final name and a `DATE_ADDED` that never changes; the file is
+  `Download/.pending-…` until it is renamed at the end. All Files Access sees Chrome's rows.
+- Closing the tab does not stop a download.
+- A row follows its file when the file is renamed out of `Download`.
+- Chrome asks "Download file again?" for a URL in its own history, even once the file has
+  been moved, and names the copy `name (1).ext`, `name (2).ext`.
+
+On every resume the launcher takes the rows added while a tab was open (in memory only; a
+killed process leaves its files in `Download`), and moves each finished one that is still
+under `Download/` and has the console's extension or `.zip`. A name the ROM folder already
+has, with or without a trailing ` (N)`, stays in `Download`. A move to another volume is a
+copy under a hidden `.part` name. One toast says what was moved, left or still running.
 
 ### Rejected: ScreenScraper
 

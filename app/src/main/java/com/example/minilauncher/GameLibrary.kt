@@ -47,6 +47,9 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
     fun cachedGames(console: Console): List<Game>? =
         scanned(listOf(console))?.flatMap { list(it.typeId) }
 
+    /** True when the console's folder changed since its last scan. */
+    fun stale(console: Console): Boolean = scanned(listOf(console)) == null
+
     /** Blocks. */
     fun games(console: Console): List<Game> =
         if (refresh(console)) list(console.typeId) else emptyList()
