@@ -742,16 +742,16 @@ class MainActivity : AppCompatActivity() {
                 onSelect = { pickRomsDir(consoleId) },
             ),
             MenuEntry(
+                label = "Open Web Source",
+                description = "Opens the web source in the browser. Downloads move to the ROM folder on return.",
+                enabled = console.webSource != null && console.romsDir.isNotEmpty(),
+                onSelect = { openWebSource(consoleId) },
+            ),
+            MenuEntry(
                 label = "Web Source",
                 description = "Page that ${type.name} games are downloaded from.",
                 value = console.webSource ?: "Not set",
                 onSelect = { editWebSource(consoleId) },
-            ),
-            MenuEntry(
-                label = "Open Web Source",
-                description = "Opens it in the browser. Downloads move to the ROM folder on return.",
-                enabled = console.webSource != null && console.romsDir.isNotEmpty(),
-                onSelect = { openWebSource(consoleId) },
             ),
             MenuEntry(
                 label = "Remove Console",
