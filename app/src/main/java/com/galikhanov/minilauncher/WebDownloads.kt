@@ -15,8 +15,8 @@ import java.io.IOException
  * WebView only hands over a link to fetch again, and a second request fails
  * on sites that reach the file through a captcha, a form or a one-time link.
  * The browser downloads into its own Download folder, which no app can change,
- * so the files are found afterwards in MediaStore.Downloads and moved into
- * the ROM folder. What Chrome does there was checked on the Retroid: see
+ * so the files are found afterwards in MediaStore.Downloads, listed for the
+ * user to pick from, and moved into the ROM folder. What Chrome does there was checked on the Retroid: see
  * AGENTS.md, "Web source".
  */
 
@@ -40,41 +40,36 @@ fun webSourceIntent(url: String): Intent =
 /** One opening of a console's web source, in MediaStore's DATE_ADDED seconds. */
 class WebVisit(val consoleId: String, val openedAt: Long) {
     var closedAt: Long? = null
+
+    /** MediaStore ids of the downloads already put to the user, never listed again. */
+    val reviewed = mutableSetOf<Long>()
 }
 
 fun nowSeconds(): Long = System.currentTimeMillis() / 1000
 
-/** What a sweep did, for the toast; every count may be zero. */
-data class WebSweep(
-    val moved: Int = 0,
-    val alreadyThere: Int = 0,
-    val notRoms: Int = 0,
-    val downloading: Int = 0,
-    val failed: Int = 0,
-) {
-    operator fun plus(other: WebSweep) = WebSweep(
-        moved + other.moved,
-        alreadyThere + other.alreadyThere,
-        notRoms + other.notRoms,
-        downloading + other.downloading,
-        failed + other.failed,
-    )
+/** How a finished download stands against a console's ROM folder. */
+enum class DownloadFit { New, Copy, SameName, WrongType }
 
-    fun summary(consoleName: String): String? = listOfNotNull(
-        moved.takeIf { it > 0 }?.let { "Moved ${files(it)} to $consoleName" },
-        alreadyThere.takeIf { it > 0 }?.let { "${files(it)} already there, left in Download" },
-        notRoms.takeIf { it > 0 }?.let { "${files(it)} not for $consoleName, left in Download" },
-        downloading.takeIf { it > 0 }?.let { "${files(it)} still downloading, moved next time" },
-        failed.takeIf { it > 0 }?.let { "${files(it)} could not be moved" },
-    ).joinToString(" · ").ifEmpty { null }
-
-    private fun files(count: Int) = if (count == 1) "1 file" else "$count files"
-}
-
-/** The console's own extensions, and .zip for every console. */
-fun isRomDownload(fileName: String, extensions: Set<String>): Boolean {
-    val extension = fileName.substringAfterLast('.', "").lowercase()
-    return extension == "zip" || extension in extensions
+/**
+ * Only [New] starts ticked. [Copy] is a browser's " (N)" copy of a name the
+ * folder has, or of one in [downloaded], the same visit's other downloads;
+ * [SameName], moved, replaces the folder's file. A file without
+ * one of the console's extensions is [WrongType]: moved, it would sit in the
+ * folder unlisted. An archive counts only where the console lists it.
+ */
+fun downloadFit(
+    fileName: String,
+    extensions: Set<String>,
+    downloaded: Set<String>,
+    inRomFolder: (String) -> Boolean,
+): DownloadFit {
+    val original = originalName(fileName)
+    return when {
+        fileName.substringAfterLast('.', "").lowercase() !in extensions -> DownloadFit.WrongType
+        inRomFolder(fileName) -> DownloadFit.SameName
+        original != fileName && (original in downloaded || inRomFolder(original)) -> DownloadFit.Copy
+        else -> DownloadFit.New
+    }
 }
 
 // A browser saves a second download of a name already in Download as
@@ -89,32 +84,44 @@ fun originalName(fileName: String): String {
     return base.replace(DUPLICATE_SUFFIX, "") + extension
 }
 
+/** A download still in Download. [fit] is null while the browser is still writing it. */
+class WebDownload(val id: Long, val name: String, val file: File, val fit: DownloadFit?)
+
 /**
- * Moves the downloads made while [visit] was open into [console]'s ROM folder.
- * Blocks: a move onto another volume is a copy. Downloads still running are
- * counted and left for a later sweep of the same visit.
+ * The downloads made while [visit] was open that are still in Download and
+ * not yet [WebVisit.reviewed], by name. Blocks: a MediaStore query and a stat
+ * per file.
  */
-fun sweepDownloads(context: Context, visit: WebVisit, console: Console): WebSweep {
-    val closedAt = visit.closedAt ?: return WebSweep()
+fun webDownloads(context: Context, visit: WebVisit, console: Console): List<WebDownload> {
+    val closedAt = visit.closedAt ?: return emptyList()
     val romsDir = File(console.romsDir)
-    if (!romsDir.isDirectory) return WebSweep()
-    var sweep = WebSweep()
-    for (download in downloads(context.contentResolver, visit.openedAt, closedAt)) {
-        sweep += when {
-            download.pending -> WebSweep(downloading = 1)
-            // A file already moved keeps its row, under its new path
-            !download.relativePath.startsWith("${Environment.DIRECTORY_DOWNLOADS}/") -> WebSweep()
-            !isRomDownload(download.file.name, console.type.extensions) -> WebSweep(notRoms = 1)
-            File(romsDir, download.file.name).exists() || File(romsDir, originalName(download.file.name)).exists() ->
-                WebSweep(alreadyThere = 1)
-            move(download.file, File(romsDir, download.file.name)) -> WebSweep(moved = 1)
-            else -> WebSweep(failed = 1)
+    if (!romsDir.isDirectory) return emptyList()
+    // A file already moved keeps its row, under its new path
+    val inDownload = downloads(context.contentResolver, visit.openedAt, closedAt)
+        .filter { it.relativePath.startsWith("${Environment.DIRECTORY_DOWNLOADS}/") }
+    val names = inDownload.mapTo(HashSet()) { it.name }
+    return inDownload
+        .filter { it.id !in visit.reviewed }
+        .map { download ->
+            val fit = if (download.pending) null
+            else downloadFit(download.name, console.type.extensions, names) { File(romsDir, it).exists() }
+            WebDownload(download.id, download.name, download.file, fit)
         }
-    }
-    return sweep
+        .sortedBy { it.name.lowercase() }
 }
 
-private class Download(val file: File, val relativePath: String, val pending: Boolean)
+/** Moves [files] into [console]'s ROM folder; the number moved. Blocks: a move onto another volume is a copy. */
+fun moveDownloads(files: List<File>, console: Console): Int =
+    files.count { move(it, File(console.romsDir, it.name)) }
+
+fun movedSummary(moved: Int, failed: Int, consoleName: String): String? = listOfNotNull(
+    moved.takeIf { it > 0 }?.let { "Moved ${fileCount(it)} to $consoleName" },
+    failed.takeIf { it > 0 }?.let { "${fileCount(it)} could not be moved" },
+).joinToString(" · ").ifEmpty { null }
+
+fun fileCount(count: Int) = if (count == 1) "1 file" else "$count files"
+
+private class Download(val id: Long, val name: String, val file: File, val relativePath: String, val pending: Boolean)
 
 private fun downloads(resolver: ContentResolver, from: Long, to: Long): List<Download> {
     val args = Bundle().apply {
@@ -127,6 +134,8 @@ private fun downloads(resolver: ContentResolver, from: Long, to: Long): List<Dow
         putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
     }
     val columns = arrayOf(
+        MediaStore.MediaColumns._ID,
+        MediaStore.MediaColumns.DISPLAY_NAME,
         MediaStore.MediaColumns.DATA,
         MediaStore.MediaColumns.RELATIVE_PATH,
         MediaStore.MediaColumns.IS_PENDING,
@@ -135,8 +144,11 @@ private fun downloads(resolver: ContentResolver, from: Long, to: Long): List<Dow
     return resolver.query(uri, columns, args, null)?.use { cursor ->
         buildList {
             while (cursor.moveToNext()) {
-                val path = cursor.getString(0) ?: continue
-                add(Download(File(path), cursor.getString(1).orEmpty(), cursor.getInt(2) != 0))
+                val path = cursor.getString(2) ?: continue
+                val file = File(path)
+                // A running download's file has a temporary name; the row has the final one
+                val name = cursor.getString(1) ?: file.name
+                add(Download(cursor.getLong(0), name, file, cursor.getString(3).orEmpty(), cursor.getInt(4) != 0))
             }
         }
     }.orEmpty()

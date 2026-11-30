@@ -45,7 +45,7 @@ the map and the rules that the code alone does not show.
 
 - **Launcher** — [MainActivity.kt](app/src/main/java/com/galikhanov/minilauncher/MainActivity.kt):
   every screen, every key, and the launch. Screens are a `Screen` sealed class swapped in one
-  `mutableStateOf`: `Menu` (home, a game list, Recently Played, Games and Apps), `Table` (every
+  `mutableStateOf`: `Menu` (home, a game list, Recently Played, Games and Apps, a web source's Downloads), `Table` (every
   settings screen and choice list, drawn by `OptionsScreen`), `Message` (confirmations,
   setup instructions and the Read Me), `Game` and `Download`. A row screen's `rows` lambda
   is called by both the draw and the key handler, so the two never disagree about what row 3
@@ -73,8 +73,8 @@ the map and the rules that the code alone does not show.
   [LibretroDatabase.kt](app/src/main/java/com/galikhanov/minilauncher/LibretroDatabase.kt),
   [DiscSets.kt](app/src/main/java/com/galikhanov/minilauncher/DiscSets.kt).
 - **Web source** — [WebDownloads.kt](app/src/main/java/com/galikhanov/minilauncher/WebDownloads.kt):
-  a console's download page, opened in the browser, and the move of what it downloaded into
-  the console's ROM folder (below).
+  a console's download page, opened in the browser, and what it downloaded, listed for the
+  move into the console's ROM folder (below).
 - **UI kit** — [MenuStyle.kt](app/src/main/java/com/galikhanov/minilauncher/MenuStyle.kt)
   (sizes, colours, text, pills; no MaterialTheme and no material dependency),
   [MenuList.kt](app/src/main/java/com/galikhanov/minilauncher/MenuList.kt) (`MenuEntry`,
@@ -108,8 +108,8 @@ the touch half.
 - Gamepad buttons also arrive through Android's fallback keymap (BUTTON_A → DPAD_CENTER,
   BUTTON_B → BACK), so both codes are handled. The launcher consumes every gamepad and
   D-pad key, so an unused press never becomes another key (BUTTON_X → DEL).
-- START on a Games or Apps row opens that app's menu (category, delete); SELECT is the
-  home and console settings.
+- START on a Games or Apps row opens that app's menu (category, delete), and on the web
+  source's Downloads screen moves the ticked files; SELECT is the home and console settings.
 - Up/down and L1/R1 (letter jump on a game list, Apps and the Consoles catalogue) repeat while held; the rest act once.
 - `BackHandler` stays for the gesture back, which never becomes a key event.
 
@@ -166,10 +166,14 @@ Checked on the Retroid with Chrome 158:
   been moved, and names the copy `name (1).ext`, `name (2).ext`.
 
 On every resume the launcher takes the rows added while a tab was open (in memory only; a
-killed process leaves its files in `Download`), and moves each finished one that is still
-under `Download/` and has the console's extension or `.zip`. A name the ROM folder already
-has, with or without a trailing ` (N)`, stays in `Download`. A move to another volume is a
-copy under a hidden `.part` name. One toast says what was moved, left or still running.
+killed process leaves its files in `Download`) that are still under `Download/`, and lists
+them on a Downloads screen: A ticks, START moves the ticked ones, B leaves them all. Each
+file is listed once; one still running is greyed and listed again on a later return. Only a
+file with one of the console's own extensions (an archive only where the console lists it)
+whose name the ROM folder lacks, with or without a trailing ` (N)`, starts ticked; a
+` (N)` copy of another download from the same visit starts unticked too. A file
+of another type cannot be ticked: moved, it would sit in the folder unlisted. A move to
+another volume is a copy under a hidden `.part` name.
 
 ### Rejected: ScreenScraper
 

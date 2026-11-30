@@ -27,6 +27,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,6 +87,8 @@ class MainActivity : AppCompatActivity() {
             /** A rebuilt list when this one has gone stale, null to keep this one, which may refill its rows. */
             val refresh: () -> Screen? = { null },
             override val jumpsByLetter: Boolean = consoleId != null,
+            /** START anywhere on the list, whichever row is highlighted. */
+            val onStart: (() -> Unit)? = null,
         ) : Rows(title, rows)
 
         class Table(
@@ -163,6 +166,7 @@ class MainActivity : AppCompatActivity() {
     // In memory only: a download that outlives the launcher's process stays in Download
     private val webVisits = mutableListOf<WebVisit>()
     private var sweeping = false
+    private var downloadsReview: Screen? = null
 
     // What SELECT last opened; SELECT anywhere beneath it closes it
     private var openedSettings: Screen? = null
@@ -287,6 +291,10 @@ class MainActivity : AppCompatActivity() {
         val activate = code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER
         when (current) {
             is Screen.Rows -> {
+                if (code == KeyEvent.KEYCODE_BUTTON_START && current is Screen.Menu && current.onStart != null) {
+                    current.onStart.invoke()
+                    return
+                }
                 val row = current.rows().getOrNull(current.selection.index) ?: return
                 if (!row.enabled) return
                 if (activate) row.onSelect()
@@ -743,7 +751,7 @@ class MainActivity : AppCompatActivity() {
             ),
             MenuEntry(
                 label = "Open Web Source",
-                description = "Opens the web source in the browser. Downloads move to the ROM folder on return.",
+                description = "Opens the web source in the browser. Its downloads are listed on return, to move to the ROM folder.",
                 enabled = console.webSource != null && console.romsDir.isNotEmpty(),
                 onSelect = { openWebSource(consoleId) },
             ),
@@ -812,27 +820,68 @@ class MainActivity : AppCompatActivity() {
     }
 
     // On every return, so a download still running when its tab was closed is
-    // moved on a later one. One sweep at a time: two would move a file twice.
+    // listed on a later one. One listing at a time, and none over a review
+    // still open: either would put the same file up twice.
     private fun sweepWebDownloads() {
         val now = nowSeconds()
         for (visit in webVisits) if (visit.closedAt == null) visit.closedAt = now
-        if (sweeping) return
+        if (sweeping || screen === downloadsReview) return
         // A visit whose console has gone since has nowhere to move to
         webVisits.removeAll { consoles.find(it.consoleId) == null }
         val visits = webVisits.mapNotNull { visit -> consoles.find(visit.consoleId)?.let { visit to it } }
         if (visits.isEmpty()) return
         sweeping = true
         lifecycleScope.launch {
-            val sweeps = withContext(Dispatchers.IO) {
-                visits.map { (visit, console) -> sweepDownloads(this@MainActivity, visit, console) }
+            val found = withContext(Dispatchers.IO) {
+                visits.map { (visit, console) -> webDownloads(this@MainActivity, visit, console) }
             }
             sweeping = false
-            visits.zip(sweeps).forEach { (visitAndConsole, sweep) ->
-                val (visit, console) = visitAndConsole
-                if (sweep.downloading == 0) webVisits -= visit
-                sweep.summary(console.type.name)?.let { toast(it) }
+            visits.zip(found).forEach { (visitAndConsole, downloads) ->
+                if (downloads.isEmpty()) webVisits -= visitAndConsole.first
             }
-            if (sweeps.any { it.moved > 0 }) screen = upToDate(screen)
+            val review = visits.zip(found).firstOrNull { (_, downloads) -> downloads.any { it.fit != null } }
+            if (review == null) {
+                val running = found.sumOf { it.size }
+                if (running > 0) toast("${fileCount(running)} still downloading")
+                return@launch
+            }
+            val (visitAndConsole, downloads) = review
+            open(reviewDownloads(visitAndConsole.first, visitAndConsole.second, downloads))
+        }
+    }
+
+    private fun reviewDownloads(visit: WebVisit, console: Console, downloads: List<WebDownload>): Screen {
+        // Put to the user once: what is left unticked stays in Download, out of later lists
+        for (download in downloads) if (download.fit != null) visit.reviewed += download.id
+        val ticked = mutableStateMapOf<Long, Boolean>()
+        for (download in downloads) ticked[download.id] = download.fit == DownloadFit.New
+        // Grey rows are ones that cannot be ticked: still downloading, or not a file the console opens
+        val review = Screen.Menu(
+            title = "Downloads",
+            rows = {
+                downloads.map { download ->
+                    MenuEntry(
+                        download.name,
+                        checked = ticked[download.id] == true,
+                        enabled = download.fit != null && download.fit != DownloadFit.WrongType,
+                    ) { ticked[download.id] = ticked[download.id] != true }
+                }
+            },
+            hints = listOf("B" to "BACK", "A" to "SELECT"),
+            leadingHints = listOf("START" to "MOVE"),
+            onStart = { moveReviewed(console, downloads.filter { ticked[it.id] == true }) },
+        )
+        downloadsReview = review
+        return review
+    }
+
+    private fun moveReviewed(console: Console, picked: List<WebDownload>) {
+        screen = upToDate(screen.parent ?: home)
+        if (picked.isEmpty()) return
+        lifecycleScope.launch {
+            val moved = withContext(Dispatchers.IO) { moveDownloads(picked.map { it.file }, console) }
+            movedSummary(moved, picked.size - moved, console.type.name)?.let { toast(it) }
+            if (moved > 0) screen = upToDate(screen)
         }
     }
 

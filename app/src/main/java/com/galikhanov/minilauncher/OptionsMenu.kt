@@ -103,7 +103,8 @@ private fun OptionRow(option: MenuEntry, selected: Boolean, onTap: () -> Unit) {
 // Drawn rather than the ● and ○ glyphs, which the menu font lacks: the system
 // fallback font would draw them at another size
 @Composable
-private fun CheckMark(checked: Boolean, modifier: Modifier = Modifier) {
+fun CheckMark(checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val color = if (enabled) MenuColors.Content else MenuColors.ContentDisabled
     Canvas(
         modifier = modifier
             .size(MenuDimens.CheckMarkSize)
@@ -111,9 +112,9 @@ private fun CheckMark(checked: Boolean, modifier: Modifier = Modifier) {
     ) {
         val stroke = size.minDimension * 0.14f
         if (checked) {
-            drawCircle(MenuColors.Content)
+            drawCircle(color)
         } else {
-            drawCircle(MenuColors.Content, radius = (size.minDimension - stroke) / 2, style = Stroke(stroke))
+            drawCircle(color, radius = (size.minDimension - stroke) / 2, style = Stroke(stroke))
         }
     }
 }

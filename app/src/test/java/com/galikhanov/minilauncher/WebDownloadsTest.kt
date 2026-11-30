@@ -1,9 +1,7 @@
 package com.galikhanov.minilauncher
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WebDownloadsTest {
@@ -28,11 +26,29 @@ class WebDownloadsTest {
     }
 
     @Test
-    fun zipCountsForEveryConsole() {
-        assertTrue(isRomDownload("Game.ZIP", setOf("chd", "iso")))
-        assertTrue(isRomDownload("Game.gb", setOf("gb", "zip")))
-        assertFalse(isRomDownload("setup.exe", setOf("gb", "zip")))
-        assertFalse(isRomDownload("noextension", setOf("gb")))
+    fun fitFollowsTheConsolesExtensions() {
+        val none = { _: String -> false }
+        assertEquals(DownloadFit.WrongType, downloadFit("Game.zip", setOf("chd", "cue"), emptySet(), none))
+        assertEquals(DownloadFit.New, downloadFit("Game.ZIP", setOf("gb", "zip"), emptySet(), none))
+        assertEquals(DownloadFit.WrongType, downloadFit("setup.exe", setOf("gb", "zip"), emptySet(), none))
+        assertEquals(DownloadFit.WrongType, downloadFit("noextension", setOf("gb"), emptySet(), none))
+    }
+
+    @Test
+    fun fitSeesTheRomFolder() {
+        val folder = setOf("Alleyway (World).zip")
+        val inFolder = { name: String -> name in folder }
+        assertEquals(DownloadFit.SameName, downloadFit("Alleyway (World).zip", setOf("zip"), emptySet(), inFolder))
+        assertEquals(DownloadFit.Copy, downloadFit("Alleyway (World) (1).zip", setOf("zip"), emptySet(), inFolder))
+        assertEquals(DownloadFit.New, downloadFit("Tetris (World).zip", setOf("zip"), emptySet(), inFolder))
+    }
+
+    @Test
+    fun copyOfAnotherDownloadIsACopy() {
+        val none = { _: String -> false }
+        val downloaded = setOf("Tetris (World).zip", "Tetris (World) (1).zip")
+        assertEquals(DownloadFit.New, downloadFit("Tetris (World).zip", setOf("zip"), downloaded, none))
+        assertEquals(DownloadFit.Copy, downloadFit("Tetris (World) (1).zip", setOf("zip"), downloaded, none))
     }
 
     @Test
@@ -44,10 +60,11 @@ class WebDownloadsTest {
 
     @Test
     fun summaryLeavesOutZeroes() {
-        assertNull(WebSweep().summary("Game Boy"))
+        assertNull(movedSummary(0, 0, "Game Boy"))
+        assertEquals("Moved 1 file to Game Boy", movedSummary(1, 0, "Game Boy"))
         assertEquals(
-            "Moved 2 files to Game Boy · 1 file still downloading, moved next time",
-            WebSweep(moved = 2, downloading = 1).summary("Game Boy"),
+            "Moved 2 files to Game Boy · 1 file could not be moved",
+            movedSummary(2, 1, "Game Boy"),
         )
     }
 }

@@ -2,8 +2,10 @@ package com.galikhanov.minilauncher
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -13,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -24,9 +27,9 @@ import androidx.compose.ui.platform.LocalDensity
  */
 
 /**
- * One row. A menu list shows the label alone; an options table also shows
- * [value], or a filled or empty circle for [checked], and [description] under
- * the table while the row is highlighted. A row not [enabled] is grey and the
+ * One row. A menu list shows the label, and a filled or empty circle for
+ * [checked]; an options table also shows [value] in place of the circle, and
+ * [description] under the table while the row is highlighted. A row not [enabled] is grey and the
  * highlight steps over it.
  */
 open class MenuEntry(
@@ -113,7 +116,19 @@ fun MenuList(
                 }
                 .menuRowGap(),
         ) {
-            PillLabel(entries[index].label, selected = index == selection.index, enabled = entries[index].enabled)
+            val entry = entries[index]
+            val checked = entry.checked
+            if (checked == null) {
+                PillLabel(entry.label, selected = index == selection.index, enabled = entry.enabled)
+            } else {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    // The label gives way to the mark, which a long file name would push off the row
+                    Box(modifier = Modifier.weight(1f)) {
+                        PillLabel(entry.label, selected = index == selection.index, enabled = entry.enabled)
+                    }
+                    CheckMark(checked, modifier = Modifier.padding(MenuDimens.PillInsets), enabled = entry.enabled)
+                }
+            }
         }
     }
 }
