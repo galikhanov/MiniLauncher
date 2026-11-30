@@ -764,8 +764,7 @@ way; what is gone is the launcher having an opinion about it.
 The first PoC intercepted the menu button with an `AccessibilityService`
 (`canRequestFilterKeyEvents` + `flagRequestFilterKeyEvents`): `onKeyEvent` returning `true`
 consumes the event system-wide, so the service tracked the foreground package and only
-acted while RetroArch was in front. The code exists in the git stash
-`"Option B PoC: accessibility-service trigger (L2 intercept)"`.
+acted while RetroArch was in front.
 
 Technically sound — stable API since API 18, what Key Mapper and Button Mapper have used
 for years — but rejected because:

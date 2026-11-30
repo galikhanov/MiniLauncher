@@ -1,0 +1,120 @@
+package com.galikhanov.minilauncher
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+
+/**
+ * The save-slot panel, MinUI-style: a frame holding the slot's preview over a
+ * row of dots, one per slot. The box takes the shape the caller gives it, and is
+ * as large as its room and MenuDimens' caps allow in both directions.
+ */
+@Composable
+fun SlotPicker(
+    taken: Boolean,
+    image: ImageBitmap?,
+    aspect: Float,
+    selected: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+) = BoxWithConstraints(modifier) {
+    val inset = MenuDimens.SlotFrameInset
+    // The frame's height beside the picture: insets above, below and between, and the dots
+    val chrome = inset * 3 + MenuDimens.SlotDot
+    val width = minOf(
+        maxWidth,
+        MenuDimens.SlotPanelMaxWidth,
+        (minOf(maxHeight, MenuDimens.SlotPanelMaxHeight) - chrome) * aspect + inset * 2,
+    )
+    Column(
+        modifier = Modifier
+            .width(width)
+            .background(MenuColors.PillSelected, SlotPickerShape)
+            .padding(inset),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(aspect)
+                .clip(SlotPreviewShape)
+                .background(MenuColors.PillSolid),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (image != null) {
+                // Nearest-neighbour: the box shows the core's pixels a few times larger
+                Image(
+                    bitmap = image,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.FillBounds,
+                    filterQuality = FilterQuality.None,
+                )
+            } else {
+                MenuText(if (taken) "Taken Slot" else "Empty Slot", color = MenuColors.Content)
+            }
+        }
+        Row(
+            modifier = Modifier.padding(top = inset),
+            horizontalArrangement = Arrangement.spacedBy(MenuDimens.SlotDotGap),
+        ) {
+            repeat(count) { slot ->
+                Box(
+                    Modifier
+                        .size(MenuDimens.SlotDot)
+                        .alpha(if (slot == selected) 1f else SlotDotIdleAlpha)
+                        .background(MenuColors.ContentInverted, CircleShape)
+                )
+            }
+        }
+    }
+}
+
+/** The panel's share of the overlay body's width. */
+const val SlotPickerWidth = 0.6f
+
+private val SlotPickerShape = RoundedCornerShape(12.dp)
+private val SlotPreviewShape = RoundedCornerShape(6.dp)
+
+/** The box's shape when no slot has a picture. */
+const val SlotPreviewAspect = 4f / 3f
+private const val SlotDotIdleAlpha = 0.25f
+
+@Preview(widthDp = 640, heightDp = 480, showBackground = true, backgroundColor = 0xFF8B9A6D)
+@Composable
+private fun SlotPickerPreview() {
+    Box(modifier = Modifier.fillMaxSize().background(MenuColors.Scrim)) {
+        SlotPicker(
+            taken = false,
+            image = null,
+            aspect = SlotPreviewAspect,
+            selected = 2,
+            count = 8,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(MenuDimens.ScreenPadding),
+        )
+    }
+}

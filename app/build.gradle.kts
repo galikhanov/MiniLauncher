@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.minilauncher"
+    namespace = "com.galikhanov.minilauncher"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.minilauncher"
+        applicationId = "com.galikhanov.minilauncher"
         minSdk = 28
         targetSdk = 37
         versionCode = 1
