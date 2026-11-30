@@ -81,7 +81,7 @@ val CONSOLE_TYPES: List<ConsoleType> = listOf(
             Core("ardens", "Ardens", "Arduboy (Ardens)"),
         ),
         setOf("arduboy", "hex"),
-        listOf("Adruboy Inc - Arduboy")),
+        listOf("Arduboy Inc - Arduboy")),
     ConsoleType("atari2600", "Atari 2600",
         listOf(
             Core("stella", "Stella", "Atari - 2600 (Stella)"),
