@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -23,7 +24,7 @@ import java.util.zip.ZipFile
 /*
  * Metadata and box art from libretro's own data, which takes no account or
  * key: libretro-database's .rdb for the console's system, and the box art from
- * the thumbnail server - what RetroArch's own scanner and thumbnail downloader
+ * libretro-thumbnails - what RetroArch's own scanner and thumbnail downloader
  * use. A game is matched by CRC32, else by file name, which is how a
  * Redump-named disc image is found: the hash of a cue or chd is never in the
  * database (RetroArch matches discs by serial). An m3u is looked up as its
@@ -34,22 +35,38 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
     companion object {
         private const val DATABASE_URL =
             "https://raw.githubusercontent.com/libretro/libretro-database/master/rdb/"
-        private const val THUMBNAIL_URL = "https://thumbnails.libretro.com/"
+        // The GitHub repos rather than thumbnails.libretro.com, which RetroArch
+        // reads: since November 2026 that server lists nothing and 404s every file.
+        // HEAD, as some repos' branch is master and others' main.
+        private const val THUMBNAIL_URL = "https://raw.githubusercontent.com/libretro-thumbnails/"
+
+        // A repo is named after its system with every space and punctuation mark
+        // as "_"; these are the ones that are not
+        private val THUMBNAIL_REPOS = mapOf("Philips - Videopac+" to "Philips_-_Videopac")
+        private val RepoUnsafe = Regex("""[^A-Za-z0-9_.-]""")
 
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000
 
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+        private const val FIRST_BACKOFF_SECONDS = 60
+        private const val MAX_WAIT_SECONDS = 15 * 60
+
         fun databaseUrl(system: String): String = DATABASE_URL + encode("$system.rdb")
 
+        fun thumbnailRepo(system: String): String =
+            THUMBNAIL_REPOS[system] ?: system.replace(RepoUnsafe, "_")
+
         fun boxArtUrl(system: String, name: String): String =
-            THUMBNAIL_URL + encode(system) + "/Named_Boxarts/" + encode(thumbnailFileName(name))
+            THUMBNAIL_URL + thumbnailRepo(system) + "/HEAD/Named_Boxarts/" + encode(thumbnailFileName(name))
 
         // URLEncoder spells a space "+", which a path needs as %20
         private fun encode(segment: String): String =
             URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
     }
 
-    data class Progress(val done: Int, val total: Int, val console: String?)
+    /** [retryIn] counts down the seconds left of a wait the server asked for. */
+    data class Progress(val done: Int, val total: Int, val console: String?, val retryIn: Int? = null)
 
     data class Stats(
         val games: Int,
@@ -171,7 +188,7 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
         }
     }
 
-    private fun database(system: String): DatabaseIndex {
+    private suspend fun database(system: String): DatabaseIndex {
         val file = library.database(system)
         if (!file.exists()) download(databaseUrl(system), file)
         // Some systems have thumbnails but no database
@@ -185,14 +202,41 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
         }
     }
 
-    /** A 404 - a game with no box art - leaves [target] absent. */
-    private fun download(url: String, target: File) {
+    /**
+     * A 404 - a game with no box art - leaves [target] absent. A 429 waits as
+     * long as the server's Retry-After says, else for a doubling backoff, and
+     * tries again: a large library can run into GitHub's unpublished limit.
+     */
+    private suspend fun download(url: String, target: File) {
+        var backoff = FIRST_BACKOFF_SECONDS
+        while (true) {
+            val throttle = fetch(url, target) ?: return
+            waitOut((throttle.retryAfter ?: backoff).coerceIn(1, MAX_WAIT_SECONDS))
+            backoff = (backoff * 2).coerceAtMost(MAX_WAIT_SECONDS)
+        }
+    }
+
+    private class Throttle(val retryAfter: Int?)
+
+    private suspend fun waitOut(seconds: Int) {
+        for (left in seconds downTo 1) {
+            progress = progress?.copy(retryIn = left)
+            delay(1_000)
+        }
+        progress = progress?.copy(retryIn = null)
+    }
+
+    private fun fetch(url: String, target: File): Throttle? {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
         connection.setRequestProperty("User-Agent", "MiniLauncher")
         try {
-            if (connection.responseCode == HttpURLConnection.HTTP_NOT_FOUND) return
+            if (connection.responseCode == HttpURLConnection.HTTP_NOT_FOUND) return null
+            if (connection.responseCode == HTTP_TOO_MANY_REQUESTS) {
+                // Its HTTP-date form is left to the backoff
+                return Throttle(connection.getHeaderField("Retry-After")?.trim()?.toIntOrNull())
+            }
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                 throw IOException("HTTP ${connection.responseCode} for $url")
             }
@@ -201,6 +245,7 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
             val part = File(target.path + ".part")
             connection.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
             if (!part.renameTo(target)) throw IOException("Cannot move $part to $target")
+            return null
         } finally {
             connection.disconnect()
         }

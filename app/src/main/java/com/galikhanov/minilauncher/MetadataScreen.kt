@@ -58,7 +58,12 @@ fun MetadataDownloadScreen(progress: MetadataScraper.Progress?, error: String?) 
                 }
                 progress != null -> {
                     Line("Downloading ${progress.done}/${progress.total}")
-                    Line(progress.console.orEmpty(), caption = true)
+                    val wait = progress.retryIn
+                    Line(
+                        if (wait == null) progress.console.orEmpty()
+                        else "Too many requests, resuming in ${wait / 60}:${"%02d".format(wait % 60)}",
+                        caption = true,
+                    )
                 }
                 else -> {
                     Line("Downloading")
@@ -127,6 +132,15 @@ fun ResetMetadataScreen(scroll: ScrollState) {
 private fun MetadataDownloadScreenPreview() {
     MetadataDownloadScreen(
         progress = MetadataScraper.Progress(done = 36, total = 145, console = "Game Boy Advance"),
+        error = null,
+    )
+}
+
+@ScreenPreviews
+@Composable
+private fun MetadataDownloadScreenThrottledPreview() {
+    MetadataDownloadScreen(
+        progress = MetadataScraper.Progress(done = 1204, total = 3170, console = "Game Boy Advance", retryIn = 83),
         error = null,
     )
 }

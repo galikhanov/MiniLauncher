@@ -109,13 +109,20 @@ class LibretroDatabaseTest {
     }
 
     @Test
+    fun thumbnailReposReplaceSpaces() {
+        assertEquals("Nintendo_-_Game_Boy", MetadataScraper.thumbnailRepo("Nintendo - Game Boy"))
+        assertEquals("Sega_-_Mega-CD_-_Sega_CD", MetadataScraper.thumbnailRepo("Sega - Mega-CD - Sega CD"))
+        assertEquals("Philips_-_Videopac", MetadataScraper.thumbnailRepo("Philips - Videopac+"))
+    }
+
+    @Test
     fun urlsEncodeSpacesAsPercent20() {
         assertEquals(
             "https://raw.githubusercontent.com/libretro/libretro-database/master/rdb/Nintendo%20-%20Game%20Boy%20Advance.rdb",
             MetadataScraper.databaseUrl("Nintendo - Game Boy Advance")
         )
         assertEquals(
-            "https://thumbnails.libretro.com/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Mario%20_%20Luigi%20-%20Superstar%20Saga%20%28USA%29.png",
+            "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/HEAD/Named_Boxarts/Mario%20_%20Luigi%20-%20Superstar%20Saga%20%28USA%29.png",
             MetadataScraper.boxArtUrl("Nintendo - Game Boy Advance", "Mario & Luigi - Superstar Saga (USA)")
         )
     }
