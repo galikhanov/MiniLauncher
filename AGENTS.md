@@ -108,8 +108,9 @@ the touch half.
 - Gamepad buttons also arrive through Android's fallback keymap (BUTTON_A → DPAD_CENTER,
   BUTTON_B → BACK), so both codes are handled. The launcher consumes every gamepad and
   D-pad key, so an unused press never becomes another key (BUTTON_X → DEL).
-- START on a Games or Apps row opens that app's menu (category, delete), and on the web
-  source's Downloads screen moves the ticked files; SELECT is the home and console settings.
+- SELECT opens the settings of what is in front of you: Options on home, a console's on its
+  game list, an app's (category, delete) on a Games or Apps row; pressed again, it closes
+  them. START moves the ticked files on the web source's Downloads screen.
 - Up/down and L1/R1 (letter jump on a game list, Apps and the Consoles catalogue) repeat while held; the rest act once.
 - `BackHandler` stays for the gesture back, which never becomes a key event.
 

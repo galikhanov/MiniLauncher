@@ -299,7 +299,6 @@ class MainActivity : AppCompatActivity() {
                 if (!row.enabled) return
                 if (activate) row.onSelect()
                 if (code == KeyEvent.KEYCODE_BUTTON_X && row is GameEntry) resume(row.typeId, row.romPath)
-                if (code == KeyEvent.KEYCODE_BUTTON_START && row is AppEntry) open(appSettings(row.app))
             }
             is Screen.Game -> when (code) {
                 KeyEvent.KEYCODE_BUTTON_X -> resume(current.typeId, current.romPath)
@@ -345,9 +344,11 @@ class MainActivity : AppCompatActivity() {
             screen = upToDate(settings.parent ?: home)
             return
         }
+        val row = (current as? Screen.Menu)?.let { it.rows().getOrNull(it.selection.index) }
         val next = when {
             current === home -> optionsScreen
             current is Screen.Menu && current.consoleId != null -> consoleSettings(current.consoleId)
+            row is AppEntry -> appSettings(row.app)
             else -> return
         }
         open(next)

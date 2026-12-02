@@ -45,12 +45,13 @@ own keeps its settings and knows nothing of MiniLauncher.
 - **Game pages** with box art, region, year, genre, developer and publisher, how many times
   you've played and for how long, and the game's files.
 - **Recently Played**, the games you played last, first.
-- **Your Android apps**, split into **Games** and **Apps**. Press **START** on one to move
+- **Your Android apps**, split into **Games** and **Apps**. Press **SELECT** on one to move
   it to the other list or to delete it.
 - **Metadata and box art** from libretro's game databases, downloaded once, with no account
   needed.
 - **Web Source**: a download page for each console, opened in your browser. Games you
-  download there move into the console's ROM folder on their own.
+  download there are listed when you come back, for you to pick which move into the
+  console's ROM folder.
 
 ## Requirements
 
@@ -105,8 +106,7 @@ In MiniLauncher:
 | B | Back |
 | X | Resume a game from where you quit; shown when there is something to resume |
 | L1 / R1 | Jump to the previous or next letter in a game list, Apps or the console list; switch tabs on a game's page |
-| SELECT | **Options** on the home screen, the console's settings on a game list; press again to close |
-| START | On a Games or Apps row: move it to the other list, or delete it |
+| SELECT | **Options** on the home screen, the console's settings on a game list, an app's menu on a Games or Apps row (move it to the other list, or delete it); press again to close |
 | Home | Back to the home screen |
 
 In a game, with the menu open:
@@ -159,10 +159,22 @@ downloaded.
 
 Each console can have a **Web Source**: the address of a page you download its games
 from, set in the console's settings (**SELECT** on its game list). **Open Web Source**
-opens that page in your browser. When you come back to MiniLauncher, the finished downloads
-with that console's file extensions, or `.zip`, move from `Download` into the console's
-ROM folder. A download still running moves the next time you come back. A file whose name
-the ROM folder already has stays in `Download`.
+opens that page in your browser. When you come back to MiniLauncher, a **Downloads** screen
+lists what you downloaded there. **A** ticks or unticks a file, **START** moves the ticked
+ones into the console's ROM folder, and **B** leaves them all in `Download`.
+
+- A file the console can open starts ticked.
+- A file whose name the ROM folder already has starts unticked: moved, it replaces that
+  file.
+- A browser's numbered copy, such as `game (1).zip`, of a file you already have or just
+  downloaded starts unticked too.
+- A file the console can't open is greyed out. An archive such as `.zip` counts only for a
+  console that opens it.
+- A file still downloading is greyed out too, and is listed again the next time you come
+  back.
+
+Each file is listed once; what you leave stays in `Download`. If Android closes
+MiniLauncher while you're in the browser, the downloads stay in `Download` too.
 
 MiniLauncher does not suggest any sources. Download only games you have the right to.
 
