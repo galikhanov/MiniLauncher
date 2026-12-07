@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.CRC32
 
 class LibretroDatabaseTest {
 
@@ -106,6 +108,39 @@ class LibretroDatabaseTest {
         )
         assertEquals("Q_bert (USA).png", thumbnailFileName("Q*bert (USA)"))
         assertEquals("Tetris (World).png", thumbnailFileName("Tetris (World)"))
+    }
+
+    private fun record(name: String, romName: String?, crc: String? = null, developer: String? = null) =
+        LibretroRecord(name, romName, crc, null, null, developer, null, null)
+
+    @Test
+    fun boxArtNamesTryTheRomNameAfterTheName() {
+        assertEquals(
+            listOf("Old Towers (World) (v1.2)", "Old Towers (World) (v1.2) (Aftermarket) (Unl)"),
+            boxArtNames(record("Old Towers (World) (v1.2)", "Old Towers (World) (v1.2) (Aftermarket) (Unl).md"))
+        )
+        assertEquals(listOf("Tetris (World)"), boxArtNames(record("Tetris (World)", "Tetris (World).gb")))
+        assertEquals(listOf("Tetris (World)"), boxArtNames(record("Tetris (World)", null)))
+    }
+
+    @Test
+    fun aMatchKeepsItsOwnDumpsRomName() {
+        val rom = File.createTempFile("rom", ".nes").apply { deleteOnExit(); writeBytes(byteArrayOf(1, 2, 3)) }
+        val crc = "%08x".format(CRC32().apply { update(byteArrayOf(1, 2, 3)) }.value)
+        val index = DatabaseIndex(
+            listOf(
+                record("Nova the Squirrel", "Nova the Squirrel (2018-06-03)(NovaSquirrel)[Build 1074].nes", "00000000", "NovaSquirrel"),
+                record("Nova the Squirrel", "Nova the Squirrel (2019-04-30)(NovaSquirrel)[Build 1405].nes", crc),
+            )
+        )
+        val hit = index.find(rom, setOf("nes"))!!
+        assertEquals("Nova the Squirrel (2019-04-30)(NovaSquirrel)[Build 1405].nes", hit.romName)
+        // The merged details still come from whichever dump has them
+        assertEquals("NovaSquirrel", hit.developer)
+
+        val byName = File(rom.parentFile, "Nova the Squirrel (2019-04-30)(NovaSquirrel)[Build 1405].nes")
+            .apply { deleteOnExit(); writeBytes(byteArrayOf(9)) }
+        assertEquals(byName.name, index.find(byName, setOf("nes"))!!.romName)
     }
 
     @Test

@@ -7,7 +7,7 @@ import java.nio.ByteBuffer
  * libretro-database's `.rdb`: `RARCHDB\0`, an 8-byte big-endian offset to the
  * index, then one msgpack map per game until a nil.
  */
-/** [name] is the No-Intro / Redump name, tags and all, which the thumbnail server files it under. [crc] is lowercase hex. */
+/** [name] is the No-Intro / Redump name, tags and all. [crc] is lowercase hex. */
 data class LibretroRecord(
     val name: String,
     val romName: String?,
@@ -125,3 +125,12 @@ fun displayTitle(name: String): String {
 private val ThumbnailUnsafe = Regex("""[&*/:`<>?\\|]""")
 
 fun thumbnailFileName(name: String): String = name.replace(ThumbnailUnsafe, "_") + ".png"
+
+/**
+ * The names a game's box art may be filed under, best first. libretro-thumbnails
+ * files most games under the database's name, but some only under the dump's
+ * ROM name: aftermarket games, whose ROM name alone carries "(Aftermarket)
+ * (Unl)", and TOSEC dumps, whose name drops the date and publisher.
+ */
+fun boxArtNames(record: LibretroRecord): List<String> =
+    listOfNotNull(record.name, record.romName?.substringBeforeLast('.')).distinct()

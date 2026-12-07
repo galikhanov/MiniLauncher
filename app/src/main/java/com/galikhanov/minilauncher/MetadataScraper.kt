@@ -166,7 +166,10 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
                 if (hit != null) {
                     val (system, record) = hit
                     val art = library.boxArt(console.typeId, fileName)
-                    if (!art.exists()) download(boxArtUrl(system, record.name), art)
+                    for (name in boxArtNames(record)) {
+                        if (art.exists()) break
+                        download(boxArtUrl(system, name), art)
+                    }
                     // A playlist found through one disc stands for all of them
                     val playlist = rom.extension.equals("m3u", ignoreCase = true)
                     val title = displayTitle(if (playlist) discSetName(record.name) else record.name)
@@ -256,9 +259,10 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
  * One system's database, by CRC and by name. Records sharing a name are merged:
  * a database built from several DAT sources (NES) lists a title once per dump,
  * and libretro's year, developer and genre hang off particular dumps - often
- * not the one a ROM's CRC lands on.
+ * not the one a ROM's CRC lands on. A match by CRC or ROM name keeps that
+ * dump's own ROM name, which its box art may be filed under ([boxArtNames]).
  */
-private class DatabaseIndex(records: List<LibretroRecord>) {
+internal class DatabaseIndex(records: List<LibretroRecord>) {
     private val byCrc = HashMap<String, LibretroRecord>()
     private val byName = HashMap<String, LibretroRecord>()
 
@@ -280,9 +284,10 @@ private class DatabaseIndex(records: List<LibretroRecord>) {
         }
         for (record in records) {
             val whole = merged.getValue(record.name)
-            record.crc?.let { byCrc.putIfAbsent(it, whole) }
+            val dump = if (record.romName == null) whole else whole.copy(romName = record.romName)
+            record.crc?.let { byCrc.putIfAbsent(it, dump) }
             byName.putIfAbsent(record.name.lowercase(), whole)
-            record.romName?.let { byName.putIfAbsent(File(it).nameWithoutExtension.lowercase(), whole) }
+            record.romName?.let { byName.putIfAbsent(File(it).nameWithoutExtension.lowercase(), dump) }
         }
     }
 
