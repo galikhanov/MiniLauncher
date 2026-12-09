@@ -4,6 +4,18 @@ A minimal game launcher for Android handhelds, inspired by [MinUI](https://githu
 Your games play in RetroArch from the Play Store, but you never see RetroArch: one button
 mid-game brings up a small menu to save, load or quit.
 
+<p align="center">
+  <img src="doc/media/demo.gif" width="620" alt="Starting Old Towers from MiniLauncher, saving from the in-game menu, and quitting back to the game's page">
+</p>
+
+<p align="center">
+  <img src="doc/media/screenshots/home.png" width="32%" alt="The home screen: Recently Played, two consoles, Games, Apps and Read Me">
+  <img src="doc/media/screenshots/game-page.png" width="32%" alt="Old Towers' page: box art, year, genre, developer, publisher and play time">
+  <img src="doc/media/screenshots/load.png" width="32%" alt="The in-game menu on Load, showing a picture of the saved moment">
+</p>
+
+<p align="center"><sub>The games shown are free homebrew: Old Towers by RetroSouls, CC BY-NC-SA 4.0.</sub></p>
+
 ## What makes it different
 
 ### Minimal by design
@@ -40,8 +52,8 @@ own keeps its settings and knows nothing of MiniLauncher.
 - **Your home app.** MiniLauncher replaces the Android home screen, and the Home button
   always brings you back to it.
 - **Over 100 consoles** to pick from, each with its own ROM folder and emulator core.
-  A multi-disc game in an `.m3u` playlist, or a CD image with a `.cue`
-  sheet, shows as one game.
+  A multi-disc game in an `.m3u` playlist, or a CD image with a `.cue` sheet, shows as one
+  game.
 - **Game pages** with box art, region, year, genre, developer and publisher, how many times
   you've played and for how long, and the game's files.
 - **Recently Played**, the games you played last, first.
@@ -52,15 +64,36 @@ own keeps its settings and knows nothing of MiniLauncher.
 - **No storage permission.** MiniLauncher reads only the ROM folders you pick, and keeps
   RetroArch's settings and saves in RetroArch's own folder.
 
+## How it works
+
+MiniLauncher starts RetroArch with the game and a settings file of its own. In that file
+the menu button is bound to RetroArch's AI Service hotkey, the one hotkey that calls out to
+a web address, and the address is a small server inside MiniLauncher that only the device
+itself can reach. When you press the button, MiniLauncher draws its menu over RetroArch.
+That takes the focus from RetroArch, and RetroArch on Android pauses whenever it loses
+focus. Save, Load and Quit are RetroArch's own network commands, sent within the device.
+Closing the menu hands the focus back, and the game carries on.
+
+That's why MiniLauncher asks to draw over other apps, and why Android shows "In-game menu
+ready" among the notifications once you start a game. The
+[design document](doc/retroarch-overlay-launcher.md) has the details.
+
 ## Requirements
 
-- An Android handheld with gamepad controls, running Android 9 or later. Developed on a
-  Retroid handheld with Android 14.
-- RetroArch from the Play Store: the listing named **RetroArch Plus**, the 64-bit build.
-  The 64-bit nightly from [retroarch.com](https://www.retroarch.com) works too. The Play
-  Store's other listing, **RetroArch**, and the other builds from retroarch.com are not
-  supported. Tested with RetroArch 1.22.2.
+- An Android handheld with gamepad controls, running Android 9 or later.
+- RetroArch from the Play Store: the listing named **RetroArch Plus**, the 64-bit build,
+  version 1.22.2 (2026-10-30) or later. Earlier builds can't open games the way
+  MiniLauncher hands them over. The 64-bit nightly from
+  [retroarch.com](https://www.retroarch.com) works too. The Play Store's other listing,
+  **RetroArch**, and the other builds from retroarch.com, the stable 1.22.2 included, are
+  not supported.
 - Your own games. MiniLauncher does not come with any.
+
+## Tested on
+
+- Retroid Pocket Classic, Android 14, with RetroArch from the Play Store.
+- A stock Android 14 emulator, with RetroArch from the Play Store and the retroarch.com
+  nightly of 2026-12-08.
 
 ## Install
 
@@ -84,8 +117,8 @@ does it; the screen itself says the rest.
    first time, it asks you to open RetroArch once, which creates RetroArch's media folder.
    Back in MiniLauncher, Android's folder picker opens on that folder: **Use This Folder**,
    then **Allow**. If RetroArch keeps its files somewhere else, pick that folder instead:
-   RetroArch's **Settings > Directory** lists the folders inside it (**Y** opens RetroArch). MiniLauncher keeps its
-   RetroArch settings, saves and states there.
+   RetroArch's **Settings > Directory** lists the folders inside it (**Y** opens
+   RetroArch). MiniLauncher keeps its RetroArch settings, saves and states there.
 5. **Install cores**: **Options > Setup RetroArch > Cores** lists the cores your consoles
    need. Press **Y** to open RetroArch, then go to **Main Menu > Online Updater > Core
    Downloader** and install each one.
@@ -170,8 +203,8 @@ downloaded.
 - **The menu button does nothing in a game.** RetroArch was already running and kept its
   old settings, for example after you changed the menu button. Close RetroArch from the
   recent apps screen and start the game again.
-- **A game doesn't start, or RetroArch shows an error.** Its core is probably not
-  installed: see **Options > Setup RetroArch > Cores**.
+- **A game starts to a black screen, or RetroArch shows an error.** Its core is probably
+  not installed: see **Options > Setup RetroArch > Cores**.
 - **RetroArch's touch controls cover the game.** Take the recommended configuration step,
   or turn them off in RetroArch: **Settings > On-Screen Display > On-Screen Overlay >
   Display Overlay**, then save the configuration.
@@ -182,6 +215,33 @@ downloaded.
   such as `ROMs/gba`, and pick that.
 - **A game list is empty after its folder was moved or renamed.** Pick its
   **ROM Folder** again in the console's settings.
+
+## Reporting a problem
+
+Open an [issue](../../issues) and include your device, its Android version, RetroArch's
+version with its build date (Android's app info for RetroArch Plus shows both), and what
+you did before it went wrong.
+
+## Privacy and permissions
+
+MiniLauncher has no account, no ads and no analytics. It goes online only when you press
+**Options > Metadata > Download**, to fetch libretro's game databases and box art from
+`raw.githubusercontent.com`. Your games, apps and play history stay on the device. The
+server behind the menu button accepts connections from the device itself only. The
+[privacy policy](PRIVACY.md) says the same in full.
+
+What it asks for, and why:
+
+- **Home app**: to be your home screen.
+- **Draw over other apps**: the in-game menu, drawn over RetroArch.
+- **Run in the foreground**: once you start a game, the service behind the in-game menu
+  keeps running, and Android lists it as "In-game menu ready" among the notifications.
+- **Internet**: the metadata download.
+- **Delete apps**: **Delete** in an app's menu asks Android to uninstall it, and Android
+  confirms with you first.
+
+It also sees your apps that have a home screen icon, to list them under **Games** and
+**Apps**, and RetroArch, to start it.
 
 ## Building from source
 
@@ -199,10 +259,15 @@ RetroArch.
   and box art.
 - [Daijishō](https://github.com/TapiocaFox/Daijishou), whose platform definitions the
   console list comes from.
+- The free homebrew games in the GIF and screenshots:
+  [Old Towers](https://retrosouls.itch.io/old-towers) by RetroSouls (game by Denis Grachev,
+  music by Oleg Nikitin), CC BY-NC-SA 4.0, and
+  [Miniplanets](https://sik.itch.io/miniplanets) by Sik.
 
 MiniLauncher is not affiliated with any of them.
 
 ## License
 
-MiniLauncher is released under the [MIT License](LICENSE). The font and the console list
-come under their own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+MiniLauncher is released under the [MIT License](LICENSE). The font, the console list and
+the games shown in the GIF and screenshots come under their own licenses: see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
