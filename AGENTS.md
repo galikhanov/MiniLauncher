@@ -55,7 +55,8 @@ the map and the rules that the code alone does not show.
 - **RetroArch launch** — [RetroArchLaunch.kt](app/src/main/java/com/galikhanov/minilauncher/RetroArchLaunch.kt):
   the essential config keys re-asserted on every launch, and the intent. The Read Me
   ([ReadMeScreen.kt](app/src/main/java/com/galikhanov/minilauncher/ReadMeScreen.kt)) lists the
-  same keys by hand: change both together. The setup's one-time recommended files are
+  same keys by hand: change both together. A key is essential only when a launcher feature
+  needs it; a preference, however strong, goes in the setup's one-time recommended files,
   [RecommendedConfig.kt](app/src/main/java/com/galikhanov/minilauncher/RecommendedConfig.kt) (doc §8.2).
 - **Overlay** — [OverlayService.kt](app/src/main/java/com/galikhanov/minilauncher/OverlayService.kt)
   (window, trigger server, a receiver for play time and for the launcher's hide, doc §6.4),

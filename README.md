@@ -93,7 +93,8 @@ does it; the screen itself says the rest.
    **Main Menu > Online Updater > Update GLSL Shaders**.
 7. **Recommended configuration** (optional): **Options > Setup RetroArch > Configuration**
    writes MiniLauncher's suggested RetroArch settings: integer scaling, no on-screen touch
-   controls, a CRT or LCD shader to suit each added console, and Game Boy and Game Boy
+   controls, no RetroArch notices over the game (loading, controller, save and load), a CRT
+   or LCD shader to suit each added console, and Game Boy and Game Boy
    Advance colours closer to the real screen. It replaces the files it lists, so any
    RetroArch settings saved for MiniLauncher before are reset. Do this after adding your
    consoles and installing shaders, and again whenever you add a console.

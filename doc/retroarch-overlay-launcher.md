@@ -711,6 +711,12 @@ changes it in RetroArch's menu and saves with **Save Current Configuration**:
 | `savestate_auto_save` | `true` | RetroArch writes `<content name>.state.auto` on every exit — the resume state (§7.1, *Resume*) |
 | `savestate_auto_load` | `true` on a resume launch, `false` otherwise | loads that file at content start. Off on a plain launch, which starts from the beginning and overwrites the file on its own exit |
 
+A key is an essential only when a launcher feature depends on it: the trigger, the commands,
+quitting, the folders and the states the overlay reads. A key that only changes how
+RetroArch looks or behaves around the game, however much the launcher prefers a value,
+belongs to the recommended config (§8.2), where the user's own choice outlasts the next
+launch.
+
 **Why the file is kept rather than rewritten.** RetroArch saves settings into the config it
 was launched with — this one — and that save is the whole point: the user sets up picture,
 shaders and core options in RetroArch's own menu (reached through the escape hatch above)
@@ -801,6 +807,22 @@ Besides the menu's content tabs, the main config's keys are the picture —
 underscale when that crops too much and to a non-integer scale when the underscale's borders
 are too wide (1.22.2 has Underscale `0`, Overscale `1` and Smart `2`, no automatic mode beyond
 Smart) — and `input_overlay_enable = false` (§4.1).
+
+Three more turn off RetroArch's own notices over the game, each a glimpse of RetroArch behind
+it (*source-verified, 1.22.2*):
+
+- `menu_show_load_content_animation = false`: the card shown as content loads, with
+  RetroArch's icon, the content's name and the core's. The name is the percent-encoded
+  document id (§4), `primary%3AHomebrew%2Fgenesis%2FOld%20Towers…`. On by default wherever
+  menu widgets are (`config.def.h`).
+- `notification_show_autoconfig = false`: "Retroid Pocket 5 configured in port 1" as the game
+  starts (`task_autodetect.c`). `notification_show_autoconfig_fails` is left on: a pad
+  RetroArch cannot map is worth knowing about.
+- `notification_show_save_state = false`: "Saved state to slot N", and the load's
+  counterpart, since the save and load tasks are muted alike (`task_save.c`).
+
+Without the step all three show; verified on the Retroid, along with their absence once the
+keys are set.
 
 Per core it writes what RetroArch's own menu would save into `<rgui_config_directory>/<core
 name>/` (§8.1): `<core name>.opt`, the core options, and `<core name>.glslp`, a `#reference`

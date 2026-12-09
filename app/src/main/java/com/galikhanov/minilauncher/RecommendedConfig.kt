@@ -30,6 +30,12 @@ object RecommendedConfig {
         "content_show_images" to "false",
         "content_show_music" to "false",
         "content_show_netplay" to "0",
+        // RetroArch's own notices, each a glimpse of RetroArch behind the game:
+        // the card at content load, named after the percent-encoded document id
+        // (doc §4), the pad's "configured in port 1", and a state's save or load
+        "menu_show_load_content_animation" to "false",
+        "notification_show_autoconfig" to "false",
+        "notification_show_save_state" to "false",
     )
 
     /** `<config>/<core name>/<core name>.opt`, by Core.file. */
