@@ -20,6 +20,10 @@ class ConfigKeysTest {
 
     private val marker = "# MiniLauncher"
 
+    // What a launch does to the config, on a plain file
+    private fun writeConfigKeys(file: File, keys: Map<String, String>, marker: String) =
+        file.writeText(RetroArchLaunch.withConfigKeys(file.takeIf { it.exists() }?.readLines(), keys, marker))
+
     private fun occurrences(lines: List<String>, key: String) =
         lines.count { it.substringBefore('=').trim() == key }
 
@@ -35,7 +39,7 @@ class ConfigKeysTest {
             """.trimIndent() + "\n"
         )
 
-        RetroArchLaunch.assertConfigKeys(
+        writeConfigKeys(
             file,
             mapOf("network_cmd_enable" to "true", "network_cmd_port" to "53715"),
             marker,
@@ -53,7 +57,7 @@ class ConfigKeysTest {
         val file = folder.newFile("retroarch.cfg")
         file.writeText("audio_enable = \"true\"\r\nvideo_driver = \"gl\"\r\nnetwork_cmd_enable = \"false\"\r\n")
 
-        RetroArchLaunch.assertConfigKeys(file, mapOf("network_cmd_enable" to "true"), marker)
+        writeConfigKeys(file, mapOf("network_cmd_enable" to "true"), marker)
 
         val lines = file.readLines()
         assertTrue("""audio_enable = "true"""" in lines.map { it.trim() })
@@ -67,7 +71,7 @@ class ConfigKeysTest {
         val file = folder.newFile("retroarch.cfg")
         file.writeText("savestate_auto_save = \"false\"\nsavestate_auto_save_interval = \"30\"\n")
 
-        RetroArchLaunch.assertConfigKeys(file, mapOf("savestate_auto_save" to "true"), marker)
+        writeConfigKeys(file, mapOf("savestate_auto_save" to "true"), marker)
 
         val lines = file.readLines()
         assertTrue("""savestate_auto_save_interval = "30"""" in lines)
@@ -82,8 +86,8 @@ class ConfigKeysTest {
         val file = folder.newFile("retroarch.cfg")
         val keys = mapOf("savestate_auto_load" to "false")
 
-        RetroArchLaunch.assertConfigKeys(file, keys, marker)
-        RetroArchLaunch.assertConfigKeys(file, mapOf("savestate_auto_load" to "true"), marker)
+        writeConfigKeys(file, keys, marker)
+        writeConfigKeys(file, mapOf("savestate_auto_load" to "true"), marker)
 
         val lines = file.readLines()
         assertEquals(1, occurrences(lines, "savestate_auto_load"))
@@ -93,9 +97,9 @@ class ConfigKeysTest {
 
     @Test
     fun aMissingFileIsCreatedWithOurBlockAlone() {
-        val file = File(folder.newFolder("MiniLauncher"), "retroarch.cfg")
+        val file = File(folder.root, "retroarch.cfg")
 
-        RetroArchLaunch.assertConfigKeys(file, mapOf("confirm_quit" to "false"), marker)
+        writeConfigKeys(file, mapOf("confirm_quit" to "false"), marker)
 
         assertEquals(listOf(marker, """confirm_quit = "false""""), file.readLines())
     }

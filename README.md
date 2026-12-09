@@ -39,8 +39,8 @@ own keeps its settings and knows nothing of MiniLauncher.
 
 - **Your home app.** MiniLauncher replaces the Android home screen, and the Home button
   always brings you back to it.
-- **Over 100 consoles** to pick from, each with its own ROM folder, emulator core and
-  RetroArch build. A multi-disc game in an `.m3u` playlist, or a CD image with a `.cue`
+- **Over 100 consoles** to pick from, each with its own ROM folder and emulator core.
+  A multi-disc game in an `.m3u` playlist, or a CD image with a `.cue`
   sheet, shows as one game.
 - **Game pages** with box art, region, year, genre, developer and publisher, how many times
   you've played and for how long, and the game's files.
@@ -49,17 +49,17 @@ own keeps its settings and knows nothing of MiniLauncher.
   it to the other list or to delete it.
 - **Metadata and box art** from libretro's game databases, downloaded once, with no account
   needed.
-- **Web Source**: a download page for each console, opened in your browser. Games you
-  download there are listed when you come back, for you to pick which move into the
-  console's ROM folder.
+- **No storage permission.** MiniLauncher reads only the ROM folders you pick, and keeps
+  RetroArch's settings and saves in RetroArch's own folder.
 
 ## Requirements
 
 - An Android handheld with gamepad controls, running Android 9 or later. Developed on a
   Retroid handheld with Android 14.
-- RetroArch from the Play Store. **RetroArch Plus** is the default; the other Play Store
-  build, **RetroArch**, and the 32-bit build from [retroarch.com](https://www.retroarch.com)
-  can be picked per console. Tested with RetroArch 1.22.2.
+- RetroArch from the Play Store: the listing named **RetroArch Plus**, the 64-bit build.
+  The 64-bit nightly from [retroarch.com](https://www.retroarch.com) works too. The Play
+  Store's other listing, **RetroArch**, and the other builds from retroarch.com are not
+  supported. Tested with RetroArch 1.22.2.
 - Your own games. MiniLauncher does not come with any.
 
 ## Install
@@ -76,22 +76,29 @@ does it; the screen itself says the rest.
 1. **Grant permissions**: **Options > Permissions**, and set every item:
    - **Home App** makes MiniLauncher the home screen.
    - **Overlay** lets the in-game menu draw over RetroArch.
-   - **Storage** lets MiniLauncher read your ROM folders and write RetroArch's settings.
 2. **Add your consoles**: **Options > Consoles**. **A** on a console adds it and opens its
-   settings, where you set its **ROM Folder**. The core and the RetroArch build already have
-   sensible defaults.
+   settings, where you pick its **ROM Folder** in Android's folder picker and allow
+   MiniLauncher to read it. The core already has a sensible default.
 3. **Install RetroArch**: **Options > Setup RetroArch > RetroArch** opens the Play Store.
-4. **Install cores**: **Options > Setup RetroArch > Cores** lists the cores your consoles
+4. **Give access to RetroArch's folder**: **Options > Setup RetroArch > Folder**. The
+   first time, it asks you to open RetroArch once, which creates RetroArch's media folder.
+   Back in MiniLauncher, Android's folder picker opens on that folder: **Use This Folder**,
+   then **Allow**. If RetroArch keeps its files somewhere else, pick that folder instead:
+   RetroArch's **Settings > Directory** lists the folders inside it (**Y** opens RetroArch). MiniLauncher keeps its
+   RetroArch settings, saves and states there.
+5. **Install cores**: **Options > Setup RetroArch > Cores** lists the cores your consoles
    need. Press **Y** to open RetroArch, then go to **Main Menu > Online Updater > Core
    Downloader** and install each one.
-5. **Install shaders** (optional): **Options > Setup RetroArch > Shaders**, then **Y** and
+6. **Install shaders** (optional): **Options > Setup RetroArch > Shaders**, then **Y** and
    **Main Menu > Online Updater > Update GLSL Shaders**.
-6. **Recommended configuration** (optional): **Options > Setup RetroArch > Configuration**
+7. **Recommended configuration** (optional): **Options > Setup RetroArch > Configuration**
    writes MiniLauncher's suggested RetroArch settings: integer scaling, no on-screen touch
    controls, a CRT or LCD shader to suit each added console, and Game Boy and Game Boy
    Advance colours closer to the real screen. It replaces the files it lists, so any
    RetroArch settings saved for MiniLauncher before are reset. Do this after adding your
    consoles and installing shaders, and again whenever you add a console.
+
+If you skipped step 4, the first game you start asks for RetroArch's folder.
 
 Once you're set up, **Options > Hide Read Me** takes the Read Me off the home screen.
 
@@ -134,8 +141,10 @@ button, how quitting works, and where saves go. The Read Me lists them.
 
 ## Your files
 
-Everything MiniLauncher keeps for RetroArch is in one folder in your storage, which stays
-when MiniLauncher is uninstalled:
+Everything MiniLauncher keeps for RetroArch is in a folder inside RetroArch's folder:
+`Android/media/com.retroarch.aarch64/MiniLauncher` on internal storage, unless you picked
+another. It stays when MiniLauncher is uninstalled, but in the media folder
+**uninstalling RetroArch deletes it**, saves and states included:
 
 ```
 MiniLauncher/
@@ -155,29 +164,6 @@ contents or by its file name, and downloads its details and box art. Games alrea
 up are skipped, so run it again after adding games. **Reset** removes everything it
 downloaded.
 
-## Web Source
-
-Each console can have a **Web Source**: the address of a page you download its games
-from, set in the console's settings (**SELECT** on its game list). **Open Web Source**
-opens that page in your browser. When you come back to MiniLauncher, a **Downloads** screen
-lists what you downloaded there. **A** ticks or unticks a file, **START** moves the ticked
-ones into the console's ROM folder, and **B** leaves them all in `Download`.
-
-- A file the console can open starts ticked.
-- A file whose name the ROM folder already has starts unticked: moved, it replaces that
-  file.
-- A browser's numbered copy, such as `game (1).zip`, of a file you already have or just
-  downloaded starts unticked too.
-- A file the console can't open is greyed out. An archive such as `.zip` counts only for a
-  console that opens it.
-- A file still downloading is greyed out too, and is listed again the next time you come
-  back.
-
-Each file is listed once; what you leave stays in `Download`. If Android closes
-MiniLauncher while you're in the browser, the downloads stay in `Download` too.
-
-MiniLauncher does not suggest any sources. Download only games you have the right to.
-
 ## Troubleshooting
 
 - **The menu button does nothing in a game.** RetroArch was already running and kept its
@@ -190,6 +176,11 @@ MiniLauncher does not suggest any sources. Download only games you have the righ
   Display Overlay**, then save the configuration.
 - **"That folder has no path" when picking a ROM folder.** Pick a folder under Internal
   storage or the SD card.
+- **"Can't use this folder" in the folder picker.** Android doesn't let an app have the top
+  of a storage volume or the `Download` folder. Put your games in a folder of their own,
+  such as `ROMs/gba`, and pick that.
+- **A game list is empty after its folder was moved or renamed.** Pick its
+  **ROM Folder** again in the console's settings.
 
 ## Building from source
 

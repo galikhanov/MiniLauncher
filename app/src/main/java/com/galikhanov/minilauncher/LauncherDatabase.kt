@@ -36,40 +36,11 @@ class LauncherDatabase private constructor(context: Context) : SQLiteOpenHelper(
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
-            CREATE TABLE retroarch_builds (
-                package TEXT PRIMARY KEY,
-                abi TEXT NOT NULL,
-                store_name TEXT NOT NULL
-            )
-            """
-        )
-        // Every package must also be in the manifest's <queries>, or it looks
-        // not installed on Android 11+. The 32-bit build is not on the Play
-        // Store; it comes from retroarch.com.
-        for ((pkg, abi, storeName) in listOf(
-            Triple("com.retroarch", "Universal", "RetroArch"),
-            Triple("com.retroarch.ra32", "AArch32", "RetroArch (32-bit)"),
-            Triple("com.retroarch.aarch64", "AArch64", "RetroArch Plus"),
-        )) {
-            db.insertOrThrow(
-                "retroarch_builds",
-                null,
-                ContentValues().apply {
-                    put("package", pkg)
-                    put("abi", abi)
-                    put("store_name", storeName)
-                },
-            )
-        }
-        db.execSQL(
-            """
             CREATE TABLE consoles (
                 type_id TEXT PRIMARY KEY,
-                retroarch_package TEXT NOT NULL REFERENCES retroarch_builds(package),
                 core TEXT NOT NULL,
-                roms_dir TEXT NOT NULL,
-                roms_dir_modified INTEGER,
-                web_source TEXT
+                roms_tree TEXT,
+                roms_tree_modified INTEGER
             )
             """
         )

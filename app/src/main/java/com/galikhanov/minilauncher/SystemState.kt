@@ -1,58 +1,38 @@
 package com.galikhanov.minilauncher
 
-import android.Manifest
 import android.app.role.RoleManager
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.Settings
-import androidx.annotation.RequiresApi
 
-/** The launcher's three grants and the RetroArch builds installed: all change on other activities. */
+/** The launcher's grants and whether RetroArch is installed: all change on other activities. */
 data class SystemState(
     val homeApp: Boolean = false,
     val overlay: Boolean = false,
-    val storage: Boolean = false,
-    val installedBuilds: Set<String> = emptySet(),
+    val retroArchInstalled: Boolean = false,
+    /** The path of RetroArch's folder, while the launcher has a grant on it and it exists. */
+    val retroArchFolder: String? = null,
 ) {
-    val grants: List<Boolean> get() = listOf(homeApp, overlay, storage)
+    val grants: List<Boolean> get() = listOf(homeApp, overlay)
 
     companion object {
-        fun read(context: Context, builds: List<RetroArchBuild>) = SystemState(
+        fun read(context: Context) = SystemState(
             homeApp = isHomeApp(context),
             overlay = Settings.canDrawOverlays(context),
-            storage = hasStorageAccess(context),
-            installedBuilds = builds.map { it.pkg }
-                .filterTo(HashSet()) { RetroArchLaunch.dataDir(context.packageManager, it) != null },
+            retroArchInstalled = RetroArchLaunch.dataDir(context.packageManager) != null,
+            retroArchFolder = RetroArchStorage.find(context)?.takeIf { it.present() }?.root,
         )
     }
 }
-
-// What All Files Access is below Android 11, granted through the runtime dialog
-val LEGACY_STORAGE_PERMISSIONS = arrayOf(
-    Manifest.permission.READ_EXTERNAL_STORAGE,
-    Manifest.permission.WRITE_EXTERNAL_STORAGE,
-)
 
 private fun isHomeApp(context: Context): Boolean {
     val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     return context.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)
         ?.activityInfo?.packageName == context.packageName
 }
-
-// All Files Access is what reading arbitrary ROM folders and writing the
-// config takes on stock Android 11+; the Retroid's firmware happens not to
-// enforce it (doc §8)
-private fun hasStorageAccess(context: Context): Boolean =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        Environment.isExternalStorageManager()
-    } else {
-        LEGACY_STORAGE_PERMISSIONS.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
-    }
 
 /**
  * The system's dialog for the home role, which no app can take for itself;
@@ -70,15 +50,19 @@ fun homeRoleIntent(context: Context): Intent {
 fun overlaySettingsIntent(context: Context) =
     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
 
-// A settings screen rather than a runtime dialog
-@RequiresApi(Build.VERSION_CODES.R)
-fun openAllFilesAccessSettings(context: Context) {
-    try {
-        context.startActivity(
-            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
-        )
-    } catch (e: ActivityNotFoundException) {
-        // Builds without the per-app screen have the list of every app asking for it
-        context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-    }
+/** Keeps a folder grant's read access only. */
+fun releaseKeptWrite(context: Context, uri: Uri) {
+    val resolver = context.contentResolver
+    val grant = resolver.persistedUriPermissions.firstOrNull { it.uri == uri } ?: return
+    if (grant.isWritePermission) resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+}
+
+/** Drops a kept folder grant, whatever it allows. */
+fun releaseKeptGrant(context: Context, uri: Uri) {
+    val resolver = context.contentResolver
+    val grant = resolver.persistedUriPermissions.firstOrNull { it.uri == uri } ?: return
+    var modes = 0
+    if (grant.isReadPermission) modes = modes or Intent.FLAG_GRANT_READ_URI_PERMISSION
+    if (grant.isWritePermission) modes = modes or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    resolver.releasePersistableUriPermission(uri, modes)
 }

@@ -6,20 +6,14 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.ActivityInfo
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
 import android.view.KeyEvent
-import android.view.WindowManager
-import android.text.InputType
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
@@ -39,10 +33,11 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.io.IOException
 
-private const val STATE_PICKING_ROMS_DIR_FOR = "picking_roms_dir_for"
+private const val STATE_PICKING_ROM_FOLDER_FOR = "picking_rom_folder_for"
+private const val STATE_PICKING_RETROARCH = "picking_retroarch"
+private const val STATE_STARTING_RETROARCH = "starting_retroarch"
 
 private val DPAD_KEYS = setOf(
     KeyEvent.KEYCODE_DPAD_UP,
@@ -59,7 +54,7 @@ class MainActivity : AppCompatActivity() {
     private val database by lazy { LauncherDatabase.get(this) }
     private val consoles by lazy { ConsoleStore(database) }
     private val options by lazy { OptionsStore(this) }
-    private val library by lazy { GameLibrary(database, filesDir) }
+    private val library by lazy { GameLibrary(database, filesDir, contentResolver) }
     private val scraper by lazy { MetadataScraper(library, lifecycleScope) }
     private val apps by lazy { AppStore(database, packageManager) }
 
@@ -87,8 +82,6 @@ class MainActivity : AppCompatActivity() {
             /** A rebuilt list when this one has gone stale, null to keep this one, which may refill its rows. */
             val refresh: () -> Screen? = { null },
             override val jumpsByLetter: Boolean = consoleId != null,
-            /** START anywhere on the list, whichever row is highlighted. */
-            val onStart: (() -> Unit)? = null,
         ) : Rows(title, rows)
 
         class Table(
@@ -105,7 +98,7 @@ class MainActivity : AppCompatActivity() {
             override val scroll = ScrollState(0)
         }
 
-        class Game(val typeId: String, val romPath: String) : Screen() {
+        class Game(val typeId: String, val fileName: String) : Screen() {
             var tab by mutableStateOf(GameTab.Info)
                 private set
 
@@ -120,7 +113,7 @@ class MainActivity : AppCompatActivity() {
         class Download : Screen()
     }
 
-    private class GameEntry(title: String, val typeId: String, val romPath: String, onSelect: () -> Unit) :
+    private class GameEntry(title: String, val typeId: String, val fileName: String, onSelect: () -> Unit) :
         MenuEntry(title, onSelect = onSelect)
 
     private class AppEntry(val app: LauncherApp, onSelect: () -> Unit) : MenuEntry(app.label, onSelect = onSelect)
@@ -151,6 +144,13 @@ class MainActivity : AppCompatActivity() {
     // resume hint show is read again, since the game just quit has changed both
     private var resumes by mutableIntStateOf(0)
 
+    // The state names in each core's folder, listed off the main thread once per
+    // return to the launcher (a query to the storage provider, drawn on from
+    // composition); a core not listed yet reads as having no states
+    private val stateNames = mutableStateMapOf<String, Set<String>>()
+    private val listingStates = HashSet<String>()
+    private var stateNamesRead = 0
+
     private var system by mutableStateOf(SystemState())
 
     // The app categories home has a row for; read again only once apps.revision() moves on
@@ -159,30 +159,39 @@ class MainActivity : AppCompatActivity() {
 
     // The picker answers with a folder and nothing else. Saved with the
     // instance state: the launcher can be killed while the picker is up.
-    private var pickingRomsDirFor: String? = null
+    private var pickingRomFolderFor: String? = null
 
     private var overlayConnection: ServiceConnection? = null
-
-    // In memory only: a download that outlives the launcher's process stays in Download
-    private val webVisits = mutableListOf<WebVisit>()
-    private var sweeping = false
-    private var downloadsReview: Screen? = null
 
     // What SELECT last opened; SELECT anywhere beneath it closes it
     private var openedSettings: Screen? = null
 
-    private val romsDirPicker =
-        registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::onRomsDirPicked)
+    private val romFolderPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::onRomFolderPicked)
 
-    // The answers to both are read back from the system in onResume
+    // Whether the picker is up for RetroArch's folder, and the launch waiting on
+    // it; the launch is in memory only, the flag saved with the instance state
+    private var pickingRetroArch = false
+    private var afterRetroArchGranted: (() -> Unit)? = null
+
+    // Whether the user was sent to start RetroArch once, and the launch waiting
+    // on it; as above, only the flag outlives the process, which the system
+    // may end while RetroArch is in front
+    private var startingRetroArch = false
+    private var afterRetroArchStarted: (() -> Unit)? = null
+
+    private val retroArchFolderPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::onRetroArchFolderPicked)
+
+    // The answer is read back from the system in onResume
     private val homeRolePicker =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-    private val legacyStoragePermissions =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        pickingRomsDirFor = savedInstanceState?.getString(STATE_PICKING_ROMS_DIR_FOR)
+        pickingRomFolderFor = savedInstanceState?.getString(STATE_PICKING_ROM_FOLDER_FOR)
+        pickingRetroArch = savedInstanceState?.getBoolean(STATE_PICKING_RETROARCH) ?: false
+        startingRetroArch = savedInstanceState?.getBoolean(STATE_STARTING_RETROARCH) ?: false
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
@@ -208,7 +217,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString(STATE_PICKING_ROMS_DIR_FOR, pickingRomsDirFor)
+        outState.putString(STATE_PICKING_ROM_FOLDER_FOR, pickingRomFolderFor)
+        outState.putBoolean(STATE_PICKING_RETROARCH, pickingRetroArch)
+        outState.putBoolean(STATE_STARTING_RETROARCH, startingRetroArch)
     }
 
     override fun onDestroy() {
@@ -218,16 +229,25 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        system = SystemState.read(this, consoles.builds)
+        system = SystemState.read(this)
         // Every play ends here, however RetroArch was left
         library.endPlays()
         // The overlay sits above every activity, the launcher too (doc §6.4). A
         // broadcast rather than a start command, which would create the service.
         sendBroadcast(Intent(OverlayService.ACTION_HIDE).setPackage(packageName))
         resumes++
+        forgetStateNames()
         readAppCategories()
         screen = upToDate(screen)
-        sweepWebDownloads()
+        if (startingRetroArch) {
+            val then = afterRetroArchStarted ?: {}
+            startingRetroArch = false
+            afterRetroArchStarted = null
+            // A grant on the media folder holds again once RetroArch has made the folder anew; a
+            // working grant on another folder means the user came from Setup to choose again
+            if (RetroArchStorage.find(this)?.takeIf { it.isMediaFolder() && it.present() } != null) then()
+            else askForRetroArchFolder(then)
+        }
     }
 
     // The home button, once this is the default home app: singleTask delivers it here
@@ -291,20 +311,16 @@ class MainActivity : AppCompatActivity() {
         val activate = code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER
         when (current) {
             is Screen.Rows -> {
-                if (code == KeyEvent.KEYCODE_BUTTON_START && current is Screen.Menu && current.onStart != null) {
-                    current.onStart.invoke()
-                    return
-                }
                 val row = current.rows().getOrNull(current.selection.index) ?: return
                 if (!row.enabled) return
                 if (activate) row.onSelect()
-                if (code == KeyEvent.KEYCODE_BUTTON_X && row is GameEntry) resume(row.typeId, row.romPath)
+                if (code == KeyEvent.KEYCODE_BUTTON_X && row is GameEntry) resume(row.typeId, row.fileName)
             }
             is Screen.Game -> when (code) {
-                KeyEvent.KEYCODE_BUTTON_X -> resume(current.typeId, current.romPath)
+                KeyEvent.KEYCODE_BUTTON_X -> resume(current.typeId, current.fileName)
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1 -> current.stepTab(-1)
                 KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1 -> current.stepTab(1)
-                else -> if (activate) launchGame(current.typeId, current.romPath)
+                else -> if (activate) launchGame(current.typeId, current.fileName)
             }
             is Screen.Message -> when {
                 activate -> current.onA?.invoke()
@@ -362,7 +378,7 @@ class MainActivity : AppCompatActivity() {
         val resumable by remember(menu, resumes) {
             derivedStateOf {
                 val game = menu.rows().getOrNull(menu.selection.index) as? GameEntry
-                game != null && canResume(game.typeId, game.romPath)
+                game != null && canResume(game.typeId, game.fileName)
             }
         }
         MenuScreen(
@@ -377,16 +393,18 @@ class MainActivity : AppCompatActivity() {
 
     @Composable
     private fun gameScreen(game: Screen.Game) {
-        val rom = File(game.romPath)
-        val entry = remember(game) { library.metadata(game.typeId, rom.name) }
-        val stats = remember(game, resumes) { library.playStats(game.typeId, rom.name) }
-        val resumable = remember(game, resumes) { canResume(game.typeId, game.romPath) }
+        val entry = remember(game) { library.metadata(game.typeId, game.fileName) }
+        val stats = remember(game, resumes) { library.playStats(game.typeId, game.fileName) }
+        val resumable by remember(game, resumes) { derivedStateOf { canResume(game.typeId, game.fileName) } }
         // Read on the Files tab's first showing: the screen swap is the frame to keep cheap
-        val files = remember(game) { lazy { gameFiles(rom) } }
+        val files = remember(game) {
+            val folder = consoles.find(game.typeId)?.let(library::folder)
+            lazy { gameFiles(game.fileName) { folder?.readLines(it) } }
+        }
         GameScreen(
             tab = game.tab,
-            title = entry?.displayTitle ?: rom.nameWithoutExtension,
-            boxArt = library.boxArt(game.typeId, rom.name).takeIf { entry != null },
+            title = entry?.displayTitle ?: game.fileName.substringBeforeLast('.'),
+            boxArt = library.boxArt(game.typeId, game.fileName).takeIf { entry != null },
             details = entry?.let {
                 listOfNotNull(
                     listOfNotNull(it.region, it.year?.toString()).joinToString(" ").ifEmpty { null }?.let { null to it },
@@ -438,8 +456,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun gameEntries(games: List<Game>): List<MenuEntry> = games.mapNotNull { game ->
         val console = consoles.find(game.typeId) ?: return@mapNotNull null
-        val romPath = File(console.romsDir, game.fileName).path
-        GameEntry(game.title, game.typeId, romPath) { open(Screen.Game(game.typeId, romPath)) }
+        GameEntry(game.title, game.typeId, game.fileName) { open(Screen.Game(game.typeId, game.fileName)) }
     }
 
     private fun gameListScreen(console: Console): Screen.Menu = gameList(
@@ -452,7 +469,7 @@ class MainActivity : AppCompatActivity() {
             val now = consoles.find(console.typeId)
             when {
                 now == null -> home
-                now.romsDir != console.romsDir || library.stale(now) -> gameListScreen(now)
+                now.romsTree != console.romsTree || library.stale(now) -> gameListScreen(now)
                 else -> null
             }
         },
@@ -558,7 +575,7 @@ class MainActivity : AppCompatActivity() {
         ),
         MenuEntry(
             label = "Permissions",
-            description = "Home app, overlay and storage access.",
+            description = "Home app and overlay.",
             value = "${system.grants.count { it }}/${system.grants.size}",
             onSelect = { open(Screen.Table("Permissions", rows = ::permissionEntries)) },
         ),
@@ -591,7 +608,7 @@ class MainActivity : AppCompatActivity() {
             checked = added,
             onSelect = {
                 if (!added) {
-                    consoles.save(Console(type, ConsoleStore.DEFAULT_RETROARCH_PKG, type.cores.first(), romsDir = ""))
+                    consoles.save(Console(type, type.cores.first()))
                 }
                 open(consoleSettings(type.id))
             },
@@ -603,10 +620,15 @@ class MainActivity : AppCompatActivity() {
         return listOf(
             MenuEntry(
                 label = "RetroArch",
-                description = retroArchBuilds().joinToString(" and ") { consoles.build(it).storeName } +
-                    " from the Play Store.",
-                value = if (retroArchBuilds().all { it in system.installedBuilds }) "Installed" else "Not installed",
+                description = "RetroArch from the Play Store.",
+                value = if (system.retroArchInstalled) "Installed" else "Not installed",
                 onSelect = { openStore() },
+            ),
+            MenuEntry(
+                label = "Folder",
+                description = "RetroArch's folder, where MiniLauncher keeps its saves and states.",
+                value = if (!system.retroArchInstalled) null else system.retroArchFolder ?: "Not set",
+                onSelect = { askForRetroArchFolder {} },
             ),
             MenuEntry(
                 label = "Cores",
@@ -617,26 +639,31 @@ class MainActivity : AppCompatActivity() {
                     else -> "${cores.size} cores"
                 },
                 onSelect = {
-                    open(Screen.Message({ CoresScreen(requiredCores().map { it.displayName }, it) }, onY = ::openRetroArch))
+                    open(Screen.Message({ CoresScreen(requiredCores().map { it.displayName }, it) }, onY = { openRetroArch() }))
                 },
             ),
             MenuEntry(
                 label = "Shaders",
                 description = "RetroArch's shader pack, downloaded from RetroArch.",
-                onSelect = { open(Screen.Message({ ShadersScreen(it) }, onY = ::openRetroArch)) },
+                onSelect = { open(Screen.Message({ ShadersScreen(it) }, onY = { openRetroArch() })) },
             ),
             MenuEntry(
                 label = "Configuration",
                 description = "Writes recommended RetroArch configuration, core options and shaders.",
-                onSelect = {
-                    open(
-                        Screen.Message(
-                            { ConfigurationScreen(RecommendedConfig.files(packageManager, consoles.consoles), it) },
-                            onA = ::writeRecommendedConfig,
-                        )
-                    )
-                },
+                onSelect = ::openConfiguration,
             ),
+        )
+    }
+
+    // The files go into RetroArch's folder, so it is asked for before the
+    // screen that lists them
+    private fun openConfiguration() {
+        retroArchStorage(::openConfiguration) ?: return
+        open(
+            Screen.Message(
+                { ConfigurationScreen(RecommendedConfig.files(this, consoles.consoles), it) },
+                onA = ::writeRecommendedConfig,
+            )
         )
     }
 
@@ -653,29 +680,12 @@ class MainActivity : AppCompatActivity() {
             value = if (system.overlay) "Granted" else "Required",
             onSelect = { startActivity(overlaySettingsIntent(this)) },
         ),
-        MenuEntry(
-            label = "Storage",
-            description = "Lets MiniLauncher read the ROM folders and write RetroArch's config.",
-            value = if (system.storage) "Granted" else "Required",
-            onSelect = {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                    legacyStoragePermissions.launch(LEGACY_STORAGE_PERMISSIONS)
-                } else {
-                    openAllFilesAccessSettings(this)
-                }
-            },
-        ),
     )
-
-    private fun retroArchBuilds(): List<String> =
-        consoles.consoles.map { it.retroarchPkg }.distinct()
-            .ifEmpty { listOf(ConsoleStore.DEFAULT_RETROARCH_PKG) }
 
     private fun requiredCores(): List<Core> = consoles.consoles.map { it.core }.distinct()
 
     private fun openStore() {
-        val builds = retroArchBuilds()
-        val pkg = builds.firstOrNull { it !in system.installedBuilds } ?: builds.first()
+        val pkg = RetroArchLaunch.PACKAGE
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")))
         } catch (e: ActivityNotFoundException) {
@@ -685,29 +695,36 @@ class MainActivity : AppCompatActivity() {
 
     // Its launcher activity rather than a named one, so a renamed entry point
     // in a later RetroArch still resolves
-    private fun openRetroArch() {
-        val pkg = retroArchBuilds().firstOrNull { it in system.installedBuilds }
-        val intent = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
+    /** False, once the user is told, when RetroArch cannot be started. */
+    private fun openRetroArch(): Boolean {
+        val intent = packageManager.getLaunchIntentForPackage(RetroArchLaunch.PACKAGE)
         if (intent == null) {
             toast("Install RetroArch first")
-            return
+            return false
         }
         startActivity(intent)
+        return true
     }
 
-    // The files are in shared storage, and the step can be taken before
-    // storage access is granted
     private fun writeRecommendedConfig() {
-        val count = RecommendedConfig.files(packageManager, consoles.consoles).size
-        try {
-            RecommendedConfig.apply(packageManager, consoles.consoles)
-        } catch (e: IOException) {
-            toast("Could not write the config: ${e.message}")
-            return
-        }
+        val count = RecommendedConfig.files(this, consoles.consoles).size
+        if (!writeConfig { RecommendedConfig.apply(this, consoles.consoles) }) return
         toast("Wrote $count file${if (count == 1) "" else "s"}", Toast.LENGTH_SHORT)
         back()
     }
+
+    /** False, once the user is told, when [write] fails. */
+    private inline fun writeConfig(write: () -> Unit): Boolean =
+        try {
+            write()
+            true
+        } catch (e: IOException) {
+            toast("Could not write the config: ${e.message}")
+            false
+        } catch (e: SecurityException) {
+            toast("Could not write the config: ${e.message}")
+            false
+        }
 
     private fun consoleSettings(consoleId: String): Screen.Table {
         val name = consoles.find(consoleId)?.type?.name.orEmpty()
@@ -718,19 +735,6 @@ class MainActivity : AppCompatActivity() {
         val console = consoles.find(consoleId) ?: return emptyList()
         val type = console.type
         return listOf(
-            MenuEntry(
-                label = "RetroArch",
-                description = "RetroArch build that games are launched into (${console.retroarchPkg}).",
-                value = consoles.build(console.retroarchPkg).abi,
-                onSelect = {
-                    openChoice(
-                        title = "RetroArch",
-                        choices = consoles.builds.map { it.abi },
-                        current = { consoles.builds.indexOfFirst { it.pkg == consoles.find(consoleId)?.retroarchPkg } },
-                        pick = { index -> update(consoleId) { it.copy(retroarchPkg = consoles.builds[index].pkg) } },
-                    )
-                },
-            ),
             MenuEntry(
                 label = "Core",
                 description = "Emulator core RetroArch loads for this console.",
@@ -747,20 +751,8 @@ class MainActivity : AppCompatActivity() {
             MenuEntry(
                 label = "ROM Folder",
                 description = "Folder scanned for ${type.name} games.",
-                value = console.romsDir.ifEmpty { "Not set" },
-                onSelect = { pickRomsDir(consoleId) },
-            ),
-            MenuEntry(
-                label = "Open Web Source",
-                description = "Opens the web source in the browser. Its downloads are listed on return, to move to the ROM folder.",
-                enabled = console.webSource != null && console.romsDir.isNotEmpty(),
-                onSelect = { openWebSource(consoleId) },
-            ),
-            MenuEntry(
-                label = "Web Source",
-                description = "Page that ${type.name} games are downloaded from.",
-                value = console.webSource ?: "Not set",
-                onSelect = { editWebSource(consoleId) },
+                value = console.romsTree?.let(::storagePath) ?: "Not set",
+                onSelect = { pickRomFolder(consoleId) },
             ),
             MenuEntry(
                 label = "Remove Console",
@@ -779,115 +771,10 @@ class MainActivity : AppCompatActivity() {
         consoles.save(change(console))
     }
 
-    // The one value typed rather than picked. A dialog, so the text field and
-    // the keyboard live in a window of their own and nothing in the launcher's
-    // composition becomes focusable.
-    private fun editWebSource(consoleId: String) {
-        val field = EditText(this).apply {
-            setText(consoles.find(consoleId)?.webSource.orEmpty())
-            hint = "example.com/roms"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            isSingleLine = true
-        }
-        val save = { update(consoleId) { it.copy(webSource = webSourceUrl(field.text.toString())) } }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Web Source")
-            .setView(field)
-            .setPositiveButton("Save") { _, _ -> save() }
-            .setNegativeButton("Cancel", null)
-            .create()
-        field.setOnEditorActionListener { _, action, _ ->
-            if (action != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
-            save()
-            dialog.dismiss()
-            true
-        }
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        // Once shown: the field's focus arriving moves the cursor back to the start
-        dialog.setOnShowListener { field.setSelection(field.text.length) }
-        dialog.show()
-    }
-
-    private fun openWebSource(consoleId: String) {
-        val url = consoles.find(consoleId)?.webSource ?: return
-        try {
-            startActivity(webSourceIntent(url))
-        } catch (e: ActivityNotFoundException) {
-            toast("No browser installed")
-            return
-        }
-        webVisits += WebVisit(consoleId, nowSeconds())
-    }
-
-    // On every return, so a download still running when its tab was closed is
-    // listed on a later one. One listing at a time, and none over a review
-    // still open: either would put the same file up twice.
-    private fun sweepWebDownloads() {
-        val now = nowSeconds()
-        for (visit in webVisits) if (visit.closedAt == null) visit.closedAt = now
-        if (sweeping || screen === downloadsReview) return
-        // A visit whose console has gone since has nowhere to move to
-        webVisits.removeAll { consoles.find(it.consoleId) == null }
-        val visits = webVisits.mapNotNull { visit -> consoles.find(visit.consoleId)?.let { visit to it } }
-        if (visits.isEmpty()) return
-        sweeping = true
-        lifecycleScope.launch {
-            val found = withContext(Dispatchers.IO) {
-                visits.map { (visit, console) -> webDownloads(this@MainActivity, visit, console) }
-            }
-            sweeping = false
-            visits.zip(found).forEach { (visitAndConsole, downloads) ->
-                if (downloads.isEmpty()) webVisits -= visitAndConsole.first
-            }
-            val review = visits.zip(found).firstOrNull { (_, downloads) -> downloads.any { it.fit != null } }
-            if (review == null) {
-                val running = found.sumOf { it.size }
-                if (running > 0) toast("${fileCount(running)} still downloading")
-                return@launch
-            }
-            val (visitAndConsole, downloads) = review
-            open(reviewDownloads(visitAndConsole.first, visitAndConsole.second, downloads))
-        }
-    }
-
-    private fun reviewDownloads(visit: WebVisit, console: Console, downloads: List<WebDownload>): Screen {
-        // Put to the user once: what is left unticked stays in Download, out of later lists
-        for (download in downloads) if (download.fit != null) visit.reviewed += download.id
-        val ticked = mutableStateMapOf<Long, Boolean>()
-        for (download in downloads) ticked[download.id] = download.fit == DownloadFit.New
-        // Grey rows are ones that cannot be ticked: still downloading, or not a file the console opens
-        val review = Screen.Menu(
-            title = "Downloads",
-            rows = {
-                downloads.map { download ->
-                    MenuEntry(
-                        download.name,
-                        checked = ticked[download.id] == true,
-                        enabled = download.fit != null && download.fit != DownloadFit.WrongType,
-                    ) { ticked[download.id] = ticked[download.id] != true }
-                }
-            },
-            hints = listOf("B" to "BACK", "A" to "SELECT"),
-            leadingHints = listOf("START" to "MOVE"),
-            onStart = { moveReviewed(console, downloads.filter { ticked[it.id] == true }) },
-        )
-        downloadsReview = review
-        return review
-    }
-
-    private fun moveReviewed(console: Console, picked: List<WebDownload>) {
-        screen = upToDate(screen.parent ?: home)
-        if (picked.isEmpty()) return
-        lifecycleScope.launch {
-            val moved = withContext(Dispatchers.IO) { moveDownloads(picked.map { it.file }, console) }
-            movedSummary(moved, picked.size - moved, console.type.name)?.let { toast(it) }
-            if (moved > 0) screen = upToDate(screen)
-        }
-    }
-
     private fun removeConsole(consoleId: String) {
+        val tree = consoles.find(consoleId)?.romsTree
         consoles.remove(consoleId)
+        releaseUnusedGrant(tree)
         lifecycleScope.launch(Dispatchers.IO) { library.removeBoxArt(consoleId) }
         // Past the console's settings to where they were opened from - home,
         // in place of the console's own game list
@@ -947,55 +834,166 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun pickRomsDir(consoleId: String) {
-        pickingRomsDirFor = consoleId
-        // No initial folder: that is named by a tree uri, which is not kept (RomFolder.kt)
-        romsDirPicker.launch(null)
+    private fun pickRomFolder(consoleId: String) {
+        pickingRomFolderFor = consoleId
+        romFolderPicker.launch(consoles.find(consoleId)?.romsTree?.let(::romFolderStart))
     }
 
-    private fun onRomsDirPicked(tree: Uri?) {
-        val consoleId = pickingRomsDirFor ?: return
-        pickingRomsDirFor = null
-        if (tree == null) return
-        val path = romFolderPath(tree)
-        if (path == null) {
-            // Two lines is all a toast shows
-            toast("That folder has no path - pick one under Internal storage or the SD card")
-            return
+    private fun onRomFolderPicked(tree: Uri?) {
+        val consoleId = pickingRomFolderFor ?: return
+        pickingRomFolderFor = null
+        if (tree == null || !hasPath(tree)) return
+        contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val old = consoles.find(consoleId)?.romsTree
+        update(consoleId) { it.copy(romsTree = tree) }
+        if (old != tree) releaseUnusedGrant(old)
+    }
+
+    private fun hasPath(tree: Uri): Boolean {
+        if (storagePath(tree) != null) return true
+        // Two lines is all a toast shows
+        toast("That folder has no path - pick one under Internal storage or the SD card")
+        return false
+    }
+
+    // A grant kept for a folder that RetroArch's folder no longer uses: a console
+    // that still has the folder only reads it
+    private fun releaseUnusedGrant(tree: Uri?) {
+        if (tree == null || tree == options.retroArchFolder) return
+        if (consoles.consoles.any { it.romsTree == tree }) releaseKeptWrite(this, tree)
+        else releaseKeptGrant(this, tree)
+    }
+
+    /** RetroArch's folder, or null after opening the step it is waiting on, which goes on to [then]. */
+    private fun retroArchStorage(then: () -> Unit): RetroArchStorage? {
+        val storage = RetroArchStorage.find(this)?.takeIf { it.present() }
+        if (storage == null) askForRetroArchFolder(then)
+        return storage
+    }
+
+    // RetroArch's media folder is the default, which RetroArch creates at its
+    // first start; only from then on can the picker open in it. Without it,
+    // after the user was sent to open RetroArch once, RetroArch may be keeping
+    // its files elsewhere (doc §8), and the user picks the folder. A grant
+    // outlives its folder: it is on the path, and holds again once RetroArch
+    // has made the folder anew.
+    private fun askForRetroArchFolder(then: () -> Unit) {
+        val installed = RetroArchLaunch.installTime(packageManager) ?: return toast("Install RetroArch first")
+        when {
+            RetroArchStorage.created() ->
+                pickRetroArchFolder({ RetroArchFolderScreen(RetroArchStorage.FOLDER_PATH, it) }, RetroArchStorage.pickerStart(), then)
+            options.retroArchOpenedFor != installed -> open(
+                Screen.Message(
+                    { StartRetroArchScreen(it) },
+                    onA = {
+                        screen = screen.parent ?: home
+                        if (openRetroArch()) {
+                            options.retroArchOpenedFor = installed
+                            startingRetroArch = true
+                            afterRetroArchStarted = then
+                        }
+                    },
+                )
+            )
+            else -> pickRetroArchFolder(
+                { RetroArchOtherFolderScreen(RetroArchStorage.FOLDER_PATH, it) },
+                RetroArchStorage.otherPickerStart(),
+                then,
+                onY = { openRetroArch() },
+            )
         }
-        update(consoleId) { it.copy(romsDir = path) }
+    }
+
+    private fun pickRetroArchFolder(
+        content: @Composable (ScrollState) -> Unit,
+        start: Uri,
+        then: () -> Unit,
+        onY: (() -> Unit)? = null,
+    ) {
+        open(
+            Screen.Message(
+                content,
+                onA = {
+                    screen = screen.parent ?: home
+                    pickingRetroArch = true
+                    afterRetroArchGranted = then
+                    retroArchFolderPicker.launch(start)
+                },
+                onY = onY,
+            )
+        )
+    }
+
+    private fun onRetroArchFolderPicked(tree: Uri?) {
+        if (!pickingRetroArch) return
+        val then = afterRetroArchGranted
+        pickingRetroArch = false
+        afterRetroArchGranted = null
+        if (tree == null || !hasPath(tree)) return
+        val old = options.retroArchFolder
+        RetroArchStorage.keep(this, tree)
+        if (old != tree) releaseUnusedGrant(old)
+        system = SystemState.read(this)
+        forgetStateNames()
+        then?.invoke()
     }
 
     // The state is filed under the core, which can change from the game list
-    private fun canResume(typeId: String, romPath: String): Boolean {
+    private fun canResume(typeId: String, fileName: String): Boolean {
         val console = consoles.find(typeId) ?: return false
-        return SaveStates.resumeFile(console.core.name, romPath).isFile
+        val rom = console.romsTree?.let { romDocumentUri(it, fileName) } ?: return false
+        val names = stateNames[console.core.name] ?: return false.also { listStates(console.core.name) }
+        return SaveStates.hasResume(names, SaveStates.contentNames(fileName, rom))
     }
 
-    private fun resume(typeId: String, romPath: String) {
-        if (canResume(typeId, romPath)) launchGame(typeId, romPath, resume = true)
+    private fun listStates(core: String) {
+        if (!listingStates.add(core)) return
+        val read = stateNamesRead
+        lifecycleScope.launch {
+            val names = withContext(Dispatchers.IO) {
+                RetroArchStorage.find(this@MainActivity)?.let { it.childNames(SaveStates.coreDir(it, core)) }
+            }
+            if (read != stateNamesRead) return@launch
+            listingStates.remove(core)
+            stateNames[core] = names.orEmpty()
+        }
     }
 
-    private fun launchGame(typeId: String, romPath: String, resume: Boolean = false) {
+    private fun forgetStateNames() {
+        stateNamesRead++
+        listingStates.clear()
+        stateNames.clear()
+    }
+
+    private fun resume(typeId: String, fileName: String) {
+        if (canResume(typeId, fileName)) launchGame(typeId, fileName, resume = true)
+    }
+
+    private fun launchGame(typeId: String, fileName: String, resume: Boolean = false) {
         val console = consoles.find(typeId) ?: return
         if (!Settings.canDrawOverlays(this)) {
             toast("Grant overlay permission first")
             startActivity(overlaySettingsIntent(this))
             return
         }
-        try {
-            RetroArchLaunch.writeConfig(options.menuButton, resume)
-        } catch (e: IOException) {
-            toast("Could not write the config: ${e.message}")
+        val romsTree = console.romsTree
+            ?.takeIf { tree -> contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission } }
+        if (romsTree == null) {
+            toast("Pick the ROM folder again: SELECT, then ROM Folder")
             return
         }
+        val storage = retroArchStorage { launchGame(typeId, fileName, resume) } ?: return
+        if (!writeConfig { RetroArchLaunch.writeConfig(storage, options.menuButton, resume) }) return
+        val rom = romDocumentUri(romsTree, fileName)
         // RetroArch starts once the service is connected: its onCreate has added
         // the overlay window and started the trigger server by then. The binding
         // serves nothing else and is dropped at once.
-        val rom = File(romPath)
         val overlayIntent = Intent(this, OverlayService::class.java)
-            .putExtra(OverlayService.EXTRA_ROM_PATH, romPath)
-            .putExtra(OverlayService.EXTRA_TITLE, library.metadata(typeId, rom.name)?.displayTitle ?: rom.nameWithoutExtension)
+            .putExtra(OverlayService.EXTRA_CONTENT_NAMES, SaveStates.contentNames(fileName, rom).toTypedArray())
+            .putExtra(
+                OverlayService.EXTRA_TITLE,
+                library.metadata(typeId, fileName)?.displayTitle ?: fileName.substringBeforeLast('.'),
+            )
             .putExtra(OverlayService.EXTRA_CORE_NAME, console.core.name)
         startForegroundService(overlayIntent)
         unbindOverlay()
@@ -1003,8 +1001,8 @@ class MainActivity : AppCompatActivity() {
             override fun onServiceConnected(name: ComponentName, service: IBinder) {
                 if (overlayConnection !== this) return
                 unbindOverlay()
-                val error = RetroArchLaunch.start(this@MainActivity, console, romPath)
-                if (error != null) toast(error) else library.startPlay(typeId, rom.name)
+                val error = RetroArchLaunch.start(this@MainActivity, console, rom, romsTree, storage)
+                if (error != null) toast(error) else library.startPlay(typeId, fileName)
             }
 
             override fun onServiceDisconnected(name: ComponentName) {}

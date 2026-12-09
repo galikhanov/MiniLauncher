@@ -30,7 +30,7 @@ One APK, three loosely coupled pieces:
 
 | Component | Role | Permission needed |
 |---|---|---|
-| `MainActivity` + `RetroArchLaunch` | Lists each console's ROM folder; generates the RetroArch config and fires the launch intent | `MANAGE_EXTERNAL_STORAGE` (see §8) |
+| `MainActivity` + `RetroArchLaunch` | Lists each console's ROM folder; generates the RetroArch config and fires the launch intent | none: the folders the user grants in the system picker (§4, §8) |
 | `OverlayService` | Foreground service holding the menu window; owns the trigger server | `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE*`, `POST_NOTIFICATIONS` |
 | `AiServiceHttpServer` + `NciClient` | Trigger in (HTTP POST from RetroArch), commands out (UDP to RetroArch) | `INTERNET` |
 
@@ -85,28 +85,46 @@ Intent target:
 com.retroarch.aarch64/com.retroarch.browser.retroactivity.RetroActivityFuture
 ```
 
-The package half of that component is a per-console setting (Consoles.kt), one of the three
-builds libretro ships: `com.retroarch` (universal), `com.retroarch.ra32` (32-bit),
-`com.retroarch.aarch64` (64-bit — the Play Store's "RetroArch Plus" listing, and the build
-this design was verified against). Anything offered there must also be listed in the
-manifest's `<queries>` block, or the core-path lookup below reports RetroArch as not
-installed.
+The package is `com.retroarch.aarch64` (`RetroArchLaunch.PACKAGE`), the Play Store's
+64-bit "RetroArch Plus" listing and the only build supported. libretro also ships
+`com.retroarch` (universal, a second Play listing) and `com.retroarch.ra32` (32-bit, from
+retroarch.com); each would need its own media folder, grant, config, cores and states
+(§8), and neither is verified to open a granted ROM or create that folder. The website's
+64-bit APK installs as `com.retroarch.aarch64` too, signed with another key; its nightly
+works, from its media folder or the folder it uses with All Files Access (§8). The package must stay in the manifest's `<queries>` block, or the
+core-path lookup below reports RetroArch as not installed.
 
 String extras: `ROM`, `LIBRETRO`, `CONFIGFILE`, `DATADIR` (plus optional `SDCARD`, `IME`,
 `EXTERNAL`, `APK`). As implemented in `RetroArchLaunch.start()`:
 
 ```kotlin
 Intent(Intent.ACTION_MAIN).apply {
-    component = ComponentName(console.retroarchPkg,
+    component = ComponentName(RetroArchLaunch.PACKAGE,
         "com.retroarch.browser.retroactivity.RetroActivityFuture")
-    putExtra("ROM", romPath)
+    putExtra("ROM", romUri.toString()) // content://, a document under the ROM folder's tree
     putExtra("LIBRETRO", corePath)      // resolved dynamically, see below
-    putExtra("CONFIGFILE", CONFIG_PATH) // our config, see §8
+    putExtra("CONFIGFILE", configPath)  // our config, see §8
     putExtra("DATADIR", dataDir)        // RetroArch's private dir - the installed half, §4.1
     addCategory(Intent.CATEGORY_LAUNCHER)
-    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+    clipData = ClipData.newRawUri(null, romsTree)
+    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
 }
 ```
+
+**The ROM is a content:// document, not a path.** The launcher holds no storage permission:
+each console's ROM folder is a tree the user granted in the system picker. RetroArch opens a
+content:// `ROM` through its SAF file layer (RetroArch PR #18805; not in the 1.22.2 tag, but
+in the Play build of 2026-10-30 and the nightlies). The read grant on the **whole tree** is
+lent through `ClipData` with `FLAG_GRANT_PREFIX_URI_PERMISSION`, not on the ROM alone, since a
+core opens files beside its content (a `.cue`'s tracks, an `.m3u`'s discs); it lasts as
+long as RetroArch's activity. The document must be reached **through the tree**
+(`buildDocumentUriUsingTree`): RetroArch names the content after the path under it.
+
+*Verified (Play 2026-10-30, nightly 2026-12-08):* the content name, and so every state and
+save file name, is the **percent-encoded document id**, e.g.
+`primary%3AROMs%2Fgba%2FGame%20(USA).zip` → `primary%3AROMs%2Fgba%2FGame%20(USA).state1`.
+`SaveStates.contentNames` looks for that name and the plain file name both.
 
 ### 4.1 `DATADIR` for the installed half; the user directories pinned by key
 
@@ -125,18 +143,20 @@ RetroArch settles its paths. `frontend_unix_get_env()` in `frontend/drivers/plat
   each `<SDCARD>/RetroArch/<name>`. The parent is chosen by a `switch` on which storage is
   writable: `SDCARD` first, then `EXTERNAL`, then `app_dir` — RetroArch's private storage,
   unreadable to the user and to this launcher — as the last resort (*verified on-device*).
+  The Play build of 2026-10-30, which holds no storage permission, puts them in
+  `/storage/emulated/0/Android/media/<package>/RetroArch/<name>` instead (its log at start).
 
 **This launcher does not pass `SDCARD`.** The extra says "put everything *somewhere*
 readable"; what the launcher needs is "this directory is *here*, and a config the user
 saves from RetroArch's menu cannot move it". So the directories the launcher has a stake in
-are pinned by their config key instead — `RetroArchLaunch.RETROARCH_DIRS`, re-asserted every
+are pinned by their config key instead — `RetroArchLaunch.dirs()`, re-asserted every
 launch like the rest of §8 — and the private-storage fallback is accepted for the rest:
 
 | Key | Folder | Why the launcher cares |
 |---|---|---|
-| `rgui_config_directory` | `<shared>/MiniLauncher/config` | where Save Core Preset and core options land, and the first place the next launch looks (§8.1) |
-| `savefile_directory` | `<shared>/MiniLauncher/saves` | in-game saves (`.srm`) — not read by the launcher, but the user's progress must not live in private storage, where it is invisible and deleted with the app |
-| `savestate_directory` | `<shared>/MiniLauncher/states` | the overlay reads slot files by path (§7.1) |
+| `rgui_config_directory` | `<RetroArch storage>/MiniLauncher/config` | where Save Core Preset and core options land, and the first place the next launch looks (§8.1) |
+| `savefile_directory` | `<RetroArch storage>/MiniLauncher/saves` | in-game saves (`.srm`) — not read by the launcher, but kept with the states, so the launcher's folder holds all of a game's progress |
+| `savestate_directory` | `<RetroArch storage>/MiniLauncher/states` | the launcher and the overlay list the slot and resume files through the grant on that folder (§7.1) |
 
 Not pinned — `system_directory` (BIOS: the user points RetroArch at their folder from
 Settings → Directory and saves the configuration; the strict cores — Beetle PSX, Beetle
@@ -160,9 +180,9 @@ Two things learned on-device that the table depends on:
   recommended config (§8.2), not the re-asserted keys of §8: nothing in the launcher
   depends on it, so whether it shows is the user's to decide in RetroArch's menu.
 
-Saves live in `<shared>/MiniLauncher/saves`, not beside the content; a build that anchored
-the tree through `SDCARD` put them in `<shared>/MiniLauncher/RetroArch/saves`. Moving those
-is a one-off for the user, not something the launcher does.
+Saves live in `<RetroArch storage>/MiniLauncher/saves`, not beside the content, and go
+with RetroArch when it is uninstalled: the price of needing no storage permission
+(AGENTS.md, Storage).
 
 ### 4.2 What the autoconfig directory buys
 
@@ -440,13 +460,15 @@ panel (`SlotPicker.kt`) — a framed preview box over a row of dots — sits bes
 whenever Save or Load is the highlighted row; left/right pick the slot (taken by the
 service's key handler, like every key the overlay reads) and A on the row is the confirm.
 The panel takes no keys of its own (§6.2). The slot is remembered across opens. Whether a
-slot is taken is read off the file system: RetroArch names a state after the content and
+slot is taken is read from one listing of the core's folder, through the grant on RetroArch's
+folder (§8): RetroArch names a state after the content and
 files it under the core that made it — `<savestate_directory>/<core name>/<content
 name>.state<slot>` (`.state` alone for slot 0) — and §8 pins that directory and layout. The
 core level matters: a state is the core's serialized memory and loads only in that core, and
 the console's core is a setting the user can change, so a slot filled under one core has to
 read as empty under another. `<core name>` is `Core.name` (`mGBA`), not the file id
-(`mgba`); the launcher passes it to the overlay service with the ROM path. The check runs once per overlay open, and both Save and Load
+(`mgba`); the launcher passes it to the overlay service with the names the content may go by
+(`SaveStates.contentNames`, §4). The check runs once per overlay open, and both Save and Load
 hide the overlay right after their command — for Load that is what resumes the
 game, and for Save it avoids showing a stale list, since the save runs as a task and the
 file lands a frame or more after the command. Two on-device findings (1.22.2): RetroArch's
@@ -482,7 +504,7 @@ would be dropped while the overlay is up. One side effect worth knowing: with th
 so RetroArch's "Saved state" notice appears only once the game resumes.
 
 **Resume.** The resume state is RetroArch's own auto-save, `<content name>.state.auto`
-(`SaveStates.resumeFile`), and both halves of it are config keys the generated config pins
+(`SaveStates.hasResume`), and both halves of it are config keys the generated config pins
 (§8). `savestate_auto_save = "true"` has `command_event_save_auto_state()` write the file
 on every exit — from `retroarch_main_quit()` (the overlay's `QUIT`) and from
 `CMD_EVENT_UNLOAD_CORE` (Close Content or Quit in RetroArch's own menu) alike — as a direct
@@ -592,15 +614,79 @@ next poll).
 
 RetroArch's own config lives in `Android/data/com.retroarch.aarch64/files/` — unwritable
 (and unreadable) from other apps on Android 11+. Instead, the launch intent's `CONFIGFILE`
-points at a file we own in shared storage:
+points at a file we keep in a folder of our own **inside RetroArch's folder**:
 
 ```
-<shared-storage>/MiniLauncher/retroarch.cfg     # e.g. /storage/emulated/0/MiniLauncher/…
+<RetroArch storage>/MiniLauncher/retroarch.cfg
 ```
 
-The root comes from `Environment.getExternalStorageDirectory()` (correct across user
-profiles), not a hardcoded `/storage/emulated/0`. The user's own RetroArch config stays
-untouched — launching RetroArch normally leaves none of this machinery active.
+`<RetroArch storage>` is the folder the user grants once in the system picker (Setup
+RetroArch > Folder, or asked for on the first launch and on Configuration); the launcher
+keeps whichever folder is picked. The default is the media folder,
+`/storage/emulated/0/Android/media/com.retroarch.aarch64`:
+
+1. The media folder exists: the picker opens on it.
+2. It does not, and the user has not been sent to open RetroArch for this install (by its
+   first install time): a screen asks them to, and the launcher checks again on return. A
+   grant already on the media folder holds again once RetroArch has made it, and the launch
+   waiting on it goes ahead with no picker.
+3. It still does not: RetroArch may keep its files elsewhere, as the retroarch.com build
+   does below. A screen names the usual two folders and RetroArch's Settings > Directory
+   (Y opens RetroArch to look), and the picker opens on `/storage/emulated/0/RetroArch` if that exists, else at the
+   volume's top.
+
+Before a launch the granted folder must exist, or the same steps run again. Nothing checks
+that RetroArch can reach a folder the user picks: the Play build, given one outside its
+media folder, starts with its defaults (below), with no in-game menu. The launcher writes through that grant, from the
+external storage provider, and hands RetroArch the same files as plain paths
+(`RetroArchStorage.kt`). The config cannot sit behind a content:// grant instead:
+RetroArch's config writer opens it with `fopen`.
+
+Why that folder, verified on the Play build of 2026-10-30 on an Android 14 emulator:
+
+- The Play build declares no storage permission, so shared storage outside its own folders
+  is closed to it. Given a `CONFIGFILE` elsewhere on shared storage, existing or not, it
+  starts with its defaults, asks for nothing and creates nothing.
+- `Android/media/<package>` is one of its own folders: it tests it at every start (log:
+  `Testing permissions for /storage/emulated/0/Android/media/<package>`), creates it at its
+  first, and puts its default saves and states there.
+- It reads, rewrites and saves states into files and folders there that another app
+  created (a config and `states/` made from adb: `Saved config to …`,
+  `Saving state …/MiniLauncher/states/mGBA/<content>.state1`).
+- The picker opens in the folder when given its document as the start, and allows it as a
+  tree. Before RetroArch's first start the folder does not exist: the picker opens at the
+  volume's top. The launcher sees whether the folder exists by path with no grant at all
+  (any app sees the folders of shared storage, though not other apps' files), so the Folder
+  row, the launch and Configuration ask the user to open RetroArch once before the picker.
+- A grant on the folder is on its path: after the folder was moved away and back, the
+  same grant reached it again.
+
+It all goes when RetroArch is uninstalled; that is the price of needing no storage
+permission.
+
+The retroarch.com nightly of 2026-12-08 (`1.22.2_GIT`, same package, another signing key),
+on the same emulator:
+
+- It declares `MANAGE_EXTERNAL_STORAGE` and asks for All Files Access at every start until
+  it has it. Declined, it does as the Play build: `Testing permissions for
+  …/Android/media/com.retroarch.aarch64`, creates that folder and puts its defaults there.
+  Granted, it tests `/storage/emulated/0` instead, puts its defaults in
+  `/storage/emulated/0/RetroArch`, and never creates the media folder. With the permission
+  granted from its first start, that is the folder to pick (step 3 above). The picker
+  opens in it and allows it as a tree.
+- With the permission granted, the whole loop works from either folder: the media folder
+  once it exists (one start with the permission declined), and `RetroArch` at the top of
+  storage. The folder grant, the config there, a content:// ROM through the tree's grant,
+  Save, Load, Quit's `.state.auto` and Resume all held.
+- On the emulator the system ended the launcher's process while RetroArch was in front,
+  which is why the wait for RetroArch's first start is kept in the instance state.
+- Its Core Downloader fetches cores from libretro's buildbot into the app's own `cores/`,
+  where the launch's `LIBRETRO` path finds them.
+- The stable 1.22.2 APK from retroarch.com is not checked; it is built from the tag, which
+  lacks PR #18805, so it should not open a granted ROM.
+
+The user's own RetroArch config stays untouched — launching RetroArch normally leaves none
+of this machinery active.
 
 `RetroArchLaunch.writeConfig()` keeps the file as RetroArch last saved it and re-asserts these
 keys — the launcher's essentials — as a block at the end, every launch. On a fresh install
@@ -618,7 +704,7 @@ changes it in RetroArch's menu and saves with **Save Current Configuration**:
 | `ai_service_mode` | `0` | image mode; default is 1 (speech), which happens to behave the same for `{}` responses but would turn the next press into "stop audio" if a response ever started audio |
 | `input_ai_service` | `nul` | keyboard bind explicitly unbound |
 | `input_ai_service_btn` | the Menu Button option's keycode, `4` (Back) by default | the button that opens the overlay (§5) |
-| `rgui_config_directory`, `savefile_directory`, `savestate_directory` | `<shared-storage>/MiniLauncher/{config,saves,states}` | the user directories the launcher has a stake in, pinned instead of anchored through `SDCARD` (§4.1, `RETROARCH_DIRS`). |
+| `rgui_config_directory`, `savefile_directory`, `savestate_directory` | `<RetroArch storage>/MiniLauncher/{config,saves,states}` | the user directories the launcher has a stake in, pinned instead of anchored through `SDCARD` (§4.1, `RetroArchLaunch.dirs()`). |
 | `sort_savestates_enable` | `true` | one subfolder per core: the slot file's path is `<states>/<core name>/<content name>.state<slot>`, and a state made by another core is not offered (§7.1) |
 | `sort_savestates_by_content_enable` | `false` | no further level for the content's folder — pinned so a config saved from RetroArch's menu cannot add one |
 | `savestate_thumbnail_enable` | `true` | RetroArch writes `<state file>.png` — the frame it was showing — beside every state it saves; the slot panel's preview (§7.1). Off by default on every build but x86-64 (`config.def.h`), and a config saved from RetroArch's menu carries its own copy of the key, which is why it is in the re-asserted block rather than left to the default |
@@ -672,12 +758,12 @@ default), `video_shader_load_auto_shader_preset` in `gfx/video_shader_parse.c` l
 folders, in order, taking the first hit:
 
 1. the menu-config directory, `rgui_config_directory` — pinned to
-   `<shared-storage>/MiniLauncher/config` (§4.1);
-2. the directory of the config file RetroArch was launched with — `LAUNCHER_DIR`, ours;
+   `<RetroArch storage>/MiniLauncher/config` (§4.1);
+2. the directory of the config file RetroArch was launched with — `<RetroArch storage>/MiniLauncher`, ours;
 3. `<video_shader_dir>/presets`.
 
 **Save Core Preset writes to the first of those that is set** — so a preset saved from the
-menu lands in `<shared-storage>/MiniLauncher/config/<core>/<core>.glslp`, and is
+menu lands in `<RetroArch storage>/MiniLauncher/config/<core>/<core>.glslp`, and is
 the first place the next launch looks. Core options (`<core>.opt`) go to the same folder.
 `<core>` is RetroArch's own name for the core (`mGBA` where the file is `mgba`), taken from
 `corename` in `assets/info/<file>_libretro.info`.
@@ -756,7 +842,7 @@ way; what is gone is the launcher having an opinion about it.
 - The Play Store build logs nothing to logcat, verbose or not. To read its log, set
   `log_verbosity = "true"` and `log_to_file = "true"` **at their existing lines** (both are
   in RetroArch's sorted block, so a copy appended at the end loses to them — the
-  first-occurrence rule again) and point `log_dir` at a folder under shared storage;
+  first-occurrence rule again) and point `log_dir` at a folder RetroArch can write, such as `<RetroArch storage>/MiniLauncher/logs`;
   the file is `<log_dir>/retroarch.log`. Undo all three afterwards.
 
 ## 9. Rejected alternative — accessibility-service trigger ("Option B")
@@ -834,3 +920,18 @@ RetroArch's long tail of shaders, overrides, and obscure cores.
 ## 12. Next steps
 
 - Per-game config generation (the §7.2 "recommended split").
+- Check after a launch that RetroArch loaded the launcher's config. RetroArch listens on
+  the NCI port only when it did, so a `GET_STATUS` sent once the game is in front, with no
+  reply within a few seconds, means it started on its own settings: no in-game menu, and
+  saves and states outside the launcher's folder. The overlay could then say so over the
+  game. It catches every cause at once: a folder RetroArch cannot reach (§8), a RetroArch
+  too old for the config, a key the user overrode. Mind §7.3: no reply comes while the
+  overlay holds focus or RetroArch is in the background, so ask only while the game is in
+  front, with a socket per try and a receive timeout.
+- Menu text fades out its last letter or two although it fits, on the emulator
+  `Pixel_4_API_34` (Android 14, arm64) with a `wm size` override of 1240x1080: "Recently
+  Played", "Games", "Apps" and "Read Me" on home, every Options row, console names in the
+  Consoles catalogue (the highlighted pill too), and the overlay's rows. Table and message
+  screens there also draw in a narrow column, cutting off values such as Setup's Folder
+  path. Find out whether the Retroid shows any of it, then why `MenuText`'s overflow clip
+  or fade fires.

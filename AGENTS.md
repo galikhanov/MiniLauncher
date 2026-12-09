@@ -45,7 +45,7 @@ the map and the rules that the code alone does not show.
 
 - **Launcher** — [MainActivity.kt](app/src/main/java/com/galikhanov/minilauncher/MainActivity.kt):
   every screen, every key, and the launch. Screens are a `Screen` sealed class swapped in one
-  `mutableStateOf`: `Menu` (home, a game list, Recently Played, Games and Apps, a web source's Downloads), `Table` (every
+  `mutableStateOf`: `Menu` (home, a game list, Recently Played, Games and Apps), `Table` (every
   settings screen and choice list, drawn by `OptionsScreen`), `Message` (confirmations,
   setup instructions and the Read Me), `Game` and `Download`. A row screen's `rows` lambda
   is called by both the draw and the key handler, so the two never disagree about what row 3
@@ -68,13 +68,17 @@ the map and the rules that the code alone does not show.
   (games, metadata, plays), [Apps.kt](app/src/main/java/com/galikhanov/minilauncher/Apps.kt)
   (Android apps and the Games/Apps category picked for them), [ConsoleTypes.kt](app/src/main/java/com/galikhanov/minilauncher/ConsoleTypes.kt)
   (the catalogue, in code), [Options.kt](app/src/main/java/com/galikhanov/minilauncher/Options.kt)
-  (the menu button and the Read Me's visibility, in SharedPreferences).
+  (the menu button, the Read Me's visibility, RetroArch's folder and whether RetroArch was
+  opened once for it, in SharedPreferences).
 - **Metadata** — [MetadataScraper.kt](app/src/main/java/com/galikhanov/minilauncher/MetadataScraper.kt),
   [LibretroDatabase.kt](app/src/main/java/com/galikhanov/minilauncher/LibretroDatabase.kt),
   [DiscSets.kt](app/src/main/java/com/galikhanov/minilauncher/DiscSets.kt).
-- **Web source** — [WebDownloads.kt](app/src/main/java/com/galikhanov/minilauncher/WebDownloads.kt):
-  a console's download page, opened in the browser, and what it downloaded, listed for the
-  move into the console's ROM folder (below).
+- **Storage** — [RomFolder.kt](app/src/main/java/com/galikhanov/minilauncher/RomFolder.kt)
+  (a console's ROM folder, through its grant),
+  [RetroArchStorage.kt](app/src/main/java/com/galikhanov/minilauncher/RetroArchStorage.kt)
+  (the launcher's folder in RetroArch's folder),
+  [ZipDirectory.kt](app/src/main/java/com/galikhanov/minilauncher/ZipDirectory.kt) (a zip's
+  CRCs, for the scraper). No storage permission; see Storage below.
 - **UI kit** — [MenuStyle.kt](app/src/main/java/com/galikhanov/minilauncher/MenuStyle.kt)
   (sizes, colours, text, pills; no MaterialTheme and no material dependency),
   [MenuList.kt](app/src/main/java/com/galikhanov/minilauncher/MenuList.kt) (`MenuEntry`,
@@ -82,11 +86,33 @@ the map and the rules that the code alone does not show.
   (`MenuScaffold`, hint bars), [OptionsMenu.kt](app/src/main/java/com/galikhanov/minilauncher/OptionsMenu.kt)
   (the settings table).
 
+### Which screen to use
+
+- **`Menu`** is for things to open: consoles, games and apps. Its rows are full width and
+  show a label and at most a checkbox, never a value or a description. A hint bar at the
+  bottom says what the buttons do.
+- **`Table`** is for settings and the choices behind them. Each row has its current value
+  on the right, and the highlighted row's description fills the footer. A row opens a
+  choice list (another `Table`), a `Message` or a system screen. A `Table` never has a hint
+  bar. A screen that needs choices and hints both is a `Menu` with checkboxes.
+- **`Message`** is for text to read before acting:
+  - a confirmation, where A does it and B backs out;
+  - instructions ahead of another app, where A continues to it and Y opens RetroArch;
+  - the Read Me.
+
+  Its hints name what A and Y do there.
+- A system screen that explains itself (the home role, the overlay permission) opens
+  straight from its row. One where the user has to find something, such as RetroArch's
+  folder in the picker, gets a `Message` first that says what to choose.
+- `Game` (a game's tabs) and `Download` (the metadata download's progress) each serve one
+  screen only. Don't reuse them for anything else.
+
 ### The loop that makes it work (doc §3)
 
 1. Launch: write config → start `OverlayService` and bind to it → once connected (its
    `onCreate` has added the hidden overlay window and started the HTTP server), start
    RetroArch with `ROM`/`LIBRETRO`/`CONFIGFILE`/`DATADIR` extras and open a `plays` row.
+   `ROM` is a content:// document under the console's folder, whose grant RetroArch is lent.
 2. Trigger: RetroArch's **AI Service hotkey** (its only hotkey that calls out to a URL)
    POSTs to our server on `127.0.0.1:53716`; the server replies `200 {}` and shows the overlay.
 3. Pause: the overlay becoming focusable makes RetroArch lose window focus, and on Android
@@ -110,7 +136,7 @@ the touch half.
   D-pad key, so an unused press never becomes another key (BUTTON_X → DEL).
 - SELECT opens the settings of what is in front of you: Options on home, a console's on its
   game list, an app's (category, delete) on a Games or Apps row; pressed again, it closes
-  them. START moves the ticked files on the web source's Downloads screen.
+  them.
 - Up/down and L1/R1 (letter jump on a game list, Apps and the Consoles catalogue) repeat while held; the rest act once.
 - `BackHandler` stays for the gesture back, which never becomes a key event.
 
@@ -123,8 +149,11 @@ layer blocks, never in composition (reading it there cost two extra full frames)
 never blinks out on a held key. Every row is `MenuDimens.RowHeight` tall, worked out from
 the font rather than measured, which lets `MenuBody` cut its viewport to whole rows so no
 row is drawn in part at either edge. A game list whose folder changed opens empty and fills
-when the scan comes back off the main thread: listing a large folder through FUSE takes
-about a second, and from the database ~50 ms.
+when the scan comes back off the main thread: listing a folder through its grant takes about
+2 s for 1,500 files on the Retroid (`ls -l` takes 1 s), and from the database ~50 ms. An
+unchanged folder costs one query for its modification time, 5–8 ms. The resume hint's
+listing of a core's states is likewise read off the main thread, once per return to the
+launcher; until it comes back the game shows no resume.
 
 No composable paints a screen background: the launcher's black is the activity theme's,
 and the overlay's scrim is on its window root, which `show()`/`hide()` toggle.
@@ -132,12 +161,13 @@ and the overlay's scrim is on its window root, which `show()`/`hide()` toggle.
 ### Database
 
 A plain `SQLiteOpenHelper`, one per process (`LauncherDatabase.get()`). Enums are tables
-(`retroarch_builds`, kept in sync with the manifest's `<queries>`); the console catalogue
+(`app_categories`); the console catalogue
 stays in code, referred to by its stable type id. A console owns its games, and a game its
 metadata and plays, through `ON DELETE CASCADE`.
 
 A schema change is a version step in `onUpgrade` (`if (oldVersion < N)`, oldest first) that
-keeps the rows; version 1 is the first public release's schema, with no step yet. Foreign
+keeps the rows; version 1 is the first public release's schema, with no step yet. Until that
+release there are no installs to keep: change the version 1 schema in place. Foreign
 keys are switched on in `onOpen`, after the upgrade, so a step runs without them.
 - **A new column** is `ALTER TABLE … ADD COLUMN`. Below API 30 (minSdk is 28) anything else
   rebuilds the table: create, copy, drop, rename.
@@ -146,35 +176,65 @@ keys are switched on in `onOpen`, after the upgrade, so a step runs without them
 - **A change to what a scrape stores** (`displayTitle()`, `discSetName()`, the merge of
   same-named records) deletes the `game_metadata` rows too.
 - **A change to what the folder scan lists** (`romFiles()`, the disc-set members it hides)
-  clears every console's `roms_dir_modified`, so each folder is scanned again.
+  clears every console's `roms_tree_modified`, so each folder is scanned again.
 
-### Web source
+### Storage
 
-A console's Web Source URL opens in the default browser as a Custom Tab, not in a WebView.
-A WebView never saves a file: it hands the app a URL to fetch again, and that second request
-fails on sites that reach the file through a captcha, a form POST, a one-time link or a bot
-check tied to the browser's connection. GeckoView, which does hand over the original
-response, was rejected for its size (tens of MB against an app of about 20). No browser
-lets an app choose its download folder, so the launcher finds the files afterwards.
+The launcher holds no storage permission, not even All Files Access off Play. Each piece
+reaches only what the user granted in the system's folder picker:
 
-Checked on the Retroid with Chrome 158:
-- A download gets its `MediaStore.Downloads` row the moment it starts, with `IS_PENDING`
-  set, its final name and a `DATE_ADDED` that never changes; the file is
-  `Download/.pending-…` until it is renamed at the end. All Files Access sees Chrome's rows.
-- Closing the tab does not stop a download.
-- A row follows its file when the file is renamed out of `Download`.
-- Chrome asks "Download file again?" for a URL in its own history, even once the file has
-  been moved, and names the copy `name (1).ext`, `name (2).ext`.
+- **A console's ROM folder** is a tree of the external storage provider (internal storage
+  and SD cards), kept as `roms_tree`, which is also the folder's identity. The path shown
+  for it is derived from the document id `<volume>:<relative/path>`. Listing, reading an
+  m3u and hashing a ROM all go through that grant.
+- **A ROM reaches RetroArch** as a document under that tree, with the tree's grant lent
+  through the intent's ClipData (RetroArch PR #18805: not in the 1.22.2 tag, but in the
+  Play build of 2026-10-30 and the nightlies). RetroArch names the
+  content, and so its states, after the percent-encoded document id
+  (`primary%3AROMs%2Fgba%2FGame.zip`), on the Play build of 2026-10-30 and the nightly of
+  2026-12-08; `SaveStates.contentNames` also tries the plain file name, should a later
+  build decode it.
+- **Config, saves and states** live in `MiniLauncher/` inside RetroArch's folder, through
+  a grant on that folder (`RetroArchStorage.kt`), whichever folder the user picked; its
+  tree is kept in the options. The default is RetroArch's media folder,
+  `Android/media/<package>` on internal storage. RetroArch writes there by path with no
+  storage permission, which the Play build does not even declare, and it may use files
+  there that another app created. RetroArch creates the folder at its first start, so
+  before then the picker cannot open in it; the launcher checks for it by path, which needs
+  no grant. Without it, once the user has been sent to open RetroArch for this install,
+  the picker opens on `RetroArch` at the top of storage, where the retroarch.com build
+  keeps its files when it holds All Files Access (doc §8). The media folder goes when
+  RetroArch is uninstalled; a grant on it holds again once RetroArch makes it anew.
 
-On every resume the launcher takes the rows added while a tab was open (in memory only; a
-killed process leaves its files in `Download`) that are still under `Download/`, and lists
-them on a Downloads screen: A ticks, START moves the ticked ones, B leaves them all. Each
-file is listed once; one still running is greyed and listed again on a later return. Only a
-file with one of the console's own extensions (an archive only where the console lists it)
-whose name the ROM folder lacks, with or without a trailing ` (N)`, starts ticked; a
-` (N)` copy of another download from the same visit starts unticked too. A file
-of another type cannot be ticked: moved, it would sit in the folder unlisted. A move to
-another volume is a copy under a hidden `.part` name.
+Checked on the Retroid and a stock Android 14 emulator:
+- `java.util.zip.ZipFile` cannot read a ROM through its grant: it opens only a path, and
+  the app may not open a provider descriptor's file by any path, its `/proc/self/fd` link
+  included. `ZipDirectory.kt` reads the central directory from the descriptor instead.
+- The folder picker refuses a volume's top folder and `Download` ("Can't use this folder").
+- The picker takes its start as a document uri; given a tree uri it opens wherever it was
+  last used. For a folder that does not exist it opens at the volume's top instead.
+- With no permission, an app sees by path every folder of shared storage, another app's
+  `Android/media/<package>` included, and a folder another app creates shows up at once.
+  Listing a folder hides the other apps' files in it.
+- RetroArch's own documents provider (`<package>.documents`: "Core Data", its private data
+  folder, and on the Play build "User Data") was the launcher's first home for its folder.
+  It was dropped for the media folder: the picker cannot open in that provider (DocumentsUI
+  fails to build its document stack), so the user had to find it in the picker's menu, and
+  nothing in it could be reached from outside RetroArch.
+
+### Rejected: Web source
+
+A console had a download page, opened in the browser as a Custom Tab, whose downloads the
+launcher listed on return and moved into the ROM folder. It was removed with All Files
+Access, which was what let the launcher see the browser's `MediaStore.Downloads` rows:
+without it a query returns only the caller's own rows, `Download` cannot be granted as a
+tree, and no browser lets an app choose its download folder. What remains without the
+permission is the system picker opened on Downloads after the tab closes: touch only (on
+the Retroid, A in the picker jumped to another folder instead of picking), with no
+pre-ticking or greying of running downloads, and a copy plus delete in place of a rename.
+A file manager does the same. Downloading inside the launcher was rejected earlier: a
+WebView hands over a URL to fetch again, which fails behind a captcha, a form POST or a
+one-time link, and GeckoView, which hands over the response, is tens of MB.
 
 ### Rejected: ScreenScraper
 
@@ -190,8 +250,8 @@ is LaunchBox's metadata dump (one download, no key, matched by title only).
   RetroArch instance is never triggered or commanded accidentally. The generated config
   derives from `NciClient.PORT` and `OverlayService.AI_SERVICE_PORT` — never let
   config and code drift apart.
-- The generated config lives in launcher-owned shared storage
-  (`<shared-storage>/MiniLauncher/retroarch.cfg`); the user's own RetroArch config is never
+- The generated config lives in the launcher's folder in RetroArch's folder
+  (`<RetroArch storage>/MiniLauncher/retroarch.cfg`); the user's own RetroArch config is never
   touched. The user's own settings reach a launch by being saved into our file from
   RetroArch's menu (`config_save_on_exit` is `false`), and `writeConfig()` re-asserts our
   keys over that save (doc §8).

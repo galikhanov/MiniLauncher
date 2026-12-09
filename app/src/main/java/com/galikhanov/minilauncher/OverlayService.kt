@@ -35,7 +35,6 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import java.io.File
 import java.util.concurrent.Executors
 
 /*
@@ -47,7 +46,8 @@ class OverlayService : Service() {
 
     companion object {
         private const val TAG = "OverlayService"
-        const val EXTRA_ROM_PATH = "rom_path"
+        /** SaveStates.contentNames: the names the game's states may have. */
+        const val EXTRA_CONTENT_NAMES = "content_names"
         const val EXTRA_TITLE = "title"
         /** Core.name: the folder RetroArch files the game's states under. */
         const val EXTRA_CORE_NAME = "core_name"
@@ -69,7 +69,7 @@ class OverlayService : Service() {
     private val windowManager by lazy { getSystemService(WindowManager::class.java) }
     private val lifecycleOwner = OverlayLifecycleOwner()
     private val httpServer = AiServiceHttpServer(AI_SERVICE_PORT) { mainHandler.post(::show) }
-    private val library by lazy { GameLibrary(LauncherDatabase.get(this), filesDir) }
+    private val library by lazy { GameLibrary(LauncherDatabase.get(this), filesDir, contentResolver) }
     private lateinit var overlayView: View
 
     private val params = WindowManager.LayoutParams(
@@ -95,7 +95,7 @@ class OverlayService : Service() {
         }
     }
 
-    private var romPath: String? = null
+    private var contentNames: List<String>? = null
     private var coreName: String? = null
     private var gameTitle by mutableStateOf<String?>(null)
 
@@ -178,10 +178,10 @@ class OverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder = Binder()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        intent?.getStringExtra(EXTRA_ROM_PATH)?.let {
-            romPath = it
+        intent?.getStringArrayExtra(EXTRA_CONTENT_NAMES)?.let {
+            contentNames = it.toList()
             coreName = intent.getStringExtra(EXTRA_CORE_NAME)
-            gameTitle = intent.getStringExtra(EXTRA_TITLE) ?: File(it).nameWithoutExtension
+            gameTitle = intent.getStringExtra(EXTRA_TITLE)
             selectedSlot = 0
         }
         // Redelivered rather than sticky: the game outlives the launcher's
@@ -242,20 +242,26 @@ class OverlayService : Service() {
     }
 
     private fun readSlots() {
-        val rom = romPath
+        val content = contentNames
         val core = coreName
+        val storage = RetroArchStorage.find(this)
         val read = ++slotsRead
-        val taken = List(SaveStates.SLOT_COUNT) { slot ->
-            rom != null && core != null && SaveStates.slotFile(core, rom, slot).exists()
+        // One listing rather than a lookup per slot: each is a query to the storage provider
+        val names = if (content != null && core != null && storage != null) {
+            storage.childNames(SaveStates.coreDir(storage, core))
+        } else {
+            emptySet()
         }
+        val files = List(SaveStates.SLOT_COUNT) { slot -> SaveStates.slotFile(names, content.orEmpty(), slot) }
+        val taken = files.map { it != null }
         takenSlots = taken
         slotImages = List(SaveStates.SLOT_COUNT) { null }
-        if (rom == null || core == null) return
+        if (content == null || core == null || storage == null) return
         val maxWidth = (MenuDimens.SlotPanelMaxWidth.value * resources.displayMetrics.density).toInt()
         thumbnailLoader.execute {
-            val images = List(SaveStates.SLOT_COUNT) { slot ->
-                if (taken[slot]) SaveStates.loadThumbnail(SaveStates.thumbnailFile(core, rom, slot), maxWidth)
-                else null
+            val images = files.map { file ->
+                // Written by savestate_thumbnail_enable; absent for a state saved before it was set
+                file?.let { SaveStates.loadThumbnail(storage, "${SaveStates.coreDir(storage, core)}/$it.png", maxWidth) }
             }
             mainHandler.post { if (read == slotsRead) slotImages = images }
         }

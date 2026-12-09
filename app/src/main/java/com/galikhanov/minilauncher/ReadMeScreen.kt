@@ -11,6 +11,7 @@ private val SetupSteps = listOf(
     "Grant Permissions" to "Go to Options > Permissions and set every item.",
     "Add Your Consoles" to "Go to Options > Consoles, add the consoles you play and set a ROM Folder for each.",
     "Install RetroArch" to "Go to Options > Setup RetroArch > RetroArch.",
+    "Give Access to RetroArch's Folder" to "Go to Options > Setup RetroArch > Folder. The first time, it asks you to open RetroArch once.",
     "Install Cores" to "Go to Options > Setup RetroArch > Cores.",
     "Install Shaders (Optional)" to "Go to Options > Setup RetroArch > Shaders.",
     "Recommended Configuration (Optional)" to "Go to Options > Setup RetroArch > Configuration.",
@@ -33,9 +34,9 @@ private val ReadMeSettings = listOf(
         "confirm_quit = \"false\"",
     ),
     "Saving, loading and resuming" to listOf(
-        "rgui_config_directory = \"<storage>/MiniLauncher/config\"",
-        "savefile_directory = \"<storage>/MiniLauncher/saves\"",
-        "savestate_directory = \"<storage>/MiniLauncher/states\"",
+        "rgui_config_directory = \"<RetroArch>/MiniLauncher/config\"",
+        "savefile_directory = \"<RetroArch>/MiniLauncher/saves\"",
+        "savestate_directory = \"<RetroArch>/MiniLauncher/states\"",
         "sort_savestates_enable = \"true\"",
         "sort_savestates_by_content_enable = \"false\"",
         "savestate_thumbnail_enable = \"true\"",
@@ -59,7 +60,7 @@ fun ReadMeScreen(scroll: ScrollState) {
             Heading("For Reference: RetroArch Settings", Modifier.padding(top = MenuDimens.SectionGap * 2))
             Paragraph(
                 "Nothing to do here. MiniLauncher starts RetroArch with a settings file of its own, " +
-                    "MiniLauncher/retroarch.cfg. Set RetroArch up however you like and save it with Main Menu > " +
+                    "MiniLauncher/retroarch.cfg in RetroArch's own folder. Set RetroArch up however you like and save it with Main Menu > " +
                     "Configuration File > Save Current Configuration. Only the settings below are not yours to " +
                     "change: MiniLauncher sets them every time a game starts."
             )

@@ -13,8 +13,11 @@ class DiscSetsTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private fun file(name: String, content: String): File =
-        folder.newFile(name).also { it.writeText(content) }
+    private fun file(name: String, content: String): String =
+        folder.newFile(name).also { it.writeText(content) }.name
+
+    private fun readLines(name: String): List<String>? =
+        File(folder.root, name).takeIf { it.exists() }?.readLines()
 
     @Test
     fun playlistMembersAreItsEntriesByBareName() {
@@ -27,7 +30,7 @@ class DiscSetsTest {
         )
         assertEquals(
             listOf("Metal Gear Solid (USA) (Disc 1) (Rev 1).chd", "Metal Gear Solid (USA) (Disc 2) (Rev 1).chd"),
-            discSetMembers(m3u)
+            discSetMembers(m3u, readLines(m3u))
         )
     }
 
@@ -47,7 +50,7 @@ class DiscSetsTest {
         )
         assertEquals(
             listOf("Game (USA) (Track 1).bin", "Game (USA) (Track 2).bin", "track3.bin"),
-            discSetMembers(cue)
+            discSetMembers(cue, readLines(cue))
         )
     }
 
@@ -58,16 +61,16 @@ class DiscSetsTest {
         // Disc 2's cue is missing: listed as the playlist counts on it, with nothing under it
         assertEquals(
             listOf("Game (USA).m3u", "Game (USA) (Disc 1).cue", "Game (USA) (Disc 1).bin", "Game (USA) (Disc 2).cue"),
-            gameFiles(File(folder.root, "Game (USA).m3u"))
+            gameFiles("Game (USA).m3u", ::readLines)
         )
-        assertEquals(listOf("Game (USA).gba"), gameFiles(File(folder.root, "Game (USA).gba")))
+        assertEquals(listOf("Game (USA).gba"), gameFiles("Game (USA).gba", ::readLines))
     }
 
     @Test
     fun onlyPlaylistsAndCueSheetsAreSets() {
-        assertTrue(isDiscSet(File("a.M3U")))
-        assertTrue(isDiscSet(File("a.cue")))
-        assertFalse(isDiscSet(File("a.chd")))
-        assertEquals(emptyList<String>(), discSetMembers(File(folder.root, "missing.m3u")))
+        assertTrue(isDiscSet("a.M3U"))
+        assertTrue(isDiscSet("a.cue"))
+        assertFalse(isDiscSet("a.chd"))
+        assertEquals(emptyList<String>(), discSetMembers("missing.m3u", readLines("missing.m3u")))
     }
 }

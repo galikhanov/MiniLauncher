@@ -4,8 +4,9 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 
-// Y on the cores and shaders steps opens RetroArch, the one place they can be installed (doc §4.4)
-private val OpenRetroArchHint = listOf("Y" to "OPEN RETROARCH")
+// Y opens RetroArch on a step only it can show: installing cores and shaders
+// (doc §4.4), and the folders it keeps its files in
+val OpenRetroArchHint = listOf("Y" to "OPEN RETROARCH")
 
 /** [cores] as RetroArch's Core Downloader titles them, so the user finds the same words there. */
 @Composable

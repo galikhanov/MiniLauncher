@@ -62,6 +62,43 @@ fun DeleteAppScreen(label: String, scroll: ScrollState) {
     )
 }
 
+/** Before RetroArch's first start, which creates its media folder. */
+@Composable
+fun StartRetroArchScreen(scroll: ScrollState) {
+    MessageScreen(
+        title = "RetroArch Folder",
+        text = "Open RetroArch once, then come back. " +
+            "This creates the media folder where MiniLauncher keeps its saves, states and configuration.",
+        hints = listOf("B" to "BACK", "A" to "OPEN RETROARCH"),
+        scroll = scroll,
+    )
+}
+
+/** Before the system's folder picker, opened on RetroArch's media [folder]. */
+@Composable
+fun RetroArchFolderScreen(folder: String, scroll: ScrollState) {
+    MessageScreen(
+        title = "RetroArch Folder",
+        text = "Allow MiniLauncher to keep its saves, states and configuration in $folder.",
+        hints = listOf("B" to "BACK", "A" to "CONTINUE"),
+        scroll = scroll,
+    )
+}
+
+/** Before the system's folder picker, when RetroArch has no media [folder]: it may keep its files elsewhere. */
+@Composable
+fun RetroArchOtherFolderScreen(folder: String, scroll: ScrollState) {
+    MessageScreen(
+        title = "RetroArch Folder",
+        text = "Allow MiniLauncher to keep its saves, states and configuration in RetroArch's folder. " +
+            "That is usually $folder, or RetroArch at the top of internal storage. " +
+            "RetroArch's Settings > Directory lists the folders inside it.",
+        leadingHints = OpenRetroArchHint,
+        hints = listOf("B" to "BACK", "A" to "CONTINUE"),
+        scroll = scroll,
+    )
+}
+
 @ScreenPreviews
 @Composable
 private fun RemoveConsoleScreenPreview() {
@@ -72,4 +109,22 @@ private fun RemoveConsoleScreenPreview() {
 @Composable
 private fun DeleteAppScreenPreview() {
     DeleteAppScreen(label = "Stardew Valley", scroll = rememberScrollState())
+}
+
+@ScreenPreviews
+@Composable
+private fun StartRetroArchScreenPreview() {
+    StartRetroArchScreen(scroll = rememberScrollState())
+}
+
+@ScreenPreviews
+@Composable
+private fun RetroArchFolderScreenPreview() {
+    RetroArchFolderScreen(folder = "Android/media/com.retroarch.aarch64", scroll = rememberScrollState())
+}
+
+@ScreenPreviews
+@Composable
+private fun RetroArchOtherFolderScreenPreview() {
+    RetroArchOtherFolderScreen(folder = "Android/media/com.retroarch.aarch64", scroll = rememberScrollState())
 }

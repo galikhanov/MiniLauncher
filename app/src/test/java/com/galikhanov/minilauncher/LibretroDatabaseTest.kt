@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.util.zip.CRC32
 
 class LibretroDatabaseTest {
@@ -125,7 +124,6 @@ class LibretroDatabaseTest {
 
     @Test
     fun aMatchKeepsItsOwnDumpsRomName() {
-        val rom = File.createTempFile("rom", ".nes").apply { deleteOnExit(); writeBytes(byteArrayOf(1, 2, 3)) }
         val crc = "%08x".format(CRC32().apply { update(byteArrayOf(1, 2, 3)) }.value)
         val index = DatabaseIndex(
             listOf(
@@ -133,14 +131,13 @@ class LibretroDatabaseTest {
                 record("Nova the Squirrel", "Nova the Squirrel (2019-04-30)(NovaSquirrel)[Build 1405].nes", crc),
             )
         )
-        val hit = index.find(rom, setOf("nes"))!!
+        val hit = index.find("rom.nes", crc = { crc }, discs = { emptyList() })!!
         assertEquals("Nova the Squirrel (2019-04-30)(NovaSquirrel)[Build 1405].nes", hit.romName)
         // The merged details still come from whichever dump has them
         assertEquals("NovaSquirrel", hit.developer)
 
-        val byName = File(rom.parentFile, "Nova the Squirrel (2019-04-30)(NovaSquirrel)[Build 1405].nes")
-            .apply { deleteOnExit(); writeBytes(byteArrayOf(9)) }
-        assertEquals(byName.name, index.find(byName, setOf("nes"))!!.romName)
+        val byName = "Nova the Squirrel (2019-04-30)(NovaSquirrel)[Build 1405].nes"
+        assertEquals(byName, index.find(byName, crc = { "ffffffff" }, discs = { emptyList() })!!.romName)
     }
 
     @Test

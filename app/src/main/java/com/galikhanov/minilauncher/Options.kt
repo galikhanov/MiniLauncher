@@ -1,6 +1,7 @@
 package com.galikhanov.minilauncher
 
 import android.content.Context
+import android.net.Uri
 import android.view.KeyEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,8 @@ class OptionsStore(context: Context) {
         private const val PREFS = "launcher_options"
         private const val KEY_MENU_BUTTON = "menu_button"
         private const val KEY_SHOW_READ_ME = "show_read_me"
+        private const val KEY_RETROARCH_FOLDER = "retroarch_folder"
+        private const val KEY_RETROARCH_OPENED_FOR = "retroarch_opened_for"
 
         // The one choice that is not also a RetroPad button, so it never doubles as a press in the game
         val DEFAULT_MENU_BUTTON = MenuButton.Back
@@ -51,6 +54,19 @@ class OptionsStore(context: Context) {
             storedShowReadMe = value
             prefs.edit { putBoolean(KEY_SHOW_READ_ME, value) }
         }
+
+    /** The tree the user picked as RetroArch's folder. */
+    var retroArchFolder: Uri?
+        get() = prefs.getString(KEY_RETROARCH_FOLDER, null)?.let(Uri::parse)
+        set(value) = prefs.edit { putString(KEY_RETROARCH_FOLDER, value?.toString()) }
+
+    /**
+     * The install of RetroArch, by its first install time, that the user was
+     * last sent to open once; a reinstall is asked again.
+     */
+    var retroArchOpenedFor: Long
+        get() = prefs.getLong(KEY_RETROARCH_OPENED_FOR, 0)
+        set(value) = prefs.edit { putLong(KEY_RETROARCH_OPENED_FOR, value) }
 
     private fun loadMenuButton(): MenuButton {
         val stored = prefs.getString(KEY_MENU_BUTTON, null)

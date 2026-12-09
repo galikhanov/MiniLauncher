@@ -1,5 +1,6 @@
 package com.galikhanov.minilauncher
 
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.database.sqlite.SQLiteConstraintException
 import android.os.SystemClock
@@ -8,10 +9,9 @@ import java.io.File
 /*
  * A game row is a file in its console's ROM folder, kept in step with the
  * folder by its modification time, which changes whenever a file in it is
- * added, removed or renamed (verified on the Retroid's exFAT SD card through
- * FUSE). A folder whose time matches the one stored at its last scan is listed
- * from the database alone: listing it through the storage FUSE daemon costs
- * about 0.4 ms per entry, a second for a large folder.
+ * added, removed or renamed (verified on the Retroid's exFAT SD card). A
+ * folder whose time matches the one stored at its last scan is listed from
+ * the database alone: listing a large folder takes about two seconds.
  */
 
 data class Game(val typeId: String, val fileName: String, val title: String)
@@ -27,7 +27,11 @@ data class GameMetadata(
     val genre: String?,
 )
 
-class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
+class GameLibrary(
+    private val database: LauncherDatabase,
+    filesDir: File,
+    private val resolver: ContentResolver,
+) {
 
     companion object {
         private const val RECENT_LIMIT = 1000
@@ -68,7 +72,7 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         val folder = folder(console) ?: return false
         // Read before the listing: a file copied in meanwhile moves the time
         // past this one, and the next open scans again
-        val modified = folder.lastModified()
+        val modified = folder.modified() ?: return false
         if (modified == scannedAt(console.typeId)) return true
         val files = romFiles(folder, console.type.extensions) ?: return false
         try {
@@ -230,12 +234,12 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
 
     fun database(system: String): File = File(databaseDir, "$system.rdb")
 
-    private fun folder(console: Console): File? =
-        console.romsDir.takeIf { it.isNotEmpty() }?.let(::File)?.takeIf { it.isDirectory }
+    /** Null until the console's folder is picked. */
+    fun folder(console: Console): RomFolder? = console.romsTree?.let { RomFolder(resolver, it) }
 
     private fun scannedAt(typeId: String): Long? =
         database.readableDatabase.rawQuery(
-            "SELECT roms_dir_modified FROM consoles WHERE type_id = ?",
+            "SELECT roms_tree_modified FROM consoles WHERE type_id = ?",
             arrayOf(typeId),
         ).use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null }
 
@@ -243,8 +247,8 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
     private fun scanned(consoles: List<Console>): List<Console>? {
         val readable = ArrayList<Console>()
         for (console in consoles) {
-            val folder = folder(console) ?: continue
-            if (folder.lastModified() != scannedAt(console.typeId)) return null
+            val modified = folder(console)?.modified() ?: continue
+            if (modified != scannedAt(console.typeId)) return null
             readable += console
         }
         return readable
@@ -292,7 +296,7 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
 
     // Adds and removes rows rather than rewriting them, so a game still in the
     // folder keeps its metadata and plays
-    private fun reconcile(console: Console, files: List<File>, modified: Long) {
+    private fun reconcile(console: Console, files: List<String>, modified: Long) {
         val db = database.writableDatabase
         val gone = HashMap<String, Long>()
         db.beginTransaction()
@@ -305,9 +309,9 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
                 "INSERT INTO games (console_type_id, file_name) VALUES (?, ?)"
             )
             for (file in files) {
-                if (gone.remove(file.name) != null) continue
+                if (gone.remove(file) != null) continue
                 insert.bindString(1, console.typeId)
-                insert.bindString(2, file.name)
+                insert.bindString(2, file)
                 insert.executeInsert()
             }
             for (id in gone.values) db.delete("games", "id = ?", arrayOf(id.toString()))
@@ -315,9 +319,9 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
             // its time cleared, and must keep it cleared to be scanned
             db.update(
                 "consoles",
-                ContentValues().apply { put("roms_dir_modified", modified) },
-                "type_id = ? AND roms_dir = ?",
-                arrayOf(console.typeId, console.romsDir),
+                ContentValues().apply { put("roms_tree_modified", modified) },
+                "type_id = ? AND roms_tree = ?",
+                arrayOf(console.typeId, console.romsTree.toString()),
             )
             db.setTransactionSuccessful()
         } finally {
@@ -325,7 +329,7 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         }
         // Box art is named without the extension, so a file still in the
         // folder under another extension keeps what it shares
-        val kept = files.mapTo(HashSet()) { it.nameWithoutExtension }
+        val kept = files.mapTo(HashSet()) { it.substringBeforeLast('.') }
         for (fileName in gone.keys) {
             if (fileName.substringBeforeLast('.') !in kept) boxArt(console.typeId, fileName).delete()
         }
@@ -337,11 +341,12 @@ class GameLibrary(private val database: LauncherDatabase, filesDir: File) {
         }
 }
 
-/** Null for a folder that cannot be read: any folder without All Files Access on stock Android 11+ (doc §8). */
-private fun romFiles(folder: File, extensions: Set<String>): List<File>? {
-    val files = (folder.listFiles() ?: return null)
-        // isFile last: it is a stat per file, where the name checks are free
-        .filter { !it.name.startsWith(".") && it.extension.lowercase() in extensions && it.isFile }
-    val members = files.filter(::isDiscSet).flatMap(::discSetMembers).mapTo(HashSet()) { it.lowercase() }
-    return files.filterNot { it.name.lowercase() in members }
+/** Null for a folder that cannot be read. */
+private fun romFiles(folder: RomFolder, extensions: Set<String>): List<String>? {
+    val files = (folder.fileNames() ?: return null)
+        .filter { !it.startsWith(".") && it.substringAfterLast('.', "").lowercase() in extensions }
+    val members = files.filter(::isDiscSet)
+        .flatMap { discSetMembers(it, folder.readLines(it)) }
+        .mapTo(HashSet()) { it.lowercase() }
+    return files.filterNot { it.lowercase() in members }
 }

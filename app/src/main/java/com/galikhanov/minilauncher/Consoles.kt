@@ -1,34 +1,23 @@
 package com.galikhanov.minilauncher
 
 import android.content.ContentValues
+import android.net.Uri
 import androidx.compose.runtime.mutableStateListOf
 
 data class Console(
     val type: ConsoleType,
-    val retroarchPkg: String,
     val core: Core,
-    /** Empty until one is picked: no folder is right by default. */
-    val romsDir: String,
-    /** The page its games are downloaded from (WebDownloads.kt); null until one is entered. */
-    val webSource: String? = null,
+    /**
+     * The ROM folder, as the tree the user picked, whose kept grant is lent
+     * to RetroArch; null until one is picked, as no folder is right by default.
+     */
+    val romsTree: Uri? = null,
 ) {
     val typeId: String get() = type.id
 }
 
-/** A row of the retroarch_builds table (doc §4). [abi] is what the console's settings show. */
-data class RetroArchBuild(val pkg: String, val abi: String, val storeName: String)
-
 /** The added consoles: Compose state and `consoles` rows, every change written through. */
 class ConsoleStore(private val database: LauncherDatabase) {
-
-    companion object {
-        // The build this design was verified against (doc §1), and what the target device runs
-        const val DEFAULT_RETROARCH_PKG = "com.retroarch.aarch64"
-    }
-
-    val builds: List<RetroArchBuild> = loadBuilds()
-
-    fun build(pkg: String): RetroArchBuild = builds.first { it.pkg == pkg }
 
     /** In name order, which is how home lists them. */
     val consoles = mutableStateListOf<Console>().apply { addAll(load().sortedBy(::sortKey)) }
@@ -42,13 +31,11 @@ class ConsoleStore(private val database: LauncherDatabase) {
     fun save(console: Console) {
         val existing = consoles.indexOfFirst { it.typeId == console.typeId }
         val values = ContentValues().apply {
-            put("retroarch_package", console.retroarchPkg)
             put("core", console.core.file)
-            put("roms_dir", console.romsDir)
-            put("web_source", console.webSource)
+            put("roms_tree", console.romsTree?.toString())
         }
         if (existing >= 0) {
-            if (consoles[existing].romsDir != console.romsDir) values.putNull("roms_dir_modified")
+            if (consoles[existing].romsTree != console.romsTree) values.putNull("roms_tree_modified")
             database.writableDatabase.update("consoles", values, "type_id = ?", arrayOf(console.typeId))
             consoles[existing] = console
         } else {
@@ -67,23 +54,11 @@ class ConsoleStore(private val database: LauncherDatabase) {
 
     private fun sortKey(console: Console) = console.type.name.lowercase()
 
-    private fun loadBuilds(): List<RetroArchBuild> =
-        database.readableDatabase.rawQuery(
-            "SELECT package, abi, store_name FROM retroarch_builds ORDER BY rowid",
-            null,
-        ).use { cursor ->
-            buildList {
-                while (cursor.moveToNext()) {
-                    add(RetroArchBuild(cursor.getString(0), cursor.getString(1), cursor.getString(2)))
-                }
-            }
-        }
-
     // A type the catalogue has dropped keeps its row but is not listed; a
     // dropped core falls back to the type's default
     private fun load(): List<Console> =
         database.readableDatabase.rawQuery(
-            "SELECT type_id, retroarch_package, core, roms_dir, web_source FROM consoles",
+            "SELECT type_id, core, roms_tree FROM consoles",
             null,
         ).use { cursor ->
             buildList {
@@ -92,10 +67,8 @@ class ConsoleStore(private val database: LauncherDatabase) {
                     add(
                         Console(
                             type = type,
-                            retroarchPkg = cursor.getString(1),
-                            core = type.core(cursor.getString(2)) ?: type.cores.first(),
-                            romsDir = cursor.getString(3),
-                            webSource = cursor.getString(4),
+                            core = type.core(cursor.getString(1)) ?: type.cores.first(),
+                            romsTree = cursor.getString(2)?.let(Uri::parse),
                         )
                     )
                 }

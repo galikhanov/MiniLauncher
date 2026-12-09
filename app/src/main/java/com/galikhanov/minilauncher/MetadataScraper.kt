@@ -1,5 +1,6 @@
 package com.galikhanov.minilauncher
 
+import android.os.ParcelFileDescriptor
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,6 +13,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.net.ConnectException
 import java.net.HttpURLConnection
@@ -19,7 +21,6 @@ import java.net.URL
 import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.util.zip.CRC32
-import java.util.zip.ZipFile
 
 /*
  * Metadata and box art from libretro's own data, which takes no account or
@@ -156,12 +157,12 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
             val pending = library.unscraped(console.typeId)
             if (pending.isEmpty()) continue
             progress = Progress(done, total, type.name)
+            val folder = library.folder(console) ?: continue
             val databases = type.libretroNames.map { system -> system to database(system) }
             for ((gameId, fileName) in pending) {
                 currentCoroutineContext().ensureActive()
-                val rom = File(console.romsDir, fileName)
                 val hit = databases.firstNotNullOfOrNull { (system, database) ->
-                    database.find(rom, type.extensions)?.let { system to it }
+                    database.find(fileName, folder, type.extensions)?.let { system to it }
                 }
                 if (hit != null) {
                     val (system, record) = hit
@@ -171,7 +172,7 @@ class MetadataScraper(private val library: GameLibrary, private val scope: Corou
                         download(boxArtUrl(system, name), art)
                     }
                     // A playlist found through one disc stands for all of them
-                    val playlist = rom.extension.equals("m3u", ignoreCase = true)
+                    val playlist = fileName.endsWith(".m3u", ignoreCase = true)
                     val title = displayTitle(if (playlist) discSetName(record.name) else record.name)
                     library.putMetadata(
                         gameId,
@@ -291,38 +292,49 @@ internal class DatabaseIndex(records: List<LibretroRecord>) {
         }
     }
 
-    fun find(rom: File, extensions: Set<String>): LibretroRecord? {
-        if (rom.extension.equals("m3u", ignoreCase = true)) {
-            val disc = discSetMembers(rom).firstOrNull()?.let { byName[File(it).nameWithoutExtension.lowercase()] }
-            return disc ?: byName[rom.nameWithoutExtension.lowercase()]
+    fun find(rom: String, folder: RomFolder, extensions: Set<String>): LibretroRecord? =
+        find(
+            rom,
+            crc = { folder.open(rom)?.use { romCrc(rom, it, extensions) } },
+            discs = { discSetMembers(rom, folder.readLines(rom)) },
+        )
+
+    /** [crc] is the ROM's, null when unknown; [discs] are a playlist's members. */
+    fun find(rom: String, crc: () -> String?, discs: () -> List<String>): LibretroRecord? {
+        val byRomName = byName[rom.substringBeforeLast('.').lowercase()]
+        if (rom.endsWith(".m3u", ignoreCase = true)) {
+            val disc = discs().firstOrNull()?.let { byName[it.substringBeforeLast('.').lowercase()] }
+            return disc ?: byRomName
         }
-        return romCrc(rom, extensions)?.let { byCrc[it] } ?: byName[rom.nameWithoutExtension.lowercase()]
+        return crc()?.let { byCrc[it] } ?: byRomName
     }
 
     // A zip's central directory carries each entry's CRC; the ROM is the entry
     // with one of the console's extensions, or the only one
-    private fun romCrc(rom: File, extensions: Set<String>): String? {
-        if (rom.extension.equals("zip", ignoreCase = true)) {
+    private fun romCrc(rom: String, file: ParcelFileDescriptor, extensions: Set<String>): String? {
+        // Left open: closing it would close the caller's descriptor
+        val input = FileInputStream(file.fileDescriptor)
+        if (rom.endsWith(".zip", ignoreCase = true)) {
             return try {
-                ZipFile(rom).use { zip ->
-                    val entries = zip.entries().toList().filterNot { it.isDirectory }
-                    val entry = entries.firstOrNull { it.name.substringAfterLast('.').lowercase() in extensions }
-                        ?: entries.singleOrNull()
-                    entry?.crc?.takeIf { it >= 0 }?.let { "%08x".format(it) }
-                }
+                val entries = zipEntries(input.channel).filterNot { it.name.endsWith('/') }
+                val entry = entries.firstOrNull { it.name.substringAfterLast('.').lowercase() in extensions }
+                    ?: entries.singleOrNull()
+                entry?.let { "%08x".format(it.crc) }
             } catch (e: IOException) {
                 null
             }
         }
-        if (rom.length() > MAX_HASHED_BYTES) return null
+        if (file.statSize > MAX_HASHED_BYTES) return null
         val crc = CRC32()
         val buffer = ByteArray(64 * 1024)
-        rom.inputStream().use { input ->
+        try {
             while (true) {
                 val read = input.read(buffer)
                 if (read < 0) break
                 crc.update(buffer, 0, read)
             }
+        } catch (e: IOException) {
+            return null
         }
         return "%08x".format(crc.value)
     }

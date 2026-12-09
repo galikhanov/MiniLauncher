@@ -251,11 +251,6 @@ private fun ConsoleOptionsPreview() {
         title = "Nintendo 64",
         options = listOf(
             MenuEntry(
-                label = "RetroArch",
-                description = "RetroArch build that games are launched into.",
-                value = "AArch64",
-            ),
-            MenuEntry(
                 label = "Core",
                 description = "Emulator core RetroArch loads for this console.",
                 value = "mupen64plus_next_gles3",

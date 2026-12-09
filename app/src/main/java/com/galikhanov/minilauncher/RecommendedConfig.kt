@@ -1,7 +1,6 @@
 package com.galikhanov.minilauncher
 
-import android.content.pm.PackageManager
-import java.io.File
+import android.content.Context
 
 /*
  * The setup's Configuration step: keys for the launcher's config, and for each
@@ -68,45 +67,36 @@ object RecommendedConfig {
         )) put(core, "handheld/lcd3x.glslp")
     }
 
-    private class Write(val file: File, val run: () -> Unit)
+    private class Write(val name: String, val run: () -> Unit)
 
-    /** What [apply] would write, as paths under LAUNCHER_DIR. */
-    fun files(packageManager: PackageManager, consoles: List<Console>): List<String> =
-        writes(packageManager, consoles).map { it.file.toRelativeString(File(LAUNCHER_DIR)) }
+    /** What [apply] would write, as paths under the launcher's folder. */
+    fun files(context: Context, consoles: List<Console>): List<String> = writes(context, consoles).map { it.name }
 
-    fun apply(packageManager: PackageManager, consoles: List<Console>) {
-        writes(packageManager, consoles).forEach { it.run() }
+    fun apply(context: Context, consoles: List<Console>) {
+        writes(context, consoles).forEach { it.run() }
     }
 
-    // One list behind both, so what the confirmation names is what the press writes
-    private fun writes(packageManager: PackageManager, consoles: List<Console>): List<Write> {
-        val config = File(RetroArchLaunch.CONFIG_PATH)
-        val writes = mutableListOf(Write(config) { writeKeys(config, CONFIG) })
-        // Every file is named after the core alone, so consoles sharing one,
-        // on one RetroArch build or two, share its files
-        for (console in consoles.distinctBy { it.core }) {
-            val core = console.core
-            val dir = File(RetroArchLaunch.CONFIG_DIR, core.name)
+    // One list behind both, so what the confirmation names is what the press
+    // writes. Empty until the folder is granted: the Configuration row asks
+    // for it first.
+    private fun writes(context: Context, consoles: List<Console>): List<Write> {
+        val storage = RetroArchStorage.find(context) ?: return emptyList()
+        val writes = mutableListOf<Write>()
+        fun write(path: String, text: () -> String) {
+            writes += Write(path.removePrefix("${storage.dir}/")) { storage.writeText(path, text()) }
+        }
+        write(RetroArchLaunch.configPath(storage)) { RetroArchLaunch.configLines(CONFIG) }
+        // Every file is named after the core alone, so consoles sharing one share its files
+        for (core in consoles.map { it.core }.distinct()) {
+            val dir = "${RetroArchLaunch.configDir(storage)}/${core.name}"
             CORE_OPTIONS[core.file]?.let { keys ->
-                val file = File(dir, "${core.name}.opt")
-                writes += Write(file) { writeKeys(file, keys) }
+                write("$dir/${core.name}.opt") { RetroArchLaunch.configLines(keys) }
             }
             CORE_SHADERS[core.file]?.let { preset ->
-                // The shaders are in RetroArch's private storage: a path we can
-                // name but not check, and RetroArch follows it from our file
-                val dataDir = RetroArchLaunch.dataDir(packageManager, console.retroarchPkg) ?: return@let
-                val file = File(dir, "${core.name}.glslp")
-                writes += Write(file) {
-                    dir.mkdirs()
-                    file.writeText("#reference \"$dataDir/shaders/shaders_glsl/$preset\"\n")
-                }
+                val dataDir = RetroArchLaunch.dataDir(context.packageManager) ?: return@let
+                write("$dir/${core.name}.glslp") { "#reference \"$dataDir/shaders/shaders_glsl/$preset\"\n" }
             }
         }
         return writes
-    }
-
-    private fun writeKeys(file: File, keys: Map<String, String>) {
-        file.parentFile?.mkdirs()
-        file.writeText(RetroArchLaunch.configLines(keys))
     }
 }
