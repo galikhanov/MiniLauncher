@@ -30,6 +30,15 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 - Install on connected device: `./gradlew installDebug`
 - Unit tests: `./gradlew test`
 - Single test class: `./gradlew :app:testDebugUnitTest --tests "com.galikhanov.minilauncher.LibretroDatabaseTest"`
+- Release: `./gradlew assembleRelease` (the APK for GitHub) and `./gradlew bundleRelease`
+  (the bundle for Play), both in `app/build/outputs/`. They are signed only when a
+  `keystore.properties` in the project root names the key: `storeFile` (its path, absolute
+  or from the project root), `storePassword`, `keyAlias` and `keyPassword`. That file and the
+  keystore stay out of git; without them the release builds unsigned. One key signs both, so
+  a Play install and a GitHub APK can update each other: on Play, upload it as the app
+  signing key rather than let Google make one.
+- A release build runs R8. Install one on the Retroid and play a game through the overlay
+  before shipping: a debug build never shows what R8 removed.
 
 There is no emulator workflow — the app only makes sense against real RetroArch on a real
 device (loopback HTTP/UDP, overlay windows, gamepad input). Verification is manual on the
