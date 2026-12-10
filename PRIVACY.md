@@ -10,7 +10,8 @@ anyone else.
 
 - **The consoles you add, the folders you pick, your games' details and box art, and how
   often and how long you play.** These are kept in MiniLauncher's own storage, which
-  Android deletes when you uninstall MiniLauncher.
+  Android deletes when you uninstall MiniLauncher. MiniLauncher opts out of Android's
+  backup to your Google account, so they are not copied there.
 - **The RetroArch settings, saves and states MiniLauncher keeps for you.** These are in a
   folder inside RetroArch's folder, `Android/media/com.retroarch.aarch64/MiniLauncher`
   unless you picked another. Uninstalling MiniLauncher leaves them; delete the folder
@@ -41,7 +42,8 @@ device can reach it.
 - **Home app**: to be your home screen.
 - **Draw over other apps**: the in-game menu, drawn over RetroArch.
 - **Run in the foreground**: once you start a game, the service behind the in-game menu
-  keeps running, and Android lists it among the notifications.
+  keeps running, and Android lists it as running. MiniLauncher never asks to show
+  notifications; this one appears only on Android 12 and earlier, or once you allow it.
 - **Internet**: the metadata download above.
 - **Delete apps**: **Delete** in an app's menu asks Android to uninstall that app, and
   Android confirms with you first.

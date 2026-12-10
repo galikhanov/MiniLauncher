@@ -21,8 +21,11 @@
         </intent>
     </queries>
 
+    <!-- No cloud backup: the box art and libretro's databases soon pass Auto
+         Backup's 25 MB limit, past which Android backs up nothing, and a restore
+         would bring back ROM folders without their grants -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

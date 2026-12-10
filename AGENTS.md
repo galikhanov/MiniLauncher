@@ -10,7 +10,7 @@ MiniLauncher is an Android app (Kotlin + Jetpack Compose) that recreates a MinUI
 handheld experience on top of stock Play Store RetroArch: a minimal launcher starts ROMs in
 RetroArch, and one physical button mid-game opens a custom overlay menu (save/load/quit)
 without ever showing RetroArch's own UI. Target device: Retroid handheld, Android 14,
-RetroArch 1.22.2 (`com.retroarch.aarch64`). Currently a verified proof of concept.
+RetroArch 1.22.2 (`com.retroarch.aarch64`).
 
 **Read [doc/retroarch-overlay-launcher.md](doc/retroarch-overlay-launcher.md) before
 changing anything that touches RetroArch integration.** It is the authoritative design

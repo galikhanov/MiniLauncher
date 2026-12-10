@@ -461,14 +461,14 @@ RetroArch's own data directory, which RetroArch reads itself.
 load. The fallback, as in Lemuroid, is to copy the ROM into RetroArch's own storage through
 its provider and pass that path. It costs time and space, which hurts for disc images.
 
-**Web Source: finding the downloads** ([WebDownloads.kt:95-155](../app/src/main/java/com/galikhanov/minilauncher/WebDownloads.kt#L95)).
+**Web Source: finding the downloads** (`WebDownloads.kt:95-155`, removed in 6179a45).
 Without All Files Access, a `MediaStore.Downloads` query returns only rows the caller owns.
 The only other option is legacy write, which does not apply
 ([AccessChecker.java:283-296](https://android.googlesource.com/platform/packages/providers/MediaProvider/+/refs/heads/android14-release/src/com/android/providers/media/AccessChecker.java#283);
 the legacy-read branch at :124-130 covers legacy apps only). Chrome's rows are invisible, and
 so is the "still downloading" state.
 
-**Web Source: moving a file** ([WebDownloads.kt:159](../app/src/main/java/com/galikhanov/minilauncher/WebDownloads.kt#L159)).
+**Web Source: moving a file** (`WebDownloads.kt:159`, removed in 6179a45).
 A rename is denied, because the file is not ours (§3), and `Download/` cannot be a tree (§2).
 A move becomes a copy into the ROM tree followed by a delete of the original.
 

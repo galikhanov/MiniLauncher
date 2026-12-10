@@ -1,5 +1,6 @@
 package com.galikhanov.minilauncher
 
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
@@ -269,6 +270,9 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    // KEYCODE_BACK here is the pad's B through the fallback keymap; the back
+    // gesture never arrives as a key and reaches back() through BackHandler
+    @SuppressLint("GestureBackNavigation")
     private fun onKey(code: Int, repeat: Boolean) {
         val current = screen
         val walk = when (code) {
@@ -455,7 +459,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun gameEntries(games: List<Game>): List<MenuEntry> = games.mapNotNull { game ->
-        val console = consoles.find(game.typeId) ?: return@mapNotNull null
+        consoles.find(game.typeId) ?: return@mapNotNull null
         GameEntry(game.title, game.typeId, game.fileName) { open(Screen.Game(game.typeId, game.fileName)) }
     }
 
