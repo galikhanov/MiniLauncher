@@ -8,12 +8,6 @@ mid-game brings up a small menu to save, load or quit.
   <img src="doc/media/demo.gif" width="620" alt="Starting Old Towers from MiniLauncher, saving from the in-game menu, and quitting back to the game's page">
 </p>
 
-<p align="center">
-  <img src="doc/media/screenshots/home.png" width="32%" alt="The home screen: Recently Played, two consoles, Games, Apps and Read Me">
-  <img src="doc/media/screenshots/game-page.png" width="32%" alt="Old Towers' page: box art, year, genre, developer, publisher and play time">
-  <img src="doc/media/screenshots/load.png" width="32%" alt="The in-game menu on Load, showing a picture of the saved moment">
-</p>
-
 <p align="center"><sub>The games shown are free homebrew: Old Towers by RetroSouls, CC BY-NC-SA 4.0.</sub></p>
 
 ## What makes it different
@@ -261,15 +255,16 @@ RetroArch.
   and box art.
 - [Daijishō](https://github.com/TapiocaFox/Daijishou), whose platform definitions the
   console list comes from.
-- The free homebrew games in the GIF and screenshots:
+- The free homebrew games in the GIF and the Google Play screenshots:
   [Old Towers](https://retrosouls.itch.io/old-towers) by RetroSouls (game by Denis Grachev,
-  music by Oleg Nikitin), CC BY-NC-SA 4.0, and
-  [Miniplanets](https://sik.itch.io/miniplanets) by Sik.
+  music by Oleg Nikitin), CC BY-NC-SA 4.0,
+  [Miniplanets](https://sik.itch.io/miniplanets) by Sik, and
+  [Tobu Tobu Girl](https://tangramgames.itch.io/tobutobugirl) by Tangram Games.
 
 MiniLauncher is not affiliated with any of them.
 
 ## License
 
 MiniLauncher is released under the [MIT License](LICENSE). The font, the console list and
-the games shown in the GIF and screenshots come under their own licenses: see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+the games shown in the GIF and the Google Play screenshots come under their own licenses:
+see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

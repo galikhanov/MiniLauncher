@@ -106,9 +106,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## Games in the GIF and screenshots
 
-`doc/media/` holds the README's GIF and screenshots and those of the Google Play listing,
-taken on a Retroid handheld. They show free homebrew games, which stay their authors' and
-are under their own licenses:
+`doc/media/` holds the README's GIF and the Google Play listing's screenshots, taken on a
+Retroid handheld. They show free homebrew games, which stay their authors' and are under
+their own licenses:
 
 - **Old Towers**, by RetroSouls: game by Denis Grachev, music by Oleg Nikitin. Licensed
   under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/); the
