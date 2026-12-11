@@ -97,38 +97,19 @@ details.
 
 ## Setup
 
-**SELECT** on the home screen opens **Options**. Each step points to the screen that
-does it; the screen itself says the rest.
+**SELECT** on the home screen opens **Options**. These are the steps of **Read Me** on
+MiniLauncher's home screen:
 
-1. **Grant permissions**: **Options > Permissions**, and set every item:
-   - **Home App** makes MiniLauncher the home screen.
-   - **Overlay** lets the in-game menu draw over RetroArch.
-2. **Add your consoles**: **Options > Consoles**. **A** on a console adds it and opens its
-   settings, where you pick its **ROM Folder** in Android's folder picker and allow
-   MiniLauncher to read it. The core already has a sensible default.
-3. **Install RetroArch**: **Options > Setup RetroArch > RetroArch** opens the Play Store.
-4. **Give access to RetroArch's folder**: **Options > Setup RetroArch > Folder**. The
-   first time, it asks you to open RetroArch once, which creates RetroArch's media folder.
-   Back in MiniLauncher, Android's folder picker opens on that folder: **Use This Folder**,
-   then **Allow**. If RetroArch keeps its files somewhere else, pick that folder instead:
-   RetroArch's **Settings > Directory** lists the folders inside it (**Y** opens
-   RetroArch). MiniLauncher keeps its RetroArch settings, saves and states there.
-5. **Install cores**: **Options > Setup RetroArch > Cores** lists the cores your consoles
-   need. Press **Y** to open RetroArch, then go to **Main Menu > Online Updater > Core
-   Downloader** and install each one.
-6. **Install shaders** (optional): **Options > Setup RetroArch > Shaders**, then **Y** and
-   **Main Menu > Online Updater > Update GLSL Shaders**.
-7. **Recommended configuration** (optional): **Options > Setup RetroArch > Configuration**
-   writes MiniLauncher's suggested RetroArch settings: integer scaling, no on-screen touch
-   controls, no RetroArch notices over the game (loading, controller, save and load), a CRT
-   or LCD shader to suit each added console, and Game Boy and Game Boy
-   Advance colours closer to the real screen. It replaces the files it lists, so any
-   RetroArch settings saved for MiniLauncher before are reset. Do this after adding your
-   consoles and installing shaders, and again whenever you add a console.
-
-If you skipped step 4, the first game you start asks for RetroArch's folder.
-
-Once you're set up, **Options > Hide Read Me** takes the Read Me off the home screen.
+1. **Grant Permissions.** Go to **Options > Permissions** and set every item.
+2. **Add Your Consoles.** Go to **Options > Consoles**, add the consoles you play and set a
+   **ROM Folder** for each.
+3. **Install RetroArch.** Go to **Options > Setup RetroArch > RetroArch**.
+4. **Give Access to RetroArch's Folder.** Go to **Options > Setup RetroArch > Folder**. The
+   first time, it asks you to open RetroArch once.
+5. **Install Cores.** Go to **Options > Setup RetroArch > Cores**.
+6. **Install Shaders (Optional).** Go to **Options > Setup RetroArch > Shaders**.
+7. **Recommended Configuration (Optional).** Go to **Options > Setup RetroArch >
+   Configuration**.
 
 ## Buttons
 
@@ -165,7 +146,9 @@ unless you save it:
 - Core options are saved by RetroArch on its own.
 
 A few settings are MiniLauncher's and are set again every time a game starts: the menu
-button, how quitting works, and where saves go. The Read Me lists them.
+button, how quitting works, and where saves go. The Read Me lists them, and
+[RetroArchLaunch.kt](app/src/main/java/com/galikhanov/minilauncher/RetroArchLaunch.kt) sets
+them.
 
 ## Your files
 

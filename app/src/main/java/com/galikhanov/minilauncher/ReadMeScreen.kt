@@ -6,7 +6,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
-// Each step points to the screen that does it, whose own descriptions and hints say how
+// Each step points to the screen that does it, whose own descriptions and hints say how.
+// README.md's Setup copies these steps: change both together.
 private val SetupSteps = listOf(
     "Grant Permissions" to "Go to Options > Permissions and set every item.",
     "Add Your Consoles" to "Go to Options > Consoles, add the consoles you play and set a ROM Folder for each.",
