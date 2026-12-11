@@ -256,8 +256,9 @@ changes need a full restart (`am force-stop` during development).
 
 ### 4.4 Getting cores and shaders onto the device
 
-The launcher cannot install either, which is why the setup's Cores and Shaders steps
-(`SetupScreens.kt`) are instructions with a button that opens RetroArch's menu. What was established from RetroArch's Android sources and libretro's Play Store
+The launcher cannot install either. Cores take the setup's Cores step (`SetupScreens.kt`),
+instructions with a button that opens RetroArch's menu; shaders take nothing, since the
+APK ships them (below). What was established from RetroArch's Android sources and libretro's Play Store
 announcement (*source-read, not on-device-verified*):
 
 - **The Play Store builds ship no cores.** Every core, RetroArch Plus's 127 included, is a
@@ -285,13 +286,23 @@ announcement (*source-read, not on-device-verified*):
   `com.retroarch.QUERY_INSTALLED_CORES` broadcast receiver answering with the core file
   names. When the supported version reaches it, the Cores list can report which of its rows
   are done instead of listing them all.
-- **Shaders are an asset update, not a core.** `HAVE_UPDATE_ASSETS` is on in Play builds too,
-  so Online Updater → Update GLSL Shaders fetches the pack into `<DATADIR>/shaders/shaders_glsl`.
-  Whether the Play APK extracts a shader set of its own on first run is not established — the
-  directory is as unreadable as `cores/`. The installed 1.22.2 Plus APK was pulled and
-  listed: it bundles the whole `shaders_glsl` pack (619 presets) and the slang one, so on
-  this build the Shaders step is belt and braces. The recommended presets (§8.2) name that
-  folder either way.
+- **Shaders are an asset update, not a core, and the APK already ships them.**
+  `HAVE_UPDATE_ASSETS` is on in Play builds too, so Online Updater → Update GLSL Shaders
+  fetches the pack into `<DATADIR>/shaders/shaders_glsl`. The installed 1.22.2 Plus APK was
+  pulled and listed: it bundles the whole `shaders_glsl` pack (619 presets) and the slang
+  one. On a fresh install of the Play build, with no update taken, the recommended presets
+  (§8.2) showed in a game (*verified*, Retroid, 2026-12-11), so the setup has no Shaders
+  step.
+- **A fresh install starts on Vulkan, where the GLSL update is not listed.** RetroArch master
+  3384df52 (2026-11-02) picks the Vulkan driver on the first start with no config at all,
+  when the device declares Vulkan 1.1 or later; the Retroid's fresh Play install came up on
+  `vulkan` (*verified*). The Online Updater lists only the running driver's shader update
+  (`menu_displaylist.c`: the context's `GFX_CTX_FLAGS_SHADERS_GLSL` flag adds Update GLSL
+  Shaders, `…_SLANG` Update Slang Shaders), so RetroArch opened on its own shows only the
+  slang one. Games are not affected: the launcher's config exists before RetroArch reads it,
+  so the first-run choice never applies to it, and with no `video_driver` key a game runs on
+  the built-in default, `gl`, where the GLSL presets load. The README's troubleshooting
+  keeps the manual route: switch RetroArch to `gl`, restart it, then update.
 - **The entry point moves:** master (August 2026, "Remove the Java launcher") drops
   `MainMenuActivity`. The setup opens RetroArch through `getLaunchIntentForPackage`, which
   resolves whatever launcher activity the installed build declares.
@@ -826,9 +837,9 @@ keys are set.
 
 Per core it writes what RetroArch's own menu would save into `<rgui_config_directory>/<core
 name>/` (§8.1): `<core name>.opt`, the core options, and `<core name>.glslp`, a `#reference`
-to a preset under RetroArch's own `shaders_glsl` folder — the one the Shaders step fills
-(§4.4). A core absent from a table gets no file for it, and only the added consoles' cores
-are written, so a console added afterwards needs the step taken again.
+to a preset under RetroArch's own `shaders_glsl` folder, which the APK ships (§4.4). A core
+absent from a table gets no file for it, and only the added consoles' cores are written, so
+a console added afterwards needs the step taken again.
 
 **No per-core config override.** RetroArch also reads `<core name>.cfg` from that folder
 over the main config whenever that core runs (`auto_overrides_enable`, on by default), and

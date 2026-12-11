@@ -53,7 +53,7 @@ object RecommendedConfig {
 
     /**
      * `<core name>.glslp`, a `#reference` to a preset under RetroArch's own
-     * `shaders_glsl` folder - the one Online Updater > Update GLSL Shaders fills.
+     * `shaders_glsl` folder, which the RetroArch APK ships (doc §4.4).
      */
     val CORE_SHADERS: Map<String, String> = buildMap {
         // The CRT era. A preset is per core, so the Game Gear gets the CRT look

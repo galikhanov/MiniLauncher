@@ -107,8 +107,7 @@ MiniLauncher's home screen:
 4. **Give Access to RetroArch's Folder.** Go to **Options > Setup RetroArch > Folder**. The
    first time, it asks you to open RetroArch once.
 5. **Install Cores.** Go to **Options > Setup RetroArch > Cores**.
-6. **Install Shaders (Optional).** Go to **Options > Setup RetroArch > Shaders**.
-7. **Recommended Configuration (Optional).** Go to **Options > Setup RetroArch >
+6. **Recommended Configuration (Optional).** Go to **Options > Setup RetroArch >
    Configuration**.
 
 ## Buttons
@@ -185,6 +184,9 @@ downloaded.
 - **RetroArch's touch controls cover the game.** Take the recommended configuration step,
   or turn them off in RetroArch: **Settings > On-Screen Display > On-Screen Overlay >
   Display Overlay**, then save the configuration.
+- **A recommended shader doesn't show in a game.** RetroArch's GLSL shaders are missing.
+  In RetroArch, set **Settings > Drivers > Video** to `gl`, the only driver that lists
+  them, restart RetroArch, then use **Main Menu > Online Updater > Update GLSL Shaders**.
 - **"That folder has no path" when picking a ROM folder.** Pick a folder under Internal
   storage or the SD card.
 - **"Can't use this folder" in the folder picker.** Android doesn't let an app have the top

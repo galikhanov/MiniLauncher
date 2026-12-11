@@ -14,7 +14,6 @@ private val SetupSteps = listOf(
     "Install RetroArch" to "Go to Options > Setup RetroArch > RetroArch.",
     "Give Access to RetroArch's Folder" to "Go to Options > Setup RetroArch > Folder. The first time, it asks you to open RetroArch once.",
     "Install Cores" to "Go to Options > Setup RetroArch > Cores.",
-    "Install Shaders (Optional)" to "Go to Options > Setup RetroArch > Shaders.",
     "Recommended Configuration (Optional)" to "Go to Options > Setup RetroArch > Configuration.",
 )
 

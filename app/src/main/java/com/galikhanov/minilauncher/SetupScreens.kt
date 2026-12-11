@@ -4,8 +4,8 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 
-// Y opens RetroArch on a step only it can show: installing cores and shaders
-// (doc §4.4), and the folders it keeps its files in
+// Y opens RetroArch on a step only it can show: installing cores (doc §4.4),
+// and the folders it keeps its files in
 val OpenRetroArchHint = listOf("Y" to "OPEN RETROARCH")
 
 /** [cores] as RetroArch's Core Downloader titles them, so the user finds the same words there. */
@@ -17,17 +17,6 @@ fun CoresScreen(cores: List<String>, scroll: ScrollState) {
         items = cores,
         text = if (cores.isEmpty()) "No consoles added."
         else "In RetroArch: Main Menu > Online Updater > Core Downloader, then install each core above.",
-        leadingHints = OpenRetroArchHint,
-        hints = listOf("B" to "BACK"),
-    )
-}
-
-@Composable
-fun ShadersScreen(scroll: ScrollState) {
-    MessageScreen(
-        title = "Shaders",
-        scroll = scroll,
-        text = "In RetroArch: Main Menu > Online Updater > Update GLSL Shaders.",
         leadingHints = OpenRetroArchHint,
         hints = listOf("B" to "BACK"),
     )
@@ -56,12 +45,6 @@ private fun CoresScreenPreview() {
         ),
         scroll = rememberScrollState(),
     )
-}
-
-@ScreenPreviews
-@Composable
-private fun ShadersScreenPreview() {
-    ShadersScreen(scroll = rememberScrollState())
 }
 
 @ScreenPreviews

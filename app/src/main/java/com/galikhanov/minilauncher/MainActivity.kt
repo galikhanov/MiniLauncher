@@ -585,7 +585,7 @@ class MainActivity : AppCompatActivity() {
         ),
         MenuEntry(
             label = "Setup RetroArch",
-            description = "RetroArch, its cores and shaders, and the recommended configuration.",
+            description = "RetroArch, its cores and the recommended configuration.",
             onSelect = { open(Screen.Table("Setup", rows = ::setupEntries)) },
         ),
         MenuEntry(
@@ -645,11 +645,6 @@ class MainActivity : AppCompatActivity() {
                 onSelect = {
                     open(Screen.Message({ CoresScreen(requiredCores().map { it.displayName }, it) }, onY = { openRetroArch() }))
                 },
-            ),
-            MenuEntry(
-                label = "Shaders",
-                description = "RetroArch's shader pack, downloaded from RetroArch.",
-                onSelect = { open(Screen.Message({ ShadersScreen(it) }, onY = { openRetroArch() })) },
             ),
             MenuEntry(
                 label = "Configuration",
