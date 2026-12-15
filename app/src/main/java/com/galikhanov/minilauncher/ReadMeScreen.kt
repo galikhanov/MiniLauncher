@@ -65,21 +65,11 @@ fun ReadMeScreen(scroll: ScrollState) {
                     "change: MiniLauncher sets them every time a game starts."
             )
             for ((title, keys) in ReadMeSettings) {
-                Paragraph(title, Modifier.padding(bottom = MenuDimens.RowGap))
+                Paragraph(title, gapBelow = MenuDimens.RowGap)
                 Keys(keys)
             }
         }
     }
-}
-
-@Composable
-private fun Heading(text: String, modifier: Modifier = Modifier) {
-    MenuText(text, color = MenuColors.Content, modifier = modifier.padding(bottom = MenuDimens.RowGap))
-}
-
-@Composable
-private fun Paragraph(text: String, modifier: Modifier = Modifier.padding(bottom = MenuDimens.SectionGap)) {
-    MenuText(text, color = MenuColors.Content, fontSize = MenuTextSize.Caption, modifier = modifier)
 }
 
 @Composable

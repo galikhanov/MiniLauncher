@@ -31,7 +31,7 @@ One APK, three loosely coupled pieces:
 | Component | Role | Permission needed |
 |---|---|---|
 | `MainActivity` + `RetroArchLaunch` | Lists each console's ROM folder; generates the RetroArch config and fires the launch intent | none: the folders the user grants in the system picker (§4, §8) |
-| `OverlayService` | Foreground service holding the menu window; owns the trigger server | `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE*`, `POST_NOTIFICATIONS` |
+| `OverlayService` | Foreground service holding the menu window, for as long as RetroArch runs (§6.5); owns the trigger server | `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE*`, `POST_NOTIFICATIONS` |
 | `AiServiceHttpServer` + `NciClient` | Trigger in (HTTP POST from RetroArch), commands out (UDP to RetroArch) | `INTERNET` |
 
 Two channels connect us to RetroArch, both loopback-only:
@@ -428,8 +428,8 @@ The service cannot see Home itself: the key never reaches an app, and
 `ACTION_CLOSE_SYSTEM_DIALOGS` is deprecated for third-party apps from Android 12. The
 launcher sees every return, though: Home arrives as `onNewIntent` (singleTask), and Home
 and Recents alike pass through `onResume`. So `MainActivity.onResume`, where every play
-already ends, sends the app-private broadcast `OverlayService.ACTION_HIDE`, and the
-service's runtime receiver hides the overlay. It uses a broadcast because, with no game
+already ends, sends the app-private broadcast `OverlayService.ACTION_LAUNCHER_RETURNED`, and
+the service's runtime receiver hides the overlay. It uses a broadcast because, with no game
 running, nothing receives it; a start command would create the service, its window and its
 port just to hide them.
 
@@ -438,6 +438,32 @@ play. Quitting it then is not possible: a `QUIT` sent while it is unfocused only
 it is fronted again (§7.1), and killing the process loses the game unsaved. The hide also
 needs MiniLauncher to be the home app; under another launcher neither callback runs and the
 overlay stays up.
+
+### 6.5 When the service stops
+
+The service is needed for as long as RetroArch lives, not for as long as it is in front: a
+game left with Home is still loaded, and its menu has to work when the user goes back to it.
+To the launcher that return looks the same as the one after Quit, so it cannot end the
+service on its own.
+
+What tells the two apart is the NCI port. RetroArch binds it as it starts and holds it until
+it exits, in the background too, where it answers nothing (§7.3). `NciClient.retroArchRunning()`
+tries to bind it: refused means RetroArch lives. No packet is sent and nothing is waited for.
+*Observed on-device* (1.22.2 of 2026-12-09, Android 14):
+
+| Moment | Port |
+|---|---|
+| 0.6 s after RetroArch's process starts | taken |
+| In the background after Home, even 0.2 s after the launch | taken |
+| `QUIT` | free 0.3 s later, before the launcher's `onResume` |
+| RetroArch killed, in front or in the background | free |
+| Close Content in RetroArch's menu | taken: RetroArch stays open with no game |
+
+The service looks once, 2 s after the launcher's return or after its own Quit, and stops
+itself if the port is free. The delay is for a RetroArch left so soon after its launch that it
+has no port yet. A launch cancels a check still waiting, and `stopSelf(startId)` covers one
+whose start command has not arrived. A RetroArch killed in the background is noticed at the
+launcher's next return.
 
 ---
 

@@ -233,9 +233,10 @@ class MainActivity : AppCompatActivity() {
         system = SystemState.read(this)
         // Every play ends here, however RetroArch was left
         library.endPlays()
-        // The overlay sits above every activity, the launcher too (doc §6.4). A
-        // broadcast rather than a start command, which would create the service.
-        sendBroadcast(Intent(OverlayService.ACTION_HIDE).setPackage(packageName))
+        // The overlay sits above every activity, the launcher too (doc §6.4), and
+        // its service is done once the game is closed (doc §6.5). A broadcast
+        // rather than a start command, which would create the service.
+        sendBroadcast(Intent(OverlayService.ACTION_LAUNCHER_RETURNED).setPackage(packageName))
         resumes++
         forgetStateNames()
         readAppCategories()
@@ -600,6 +601,11 @@ class MainActivity : AppCompatActivity() {
             label = if (options.showReadMe) "Hide Read Me" else "Show Read Me",
             description = "The setup instructions on the home screen.",
             onSelect = { options.showReadMe = !options.showReadMe },
+        ),
+        MenuEntry(
+            label = "Privacy Policy",
+            description = "What stays on your device and what goes over the network.",
+            onSelect = { open(Screen.Message({ PrivacyPolicyScreen(it) })) },
         ),
     )
 
@@ -1001,7 +1007,12 @@ class MainActivity : AppCompatActivity() {
                 if (overlayConnection !== this) return
                 unbindOverlay()
                 val error = RetroArchLaunch.start(this@MainActivity, console, rom, romsTree, storage)
-                if (error != null) toast(error) else library.startPlay(typeId, fileName)
+                if (error != null) {
+                    toast(error)
+                    stopService(overlayIntent)
+                } else {
+                    library.startPlay(typeId, fileName)
+                }
             }
 
             override fun onServiceDisconnected(name: ComponentName) {}

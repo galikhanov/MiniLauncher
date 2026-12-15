@@ -57,7 +57,10 @@ class OverlayService : Service() {
         // service enabled never opens our menu
         const val AI_SERVICE_PORT = 53716
         /** Sent by the launcher on its return, which no window event shows here (doc §6.4). */
-        const val ACTION_HIDE = "com.galikhanov.minilauncher.action.HIDE_OVERLAY"
+        const val ACTION_LAUNCHER_RETURNED = "com.galikhanov.minilauncher.action.LAUNCHER_RETURNED"
+        // Past the start of a RetroArch left right after its launch, which takes
+        // its port about 0.6 s in (doc §6.5)
+        private const val GAME_OVER_CHECK_MS = 2000L
     }
 
     private enum class SlotAction(val command: String) {
@@ -87,7 +90,10 @@ class OverlayService : Service() {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                ACTION_HIDE -> hide()
+                ACTION_LAUNCHER_RETURNED -> {
+                    hide()
+                    checkGameOver()
+                }
                 Intent.ACTION_SCREEN_OFF -> library.screenOff()
                 Intent.ACTION_SCREEN_ON -> library.screenOn()
                 Intent.ACTION_SHUTDOWN -> library.endPlays()
@@ -121,6 +127,10 @@ class OverlayService : Service() {
 
     private val showing: Boolean get() = overlayView.isVisible
 
+    private var lastStartId = 0
+    // With the id, a launch that has not reached onStartCommand yet keeps the service
+    private val stopIfGameOver = Runnable { if (!NciClient.retroArchRunning()) stopSelf(lastStartId) }
+
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -150,7 +160,7 @@ class OverlayService : Service() {
             this,
             receiver,
             IntentFilter().apply {
-                addAction(ACTION_HIDE)
+                addAction(ACTION_LAUNCHER_RETURNED)
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_SHUTDOWN)
@@ -160,6 +170,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         httpServer.stop()
         unregisterReceiver(receiver)
         thumbnailLoader.shutdownNow()
@@ -178,6 +189,9 @@ class OverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder = Binder()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
+        // Left over from the last game: this one's RetroArch has yet to start
+        mainHandler.removeCallbacks(stopIfGameOver)
         intent?.getStringArrayExtra(EXTRA_CONTENT_NAMES)?.let {
             contentNames = it.toList()
             coreName = intent.getStringExtra(EXTRA_CORE_NAME)
@@ -239,6 +253,14 @@ class OverlayService : Service() {
     private fun closeGame() {
         hide()
         NciClient.send("QUIT")
+        checkGameOver()
+    }
+
+    // The launcher's return looks the same after Home, with the game still
+    // loaded and its menu still needed, as after the game was closed
+    private fun checkGameOver() {
+        mainHandler.removeCallbacks(stopIfGameOver)
+        mainHandler.postDelayed(stopIfGameOver, GAME_OVER_CHECK_MS)
     }
 
     private fun readSlots() {

@@ -213,10 +213,11 @@ What it asks for, and why:
 
 - **Home app**: to be your home screen.
 - **Draw over other apps**: the in-game menu, drawn over RetroArch.
-- **Run in the foreground**: once you start a game, the service behind the in-game menu
-  keeps running. Android 12 and earlier show it as "In-game menu ready" in the
-  notifications. From Android 13 it is among the active apps in Quick Settings, and in the
-  notifications only once you allow MiniLauncher's.
+- **Run in the foreground**: the service behind the in-game menu runs from the start of a
+  game until you are back in MiniLauncher and RetroArch has closed. Android 12 and earlier
+  show it as "In-game menu ready" in the notifications. From Android 13 it is among the
+  active apps in Quick Settings, and in the notifications only once you allow
+  MiniLauncher's.
 - **Internet**: the metadata download.
 - **Delete apps**: **Delete** in an app's menu asks Android to uninstall it, and Android
   confirms with you first.

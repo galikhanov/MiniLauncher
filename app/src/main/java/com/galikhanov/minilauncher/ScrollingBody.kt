@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 
 /**
  * The body of a screen with no rows. The host scrolls [scroll] with [stepBody]; nothing here takes a key.
@@ -85,6 +86,21 @@ private fun DrawScope.drawArrow(centreY: Float, up: Boolean) {
 /** A quarter of the viewport per press, so a line read at the bottom is still on screen after the step. */
 suspend fun ScrollState.stepBody(direction: Int) {
     animateScrollBy(direction * viewportSize / 4f)
+}
+
+@Composable
+fun Heading(text: String, modifier: Modifier = Modifier) {
+    MenuText(text, color = MenuColors.Content, modifier = modifier.padding(bottom = MenuDimens.RowGap))
+}
+
+@Composable
+fun Paragraph(text: String, gapBelow: Dp = MenuDimens.SectionGap) {
+    MenuText(
+        text,
+        color = MenuColors.Content,
+        fontSize = MenuTextSize.Caption,
+        modifier = Modifier.padding(bottom = gapBelow),
+    )
 }
 
 @Composable

@@ -1,6 +1,6 @@
 # Privacy policy
 
-MiniLauncher, by Azat Galikhanov. Last updated 9 December 2026.
+MiniLauncher, by Azat Galikhanov. Last updated 15 December 2026.
 
 MiniLauncher collects no personal data. It has no account, no ads, no analytics and no
 crash reporting, and it sends nothing about you or your device to the developer or to
@@ -41,9 +41,10 @@ device can reach it.
 
 - **Home app**: to be your home screen.
 - **Draw over other apps**: the in-game menu, drawn over RetroArch.
-- **Run in the foreground**: once you start a game, the service behind the in-game menu
-  keeps running, and Android lists it as running. MiniLauncher never asks to show
-  notifications; this one appears only on Android 12 and earlier, or once you allow it.
+- **Run in the foreground**: the service behind the in-game menu runs from the start of a
+  game until you are back in MiniLauncher and RetroArch has closed. Android lists it as
+  running meanwhile. MiniLauncher never asks to show notifications; this one appears only on
+  Android 12 and earlier, or once you allow it.
 - **Internet**: the metadata download above.
 - **Delete apps**: **Delete** in an app's menu asks Android to uninstall that app, and
   Android confirms with you first.
@@ -51,7 +52,7 @@ device can reach it.
 ## Changes
 
 Any change to this policy is made in this file, and its history is kept in this
-repository.
+repository. MiniLauncher shows the same text under **Options > Privacy Policy**.
 
 ## Contact
 

@@ -56,20 +56,23 @@ the map and the rules that the code alone does not show.
   every screen, every key, and the launch. Screens are a `Screen` sealed class swapped in one
   `mutableStateOf`: `Menu` (home, a game list, Recently Played, Games and Apps), `Table` (every
   settings screen and choice list, drawn by `OptionsScreen`), `Message` (confirmations,
-  setup instructions and the Read Me), `Game` and `Download`. A row screen's `rows` lambda
-  is called by both the draw and the key handler, so the two never disagree about what row 3
-  is. `open()` sets a screen's `parent`, which B returns to; a `Menu` built from the database
+  setup instructions, the Read Me and the Privacy Policy), `Game` and `Download`. A row
+  screen's `rows` lambda is called by both the draw and the key handler, so the two never
+  disagree about what row 3 is. `open()` sets a screen's `parent`, which B returns to; a `Menu` built from the database
   has a `refresh` that rebuilds it once stale (a folder changed, a console removed, a new
   play).
 - **RetroArch launch** — [RetroArchLaunch.kt](app/src/main/java/com/galikhanov/minilauncher/RetroArchLaunch.kt):
   the essential config keys re-asserted on every launch, and the intent. The Read Me
   ([ReadMeScreen.kt](app/src/main/java/com/galikhanov/minilauncher/ReadMeScreen.kt)) lists the
   same keys by hand: change both together. The README's Setup copies the Read Me's steps in
-  the same way. A key is essential only when a launcher feature needs it; a preference,
-  however strong, goes in the setup's one-time recommended files,
+  the same way, and the Privacy Policy screen
+  ([PrivacyPolicyScreen.kt](app/src/main/java/com/galikhanov/minilauncher/PrivacyPolicyScreen.kt))
+  copies [PRIVACY.md](PRIVACY.md). A key is essential only when a launcher feature needs it;
+  a preference, however strong, goes in the setup's one-time recommended files,
   [RecommendedConfig.kt](app/src/main/java/com/galikhanov/minilauncher/RecommendedConfig.kt) (doc §8.2).
 - **Overlay** — [OverlayService.kt](app/src/main/java/com/galikhanov/minilauncher/OverlayService.kt)
-  (window, trigger server, a receiver for play time and for the launcher's hide, doc §6.4),
+  (window, trigger server, a receiver for play time and for the launcher's return, which hides
+  the overlay, doc §6.4, and stops the service once RetroArch is gone, doc §6.5),
   [AiServiceHttpServer.kt](app/src/main/java/com/galikhanov/minilauncher/AiServiceHttpServer.kt) (trigger in),
   [NciClient.kt](app/src/main/java/com/galikhanov/minilauncher/NciClient.kt) (commands out),
   [SaveStates.kt](app/src/main/java/com/galikhanov/minilauncher/SaveStates.kt) (slot and resume files).
@@ -109,7 +112,7 @@ the map and the rules that the code alone does not show.
 - **`Message`** is for text to read before acting:
   - a confirmation, where A does it and B backs out;
   - instructions ahead of another app, where A continues to it and Y opens RetroArch;
-  - the Read Me.
+  - the Read Me and the Privacy Policy.
 
   Its hints name what A and Y do there.
 - A system screen that explains itself (the home role, the overlay permission) opens
@@ -132,6 +135,8 @@ the map and the rules that the code alone does not show.
    RetroArch is idle and only `QUIT`, `MENU_TOGGLE` and the argument-taking forms
    (`SAVE_STATE_SLOT <n>`, `LOAD_STATE_SLOT <n>`) get through (doc §7.1).
 5. Close: hide the overlay, send nothing — focus returns, the game resumes.
+6. End: the launcher is back in front and RetroArch no longer holds the NCI port → the
+   service stops itself (doc §6.5). After Home the port is still held, and the service stays.
 
 ### Navigation and keys
 
