@@ -71,7 +71,7 @@ Inspired by MinUI by Shaun Inman. The games in the screenshots are homebrew: Old
 | Field | File | Alt text (140 at most) |
 |---|---|---|
 | App icon | `icon.png` | |
-| Feature graphic | `feature-graphic.png` | The in-game menu's five choices beside the words "One button. One small menu." |
+| Feature graphic | `feature-graphic.png` | A yellow handheld filling the banner: a D-pad, the in-game menu on its screen, and four buttons. |
 | Phone screenshot 1 | `01-menu.png` | The in-game menu over a paused game: Continue, Save, Load, Settings, Quit. |
 | Phone screenshot 2 | `02-load.png` | Choosing a save slot to load, with a picture of the saved moment. |
 | Phone screenshot 3 | `03-home.png` | The home screen: Recently Played, two consoles, Games, Apps and Read Me. |
@@ -113,8 +113,10 @@ No account is needed. MiniLauncher starts games in RetroArch, so please:
 
 **Content rating:** category **All other app types**, and no to every question on violence,
 sexual content, language, drugs, gambling, user interaction, location sharing and purchases.
-If asked whether the app shows content that isn't part of its download, say yes: box art for
-the user's own games.
+Online content is also no: it means content the app itself features or promotes, and
+MiniLauncher fetches box art only for games the user added. Google's
+[own example](https://support.google.com/googleplay/android-developer/answer/11070055) is a
+podcast player that comes with no podcasts.
 
 **Target audience:** 13–15, 16–17, and 18 and over. With no group under 13, the Families
 policy does not apply.
