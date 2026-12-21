@@ -75,12 +75,11 @@ details.
 ## Requirements
 
 - An Android handheld with gamepad controls, running Android 9 or later.
-- RetroArch from the Play Store: the listing named **RetroArch Plus**, the 64-bit build,
-  version 1.22.2 (2026-10-30) or later. Earlier builds can't open games the way
-  MiniLauncher hands them over. The 64-bit nightly from
-  [retroarch.com](https://www.retroarch.com) works too. The Play Store's other listing,
-  **RetroArch**, and the other builds from retroarch.com, the stable 1.22.2 included, are
-  not supported.
+- One of these two RetroArch builds:
+  - [**RetroArch Plus**](https://play.google.com/store/apps/details?id=com.retroarch.aarch64)
+    from the Play Store, version 1.22.2 (2026-10-30) or later.
+  - The [64-bit nightly](https://buildbot.libretro.com/nightly/android/) from
+    [retroarch.com](https://www.retroarch.com): `RetroArch_aarch64.apk`.
 - Your own games. MiniLauncher does not come with any.
 
 ## Tested on
