@@ -1,6 +1,8 @@
 package com.galikhanov.minilauncher
 
+import android.view.KeyEvent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -17,9 +19,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -152,6 +157,17 @@ fun MenuScreen(
 
 val ResumeHint = "X" to "RESUME"
 
+/** Presses a gamepad button, by its key code, on the window's key reader. */
+val LocalButtonPress = staticCompositionLocalOf<(Int) -> Unit> { {} }
+
+private val HintKeyCodes = mapOf(
+    "A" to KeyEvent.KEYCODE_BUTTON_A,
+    "B" to KeyEvent.KEYCODE_BUTTON_B,
+    "X" to KeyEvent.KEYCODE_BUTTON_X,
+    "Y" to KeyEvent.KEYCODE_BUTTON_Y,
+    "SELECT" to KeyEvent.KEYCODE_BUTTON_SELECT,
+)
+
 @Composable
 fun BoxScope.HintBars(leading: List<Pair<String, String>>, trailing: List<Pair<String, String>>) {
     if (leading.isNotEmpty()) HintBar(leading, modifier = Modifier.align(Alignment.CenterStart))
@@ -163,17 +179,41 @@ fun HintBar(hints: List<Pair<String, String>>, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .padding(horizontal = MenuDimens.HintBarOffset)
-            .background(MenuColors.PillSolid, PillShape)
-            .padding(MenuDimens.HintBarInsets),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(MenuColors.PillSolid, PillShape),
     ) {
         hints.forEachIndexed { index, (key, label) ->
-            if (index > 0) Spacer(Modifier.width(MenuDimens.HintGroupGap))
-            HintKey(key)
-            Spacer(Modifier.width(MenuDimens.HintKeyGap))
-            MenuText(label, color = MenuColors.Content, fontSize = MenuTextSize.Hint, singleLine = true)
+            // The bar's insets and the gaps are the hints' own, so the whole bar is a tap target
+            Row(
+                modifier = Modifier
+                    .hintTap(HintKeyCodes.getValue(key))
+                    .padding(vertical = MenuDimens.PillInsetV)
+                    .padding(
+                        start = if (index == 0) MenuDimens.HintBarInsetH else MenuDimens.HintGroupGap / 2,
+                        end = if (index == hints.lastIndex) MenuDimens.HintBarInsetH else MenuDimens.HintGroupGap / 2,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HintKey(key)
+                Spacer(Modifier.width(MenuDimens.HintKeyGap))
+                MenuText(label, color = MenuColors.Content, fontSize = MenuTextSize.Hint, singleLine = true)
+            }
         }
     }
+}
+
+/** A tap presses the hint's button. Not clickable(), as [menuRowTap] is not. */
+@Composable
+private fun Modifier.hintTap(button: Int): Modifier {
+    val press = LocalButtonPress.current
+    return this
+        .semantics(mergeDescendants = true) {
+            role = Role.Button
+            onClick {
+                press(button)
+                true
+            }
+        }
+        .pointerInput(button, press) { detectTapGestures { press(button) } }
 }
 
 // A one-letter button gets a circle; a named one (SELECT) would burst it, so

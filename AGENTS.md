@@ -143,8 +143,9 @@ the map and the rules that the code alone does not show.
 Navigation is a selection index, not focus (a deliberate choice; do not move it back to
 Compose focus). Each window has one key reader — `MainActivity.dispatchKeyEvent`,
 `OverlayService.onKey` — and nothing in either composition is focusable or handles a key.
-Rows must not become focusable (`Modifier.clickable` would make them so); `menuRowTap` is
-the touch half.
+Rows and button hints must not become focusable (`Modifier.clickable` would make them so).
+`menuRowTap` is the touch half of a row. A tapped hint presses the button it names on its
+window's key reader, through `LocalButtonPress`, so touch and gamepad always do the same.
 
 - A and B act on the key **down**; every stock path acts on the release.
 - Gamepad buttons also arrive through Android's fallback keymap (BUTTON_A → DPAD_CENTER,

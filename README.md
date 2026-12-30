@@ -111,6 +111,9 @@ MiniLauncher's home screen:
 
 ## Buttons
 
+Without a gamepad at hand, tap a row to open it, or a button hint at the bottom of the
+screen to press that button.
+
 In MiniLauncher:
 
 | Button | Does |

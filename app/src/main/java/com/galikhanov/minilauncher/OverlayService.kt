@@ -19,6 +19,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -326,20 +327,24 @@ class OverlayService : Service() {
         return false
     }
 
+    private val pressButton: (Int) -> Unit = { onKey(KeyEvent(KeyEvent.ACTION_DOWN, it)) }
+
     private fun createOverlayView(): View {
         val composeView = ComposeView(this).apply {
             setContent {
-                OverlayScreen(
-                    title = gameTitle ?: "MiniLauncher",
-                    entries = menuEntries,
-                    selection = selection,
-                    slots = if (highlightedAction == null) null else SlotPanel(
-                        taken = takenSlots[selectedSlot],
-                        image = slotImages[selectedSlot],
-                        aspect = slotAspect(),
-                        selected = selectedSlot,
-                    ),
-                )
+                CompositionLocalProvider(LocalButtonPress provides pressButton) {
+                    OverlayScreen(
+                        title = gameTitle ?: "MiniLauncher",
+                        entries = menuEntries,
+                        selection = selection,
+                        slots = if (highlightedAction == null) null else SlotPanel(
+                            taken = takenSlots[selectedSlot],
+                            image = slotImages[selectedSlot],
+                            aspect = slotAspect(),
+                            selected = selectedSlot,
+                        ),
+                    )
+                }
             }
         }
         return KeyInterceptingFrameLayout(this, ::onKey).apply {

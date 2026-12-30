@@ -59,7 +59,6 @@ object MenuDimens {
     // Set in by what its tighter insets save, so a badge at the left end starts
     // where the rows' text does
     val HintBarInsetH = 6.dp
-    val HintBarInsets = PaddingValues(horizontal = HintBarInsetH, vertical = PillInsetV)
     val HintBarOffset = PillInsetH - HintBarInsetH
     val HintKeyGap = PillInsetH / 2
     val HintGroupGap = HintKeyGap * 2

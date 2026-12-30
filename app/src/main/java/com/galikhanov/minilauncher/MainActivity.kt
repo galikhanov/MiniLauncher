@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -202,15 +203,17 @@ class MainActivity : AppCompatActivity() {
             // The gesture back never becomes a key event; without this an edge
             // swipe would finish the launcher
             BackHandler { back() }
-            val current = screen
-            // Each screen gets its own remembered state, its list's scroll above all
-            key(current) {
-                when (current) {
-                    is Screen.Menu -> menuScreen(current)
-                    is Screen.Table -> OptionsScreen(current.title, current.rows(), current.selection)
-                    is Screen.Message -> current.content(current.scroll)
-                    is Screen.Game -> gameScreen(current)
-                    is Screen.Download -> MetadataDownloadScreen(scraper.progress, scraper.error)
+            CompositionLocalProvider(LocalButtonPress provides pressButton) {
+                val current = screen
+                // Each screen gets its own remembered state, its list's scroll above all
+                key(current) {
+                    when (current) {
+                        is Screen.Menu -> menuScreen(current)
+                        is Screen.Table -> OptionsScreen(current.title, current.rows(), current.selection)
+                        is Screen.Message -> current.content(current.scroll)
+                        is Screen.Game -> gameScreen(current)
+                        is Screen.Download -> MetadataDownloadScreen(scraper.progress, scraper.error)
+                    }
                 }
             }
         }
@@ -311,6 +314,8 @@ class MainActivity : AppCompatActivity() {
             else -> press(current, code)
         }
     }
+
+    private val pressButton: (Int) -> Unit = { onKey(it, repeat = false) }
 
     private fun press(current: Screen, code: Int) {
         val activate = code == KeyEvent.KEYCODE_BUTTON_A || code == KeyEvent.KEYCODE_DPAD_CENTER
